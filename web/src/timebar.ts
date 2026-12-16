@@ -1,4 +1,5 @@
 // The bottom rail: one calendar day drawn like the time axis of a working diagram, with the number of trains running.
+import { pal } from './theme.ts';
 import { h } from './dom.ts';
 import { Clock, dateOf, longDate, msOf, secOf, shift, shortDate } from './clock.ts';
 import type { Data } from './data.ts';
@@ -51,7 +52,7 @@ export class TimeBar {
   private base = document.createElement('canvas');
   private paint(date: string, sec: number) {
     this.count(date);
-    const w = this.canvas.clientWidth, hh = this.canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), key = `${date}${w}x${hh}`;
+    const w = this.canvas.clientWidth, hh = this.canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), key = `${date}${w}x${hh}${pal.paper}`;
     if (!w) return;
     if (this.size !== key) {
       this.size = key;
@@ -61,18 +62,18 @@ export class TimeBar {
       for (let m = 0; m <= 1440; m += 10) { // 10-minute rules, heavier every half hour and hour, as printed on diagram paper
         const x = Math.round((m / 1440) * (w - 1)) + 0.5, hour = m % 60 === 0;
         if (w < 700 && !hour) continue;
-        g.strokeStyle = hour ? '#9fb3b8' : m % 30 === 0 ? '#c6d3d5' : '#dde6e6'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, hour ? 2 : top); g.lineTo(x, floor); g.stroke();
+        g.strokeStyle = pal.bar[hour ? 0 : m % 30 === 0 ? 1 : 2]; g.lineWidth = 1; g.beginPath(); g.moveTo(x, hour ? 2 : top); g.lineTo(x, floor); g.stroke();
       }
       g.beginPath(); g.moveTo(0, floor);
       this.counts.forEach((c, i) => g.lineTo((i / 288) * w, floor - (c / max) * (floor - top)));
-      g.lineTo(w, floor); g.closePath(); g.fillStyle = 'rgba(28,99,173,.16)'; g.fill();
-      g.beginPath(); this.counts.forEach((c, i) => { const y = floor - (c / max) * (floor - top); if (i) g.lineTo((i / 288) * w, y); else g.moveTo(0, y); }); g.strokeStyle = '#1c63ad'; g.lineWidth = 1.5; g.stroke();
-      g.fillStyle = '#4c5f67'; g.font = '500 12px "Barlow Semi Condensed",sans-serif'; g.textBaseline = 'alphabetic';
+      g.lineTo(w, floor); g.closePath(); g.fillStyle = pal.area; g.fill();
+      g.beginPath(); this.counts.forEach((c, i) => { const y = floor - (c / max) * (floor - top); if (i) g.lineTo((i / 288) * w, y); else g.moveTo(0, y); }); g.strokeStyle = pal.blue; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = pal.muted; g.font = '500 12px "Barlow Semi Condensed",sans-serif'; g.textBaseline = 'alphabetic';
       const every = w < 420 ? 6 : w < 800 ? 3 : 1;
       for (let i = 0; i <= 24; i += every) { g.textAlign = i === 0 ? 'left' : i === 24 ? 'right' : 'center'; g.fillText(String(i), (i / 24) * w, hh - 3); }
     }
     const g = this.canvas.getContext('2d')!, x = (sec / 86400) * w;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.canvas.width, this.canvas.height); g.drawImage(this.base, 0, 0);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#b4122f'; g.fillRect(x - 1, 0, 2, hh - 14); g.beginPath(); g.moveTo(x - 6, 0); g.lineTo(x + 6, 0); g.lineTo(x, 8); g.fill();
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = pal.now; g.fillRect(x - 1, 0, 2, hh - 14); g.beginPath(); g.moveTo(x - 6, 0); g.lineTo(x + 6, 0); g.lineTo(x, 8); g.fill();
   }
 }

@@ -1,4 +1,5 @@
 // The working diagram (運行圖): time runs to the right, distance runs down. It shares the clock and the selection with the map.
+import { pal } from './theme.ts';
 import { h } from './dom.ts';
 import type { App } from './app.ts';
 import { kindInfo, type Active, type Run } from './data.ts';
@@ -138,7 +139,7 @@ export class Diagram {
     if (w !== this.w || hh !== this.hh || dpr !== this.dpr) { this.w = w; this.hh = hh; this.dpr = dpr; for (const c of [this.base, this.top]) { c.width = w * dpr; c.height = hh * dpr; } this.dirty = true; }
     if (app.clock.date !== this.date) this.load(app.clock.date);
     if (this.following) { const span = v.t1 - v.t0, px = span / (w - GUT) / dpr, t0 = Math.round((sec - span * 0.35) / px) * px; if (Math.abs(t0 - v.t0) > px / 2) { v.t0 = t0; v.t1 = t0 + span; this.dirty = true; } }
-    const key = `${app.selected}|${[...app.hidden].join()}|${[...this.highlight].join()}`;
+    const key = `${app.selected}|${[...app.hidden].join()}|${[...this.highlight].join()}|${app.control.noticesOn() ? app.control.notices!.got : ''}|${pal.paper}`;
     if (this.dirty || key !== this.drawn) { this.dirty = false; this.drawn = key; this.paint(); }
     this.followBtn.hidden = this.following;
     const ov = this.overlay ? `${shortDate(this.date)} 與 ${this.overlay.label} 疊圖` : shortDate(this.date);
@@ -148,30 +149,31 @@ export class Diagram {
   private alpha(r: Run): number { const s = this.app.selected; if (this.overlay && r.date === this.date && !this.highlight.size && !s) return this.overlay.changed.has(r.train.no) ? 1 : 0.22; return (!s && !this.highlight.size) || r.key === s || this.highlight.has(r.key) ? 1 : 0.28; }
   private paint() {
     const g = this.base.getContext('2d')!, { w, hh, v, dpr, app } = this, perMin = ((w - GUT) / (v.t1 - v.t0)) * 60, perKm = (hh - HEAD) / (v.k1 - v.k0);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#f8fbfa'; g.fillRect(0, 0, w, hh);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = pal.sheet; g.fillRect(0, 0, w, hh);
     // time rules: hour, half hour, ten minutes and, when there is room, two minutes – as on printed diagram paper
     const step = perMin * 2 >= 7 ? 2 : perMin * 10 >= 9 ? 10 : perMin * 30 >= 9 ? 30 : 60;
-    for (let m = Math.ceil(v.t0 / 60 / step) * step; m <= v.t1 / 60; m += step) { const x = Math.round(this.x(m * 60)) + 0.5; if (x < GUT) continue; g.strokeStyle = m % 60 === 0 ? '#9fb3b8' : m % 30 === 0 ? '#bccbcd' : m % 10 === 0 ? '#d5e0e0' : '#e8eeee'; g.beginPath(); g.moveTo(x, HEAD); g.lineTo(x, hh); g.stroke(); }
+    for (let m = Math.ceil(v.t0 / 60 / step) * step; m <= v.t1 / 60; m += step) { const x = Math.round(this.x(m * 60)) + 0.5; if (x < GUT) continue; g.strokeStyle = pal.rules[m % 60 === 0 ? 0 : m % 30 === 0 ? 1 : m % 10 === 0 ? 2 : 3]; g.beginPath(); g.moveTo(x, HEAD); g.lineTo(x, hh); g.stroke(); }
     const { stops } = this.axis, shown: [Stop, number][] = [];
     for (const s of [...stops].sort((a, b) => b.w - a.w)) { const y = this.y(s.km); if (y > HEAD + 4 && y < hh - 3 && shown.every(([, q]) => Math.abs(q - y) >= 15)) shown.push([s, y]); }
     const named = new Set(shown.map(([s]) => s.c));
-    for (const s of stops) { const y = Math.round(this.y(s.km)) + 0.5; if (y < HEAD || y > hh) continue; g.strokeStyle = named.has(s.c) ? '#b4c4c7' : '#e1e9e9'; g.beginPath(); g.moveTo(GUT, y); g.lineTo(w, y); g.stroke(); }
+    for (const s of stops) { const y = Math.round(this.y(s.km)) + 0.5; if (y < HEAD || y > hh) continue; g.strokeStyle = pal.stops[named.has(s.c) ? 0 : 1]; g.beginPath(); g.moveTo(GUT, y); g.lineTo(w, y); g.stroke(); }
     g.save(); g.beginPath(); g.rect(GUT, HEAD, w - GUT, hh - HEAD); g.clip();
     const visible = (p: Piece) => p.t1 >= v.t0 && p.t0 <= v.t1 && p.k1 >= v.k0 && p.k0 <= v.k1, trace = (p: Piece) => { g.beginPath(); for (let j = 0; j < p.p.length; j += 2) { const x = this.x(p.p[j]), y = this.y(p.p[j + 1]); if (j) g.lineTo(x, y); else g.moveTo(x, y); } };
     g.lineJoin = 'round';
-    for (const p of this.ghosts) if (visible(p) && !app.hidden.has(p.run.kind)) { const ch = this.overlay!.changed.has(p.run.train.no); if (!ch) continue; g.globalAlpha = 0.9; g.strokeStyle = '#6b7c84'; g.lineWidth = 1.4; g.setLineDash([5, 4]); trace(p); g.stroke(); }
+    for (const p of this.ghosts) if (visible(p) && !app.hidden.has(p.run.kind)) { const ch = this.overlay!.changed.has(p.run.train.no); if (!ch) continue; g.globalAlpha = 0.9; g.strokeStyle = pal.ghost; g.lineWidth = 1.4; g.setLineDash([5, 4]); trace(p); g.stroke(); }
     const list = this.pieces.filter((p) => visible(p) && !app.hidden.has(p.run.kind)), on = (p: Piece) => p.run.key === app.selected || this.highlight.has(p.run.key), gap = perKm * 4;
     list.sort((a, b) => Number(on(a)) - Number(on(b)));
     const dots = perMin >= 3 && gap >= 8;
     for (const p of list) {
-      const k = kindInfo.get(p.run.kind)!, strong = on(p);
-      g.globalAlpha = this.alpha(p.run); g.setLineDash(DASH[p.run.kind] ?? []);
-      if (strong) { g.strokeStyle = '#f8fbfa'; g.lineWidth = 7; trace(p); g.stroke(); }
-      g.strokeStyle = k.color; g.lineWidth = strong ? 3.2 : k.rank >= 5 ? 1.9 : 1.3; trace(p); g.stroke(); g.setLineDash([]);
+      const k = kindInfo.get(p.run.kind)!, strong = on(p), off = app.control.cancelled(p.run);
+      g.globalAlpha = this.alpha(p.run) * (off ? 0.75 : 1); g.setLineDash(off ? [2, 5] : DASH[p.run.kind] ?? []);
+      if (strong) { g.strokeStyle = pal.sheet; g.lineWidth = 7; trace(p); g.stroke(); }
+      // a train a notice stops keeps its timetabled line, drawn as a thin grey dotted trace
+      g.strokeStyle = off ? pal.off : k.color; g.lineWidth = strong ? 3.2 : off ? 1.2 : k.rank >= 5 ? 1.9 : 1.3; trace(p); g.stroke(); g.setLineDash([]);
       if (dots) for (let j = 0; j < p.i.length; j++) { // official times get a solid dot, estimated operational stops an open one
         const c = p.run.train.calls[p.i[j]]; if (c.pass && !c.hold) continue;
         const y = this.y(p.p[j * 4 + 1]); if (y < HEAD || y > hh) continue;
-        for (const t of p.p[j * 4] === p.p[j * 4 + 2] ? [p.p[j * 4]] : [p.p[j * 4], p.p[j * 4 + 2]]) { const x = this.x(t); if (x < GUT - 4 || x > w + 4) continue; g.beginPath(); g.arc(x, y, strong ? 3.6 : 2.3, 0, 7); if (c.hold) { g.fillStyle = '#f8fbfa'; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#a06c00'; g.stroke(); } else { g.fillStyle = k.color; g.fill(); } }
+        for (const t of p.p[j * 4] === p.p[j * 4 + 2] ? [p.p[j * 4]] : [p.p[j * 4], p.p[j * 4 + 2]]) { const x = this.x(t); if (x < GUT - 4 || x > w + 4) continue; g.beginPath(); g.arc(x, y, strong ? 3.6 : 2.3, 0, 7); if (c.hold) { g.fillStyle = pal.sheet; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#a06c00'; g.stroke(); } else { g.fillStyle = k.color; g.fill(); } }
       }
     }
     g.globalAlpha = 1; g.setLineDash([]);
@@ -191,13 +193,13 @@ export class Diagram {
         const n = p.run.train.no.length > 3 ? 3 : 2, pts = Array.from({ length: n }, (_, i): [number, number, number] => { const o = (i / (n - 1) - 0.5) * (len - 12); return [mx + Math.cos(a) * o + Math.sin(a) * 8, my + Math.sin(a) * o - Math.cos(a) * 8, size * 0.62]; });
         if (!strong && pts.some(([x, y, r]) => taken.some(([X, Y, R]) => Math.hypot(x - X, y - Y) < r + R))) continue;
         taken.push(...pts); placed++; last = run;
-        g.save(); g.translate(mx, my); g.rotate(a); g.lineWidth = 3.5; g.strokeStyle = '#f8fbfa'; g.strokeText(p.run.train.no, 0, -8); g.fillStyle = '#14242c'; g.fillText(p.run.train.no, 0, -8); g.restore();
+        g.save(); g.translate(mx, my); g.rotate(a); g.lineWidth = 3.5; g.strokeStyle = pal.sheet; g.strokeText(p.run.train.no, 0, -8); g.fillStyle = pal.ink; g.fillText(p.run.train.no, 0, -8); g.restore();
       }
     }
     g.restore();
-    g.fillStyle = '#f8fbfa'; g.fillRect(0, 0, GUT, hh); g.fillRect(0, 0, w, HEAD); g.fillStyle = '#14242c'; g.fillRect(GUT, HEAD - 1, w - GUT, 1); g.fillRect(GUT - 1, HEAD - 1, 1, hh);
-    g.textAlign = 'right'; g.textBaseline = 'middle'; for (const [s, y] of shown) { g.font = `500 ${s.n.length > 3 ? 11 : 12.5}px ${TEXT}`; g.fillStyle = '#2c4049'; g.fillText(s.n, GUT - 7, y); }
-    g.textAlign = 'center'; g.fillStyle = '#4c5f67'; g.font = `600 14px ${NUM}`;
+    g.fillStyle = pal.sheet; g.fillRect(0, 0, GUT, hh); g.fillRect(0, 0, w, HEAD); g.fillStyle = pal.ink; g.fillRect(GUT, HEAD - 1, w - GUT, 1); g.fillRect(GUT - 1, HEAD - 1, 1, hh);
+    g.textAlign = 'right'; g.textBaseline = 'middle'; for (const [s, y] of shown) { g.font = `500 ${s.n.length > 3 ? 11 : 12.5}px ${TEXT}`; g.fillStyle = pal.ink2; g.fillText(s.n, GUT - 7, y); }
+    g.textAlign = 'center'; g.fillStyle = pal.muted; g.font = `600 14px ${NUM}`;
     const every = perMin * 10 >= 44 ? 10 : perMin * 30 >= 44 ? 30 : perMin * 60 >= 24 ? 60 : 180;
     for (let m = Math.ceil(v.t0 / 60 / every) * every; m <= v.t1 / 60; m += every) { const x = this.x(m * 60); if (x < GUT + 10 || x > w - 10) continue; const z = ((m % 1440) + 1440) % 1440; g.fillText(every === 60 || every === 180 ? String(z / 60) : hms(z * 60), x, HEAD / 2); }
   }
@@ -205,14 +207,14 @@ export class Diagram {
     const g = this.top.getContext('2d')!, { w, hh, dpr } = this, x = this.x(sec), { at, stops } = this.axis;
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hh);
     if (x < GUT || x > w) return;
-    g.fillStyle = '#b4122f'; g.fillRect(x - 1, HEAD - 6, 2, hh); g.beginPath(); g.moveTo(x - 6, 2); g.lineTo(x + 6, 2); g.lineTo(x + 6, HEAD - 10); g.lineTo(x, HEAD - 2); g.lineTo(x - 6, HEAD - 10); g.fill();
+    g.fillStyle = pal.now; g.fillRect(x - 1, HEAD - 6, 2, hh); g.beginPath(); g.moveTo(x - 6, 2); g.lineTo(x + 6, 2); g.lineTo(x + 6, HEAD - 10); g.lineTo(x, HEAD - 2); g.lineTo(x - 6, HEAD - 10); g.fill();
     for (const a of trains) {
       if (this.app.hidden.has(a.run.kind)) continue;
       const { calls } = a.run.train, i = a.where.kind === 'stop' ? a.where.at : a.where.from, p = at.get(calls[i].c); if (p === undefined) continue;
       let km = stops[p].km;
       if (a.where.kind === 'run') { const q = at.get(calls[i + 1].c); if (q === undefined || Math.abs(q - p) !== 1) continue; km += (stops[q].km - km) * a.where.frac; }
       const y = this.y(km), big = a.run.key === this.app.selected; if (y < HEAD || y > hh) continue;
-      g.globalAlpha = this.alpha(a.run); g.beginPath(); g.arc(x, y, big ? 6.5 : 4.5, 0, 7); g.fillStyle = kindInfo.get(a.run.kind)!.color; g.fill(); g.lineWidth = 2; g.strokeStyle = '#f8fbfa'; g.stroke();
+      g.globalAlpha = this.alpha(a.run); g.beginPath(); g.arc(x, y, big ? 6.5 : 4.5, 0, 7); g.fillStyle = kindInfo.get(a.run.kind)!.color; g.fill(); g.lineWidth = 2; g.strokeStyle = pal.sheet; g.stroke();
     }
     g.globalAlpha = 1;
   }
@@ -258,7 +260,7 @@ export class Diagram {
     if (!hit) { this.tip.hidden = true; return; }
     const { run } = hit.p, call = run.train.calls[hit.i], next = run.train.calls[hit.i + 1], k = kindInfo.get(run.kind)!;
     const part = (q: typeof call, lead: string) => `${lead}${this.app.name(q.c)} ${hms(q.arr, q.pass)}${q.pass ? ' 通過（推估）' : ''}`;
-    this.tip.replaceChildren(h('i', { style: `background:${k.color}` }), h('b.no', {}, run.train.no), h('span', {}, `${this.app.data.typeName(run.train.cls)}，往${this.app.name(run.train.calls.at(-1)!.c)}`), h('span.tip-calls', {}, part(call, ''), next ? h('br') : null, next ? part(next, '') : null));
+    this.tip.replaceChildren(h('i', { style: `background:var(--k-${run.kind})` }), h('b.no', {}, run.train.no), h('span', {}, `${this.app.data.typeName(run.train.cls)}，往${this.app.name(run.train.calls.at(-1)!.c)}`), h('span.tip-calls', {}, part(call, ''), next ? h('br') : null, next ? part(next, '') : null));
     this.tip.hidden = false; const tw = this.tip.offsetWidth, th = this.tip.offsetHeight;
     this.tip.style.left = `${Math.max(4, Math.min(this.w - tw - 4, x + 14))}px`; this.tip.style.top = `${y + th + 20 > this.hh ? y - th - 12 : y + 14}px`;
   }

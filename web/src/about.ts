@@ -1,6 +1,8 @@
 // Where the data comes from and how far it can be trusted.
 import { h } from './dom.ts';
 import { basis, type App } from './app.ts';
+import { choice, setTheme, type Choice } from './theme.ts';
+import { welcome } from './welcome.ts';
 
 const link = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 export function aboutPanel(app: App) {
@@ -8,6 +10,8 @@ export function aboutPanel(app: App) {
   const row = (a: Node | string, ...b: (Node | string)[]) => h('div', {}, h('dt', {}, a), h('dd', {}, ...b));
   app.open('資料說明', h('div.about', {},
     h('p', {}, h('b', {}, '本站非臺鐵官方網站。'), '班次與票價以國營臺灣鐵路公司公告為準，搭車前請再確認。'),
+    h('div.row', {}, h('label', {}, '外觀 ', h('select', { onchange: (e: Event) => setTheme((e.target as HTMLSelectElement).value as Choice) }, ...([['auto', '跟隨系統'], ['light', '淺色'], ['dark', '深色']] as const).map(([v, t]) => h('option', { value: v, selected: choice() === v }, t)))),
+      h('button.link', { type: 'button', onclick: () => welcome(app, app.control) }, '再看一次歡迎說明')),
     h('h3', {}, '畫面上的標示'),
     h('dl', {},
       row(basis('official'), '停靠時刻、車站里程、票價，直接取自臺鐵開放資料。'),
@@ -22,6 +26,6 @@ export function aboutPanel(app: App) {
     h('dl', {},
       row('時刻表、車站、里程、票價', link('https://data.gov.tw/dataset/6138', '臺鐵開放資料'), `，依政府資料開放授權條款使用。目前資料日期 ${app.data.status.published.slice(0, 10)}。`),
       row('軌道、道岔、月台、底圖', '© ', link('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors'), '，依 ODbL 授權。本站整理後的軌道資料同樣以 ODbL 釋出。'),
-      row('即時誤點', link('https://tdx.transportdata.tw/', '交通部 TDX 運輸資料流通服務'), '，需自備金鑰。'),
+      row('即時誤點與營運公告', link('https://tdx.transportdata.tw/', '交通部 TDX 運輸資料流通服務'), '，需自備金鑰。停駛只採用公告文字明確寫出的車次，回看過去的時刻時不套用。'),
       row('圖磚', link('https://openfreemap.org/', 'OpenFreeMap')))), { id: 'about' });
 }

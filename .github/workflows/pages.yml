@@ -16,10 +16,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -27,7 +27,8 @@ jobs:
       - name: 抓取並存檔時刻表
         if: github.event_name != 'push'
         run: |
-          npm run update
+          # the open-data site sometimes fails for a few minutes: try three times before giving up
+          for i in 1 2 3; do npm run update && break; [ "$i" = 3 ] && exit 1; echo "第 $i 次失敗，10 分鐘後重試"; sleep 600; done
           npm run data
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -37,8 +38,8 @@ jobs:
       - run: npm run build
       - name: 確認沒有金鑰
         run: npm run check:secrets
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist
   deploy:
@@ -49,7 +50,20 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+  resolved:
+    needs: [build, deploy]
+    if: success() && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 關閉先前的失敗通知
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for n in $(gh issue list -R "$REPO" --state open --search "每日更新或部署失敗 in:title" --json number -q '.[].number'); do
+            gh issue close "$n" -R "$REPO" -c "$(TZ=Asia/Taipei date '+%F %H:%M') 已恢復，網站已更新。"
+          done
   notify:
     needs: [build, deploy]
     if: failure()

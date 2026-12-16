@@ -1,64 +1,68 @@
 // Where real-time information comes from. The app only knows this interface, so a source can be swapped freely.
-import { FREE_POINTS, points, Tdx, TdxError, type Board, type Store, type Usage } from '../../shared/tdx.ts';
+// When to ask is decided elsewhere (livepanel.ts); a source only answers.
+import { FREE_POINTS, points, Tdx, TdxError, type AlertFeed, type Board, type Pace, type Store, type Usage } from '../../shared/tdx.ts';
 
-export interface LiveState extends Board { usage: Usage; budget: number; got: number }
+export interface LiveState extends Board { usage: Usage; budget: number; got: number; pace: Pace }
+export interface Notices extends AlertFeed { got: number }
 export interface LiveOptions { seconds: number; platforms: boolean }
 export interface LiveSource {
   kind: 'none' | 'server' | 'tdx';
   label: string;
-  start(update: (s: LiveState) => void, fail: (message: string, fatal: boolean) => void): void;
-  stop(): void;
+  /** `maxAge`: an answer this recent, already fetched by another tab or page, is good enough. */
+  board(maxAge: number, platforms: boolean): Promise<LiveState>;
+  notices(maxAge: number): Promise<Notices>;
 }
 /** Timetable only: every position is computed from the published schedule. */
 export class NoLive implements LiveSource {
   kind = 'none' as const;
   label = '時刻表模式，未含即時誤點';
-  start() {}
-  stop() {}
+  board(): Promise<LiveState> { return Promise.reject(new TdxError('沒有即時資料來源', true)); }
+  notices(): Promise<Notices> { return Promise.reject(new TdxError('沒有即時資料來源', true)); }
 }
-/** Asks every `seconds`, but only while the page is visible. */
-abstract class Polling {
-  private timer: ReturnType<typeof setTimeout> | undefined; private last = 0; private on = false; private busy = false;
-  protected options: LiveOptions;
-  constructor(options: LiveOptions) { this.options = options; }
-  protected abstract ask(): Promise<LiveState>;
-  start(update: (s: LiveState) => void, fail: (message: string, fatal: boolean) => void) {
-    this.on = true;
-    const tick = async () => {
-      clearTimeout(this.timer);
-      if (!this.on || this.busy || document.hidden) return;
-      const wait = this.last + this.options.seconds * 1000 - Date.now();
-      if (wait > 0) { this.timer = setTimeout(tick, wait); return; }
-      this.busy = true; this.last = Date.now();
-      try { const s = await this.ask(); if (this.on) update(s); } catch (e) { if (this.on) { const fatal = e instanceof TdxError && e.fatal; fail(e instanceof TdxError ? e.message : '連不上即時資料', fatal); if (fatal) this.stop(); } }
-      this.busy = false;
-      if (this.on) this.timer = setTimeout(tick, this.options.seconds * 1000);
-    };
-    this.wake = tick; document.addEventListener('visibilitychange', tick); void tick();
-  }
-  private wake: (() => void) | null = null;
-  stop() { this.on = false; clearTimeout(this.timer); if (this.wake) document.removeEventListener('visibilitychange', this.wake); }
-}
+const answer = async <T>(r: Response, none: string): Promise<T> => {
+  const j = (await r.json().catch(() => ({}))) as T & { error?: string; fatal?: boolean };
+  if (!r.ok) throw new TdxError(j.error ?? none, j.fatal);
+  return j;
+};
 /** Local edition: the little server holds the key and shares one poll between all open pages. */
-export class ServerLive extends Polling implements LiveSource {
+export class ServerLive implements LiveSource {
   kind = 'server' as const;
   label = '即時誤點：本機伺服器';
-  protected async ask(): Promise<LiveState> {
-    const r = await fetch(`/api/live${this.options.platforms ? '?platforms=1' : ''}`, { cache: 'no-store' }), j = (await r.json()) as LiveState & { error?: string; fatal?: boolean };
-    if (!r.ok) throw new TdxError(j.error ?? '本機伺服器沒有回應', j.fatal);
-    return j;
-  }
+  async board(_: number, platforms: boolean) { return answer<LiveState>(await fetch(`/api/live${platforms ? '?platforms=1' : ''}`, { cache: 'no-store' }), '本機伺服器沒有回應'); }
+  async notices() { return answer<Notices>(await fetch('/api/alerts', { cache: 'no-store' }), '本機伺服器沒有回應'); }
 }
-const KEY = 'tra-tdx-key', STATE = 'tra-tdx-state';
-export const savedKey = (): { id: string; secret: string } | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
-export const saveKey = (k: { id: string; secret: string } | null) => { const old = localStorage.getItem(KEY), now = k && JSON.stringify(k); if (now) localStorage.setItem(KEY, now); else localStorage.removeItem(KEY); if (old !== now) { const s = browserStore.get(); browserStore.set({ usage: k ? s.usage : undefined }); } };
-const browserStore: Store = { get: () => { try { return JSON.parse(localStorage.getItem(STATE) ?? '{}'); } catch { return {}; } }, set: (v) => localStorage.setItem(STATE, JSON.stringify(v)) };
+
+const KEY = 'tra-tdx-key', STATE = 'tra-tdx-state', SHARED = 'tra-live-shared';
+const read = <T>(k: string, none: T): T => { try { return (JSON.parse(localStorage.getItem(k) ?? 'null') as T) ?? none; } catch { return none; } };
+export const savedKey = (): { id: string; secret: string } | null => read(KEY, null);
+export const saveKey = (k: { id: string; secret: string } | null) => { const old = localStorage.getItem(KEY), now = k && JSON.stringify(k); if (now) localStorage.setItem(KEY, now); else localStorage.removeItem(KEY); if (old !== now) { const s = browserStore.get(); browserStore.set({ usage: k ? s.usage : undefined }); localStorage.removeItem(SHARED); } };
+const browserStore: Store = { get: () => read(STATE, {}), set: (v) => localStorage.setItem(STATE, JSON.stringify(v)) };
+interface Shared { board?: { v: LiveState; got: number; platforms: boolean }; notices?: { v: Notices; got: number }; busy?: Record<string, number> }
+/**
+ * Tabs of the same browser share one key, so they share answers too: before calling TDX a tab looks for a recent answer
+ * from another tab, and marks the call it is making so that the others wait for it instead of repeating it.
+ */
+async function shared<T>(what: 'board' | 'notices', maxAge: number, ok: (e: NonNullable<Shared[typeof what]>) => boolean, ask: () => Promise<T>, flag = false): Promise<T> {
+  const s = read<Shared>(SHARED, {}), hit = s[what], now = Date.now();
+  if (hit && now - hit.got < maxAge && ok(hit)) return hit.v as T;
+  if (hit && now - (s.busy?.[what] ?? 0) < 20_000) return hit.v as T; // another tab is asking right now
+  localStorage.setItem(SHARED, JSON.stringify({ ...s, busy: { ...s.busy, [what]: now } }));
+  try {
+    const v = await ask(), t = read<Shared>(SHARED, {});
+    localStorage.setItem(SHARED, JSON.stringify({ ...t, [what]: { v, got: Date.now(), platforms: flag }, busy: { ...t.busy, [what]: 0 } }));
+    return v;
+  } catch (e) { const t = read<Shared>(SHARED, {}); localStorage.setItem(SHARED, JSON.stringify({ ...t, busy: { ...t.busy, [what]: 0 } })); throw e; }
+}
 /** The visitor's own key, kept in this browser and sent to TDX only. */
-export class BrowserLive extends Polling implements LiveSource {
+export class BrowserLive implements LiveSource {
   kind = 'tdx' as const;
   label = '即時誤點：直連 TDX';
   private tdx: Tdx;
-  constructor(key: { id: string; secret: string }, options: LiveOptions) { super(options); this.tdx = new Tdx(key.id, key.secret, browserStore); }
-  protected async ask(): Promise<LiveState> { const b = await this.tdx.board(this.options.platforms); return { ...b, usage: this.tdx.usage(), budget: FREE_POINTS, got: Date.now() }; }
+  constructor(key: { id: string; secret: string }, host?: string) { this.tdx = new Tdx(key.id, key.secret, browserStore, FREE_POINTS, host); }
+  board(maxAge: number, platforms: boolean) {
+    return shared('board', maxAge, (e) => !platforms || !!(e as Shared['board'])!.platforms, async () => { const b = await this.tdx.board(platforms); return { ...b, platforms: platforms ? b.platforms : {}, usage: this.tdx.usage(), budget: FREE_POINTS, got: Date.now(), pace: this.tdx.pace() }; }, platforms)
+      .then((s) => ({ ...s, usage: this.tdx.usage(), pace: this.tdx.pace() }));
+  }
+  notices(maxAge: number) { return shared('notices', maxAge, () => true, async () => ({ ...(await this.tdx.alerts()), got: Date.now() })); }
 }
-export const usageText = (s: LiveState) => `本月約用 ${points(s.usage).toFixed(2)}／${s.budget} 點（${s.usage.calls} 次，估算）`;
+export const usageText = (s: LiveState) => `本月約用 ${points(s.usage).toFixed(2)}／${s.budget} 點，今天 ${s.usage.dayCalls ?? 0} 次（估算）`;

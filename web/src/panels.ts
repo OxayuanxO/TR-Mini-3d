@@ -4,6 +4,10 @@ import { kindInfo, type Run } from './data.ts';
 import { iconSvg } from './macro.ts';
 import { shift, shortDate } from './clock.ts';
 import { hms, locate, type Call } from '../../shared/engine.ts';
+import { stationNotices, trainNotices } from './notices.ts';
+
+/** Trains the official timetable marks as extra (加班車). */
+export const extraTag = (run: Run) => (run.train.flags.includes('X') ? h('span.tag', { title: '臺鐵時刻表標記為加班車' }, '加班') : null);
 
 const toggle = (label: string, on: boolean, f: (v: boolean) => void) => h('label.switch', {}, h('input', { type: 'checkbox', checked: on, onchange: (e: Event) => f((e.target as HTMLInputElement).checked) }), label);
 let showPass = false;
@@ -12,7 +16,8 @@ export const callExtras: ((app: App, run: Run, call: Call, index: number) => Nod
 export const runExtras: ((app: App, run: Run) => Node | null)[] = [];
 
 export function trainPanel(app: App, run: Run) {
-  const { train } = run, k = kindInfo.get(run.kind)!, first = train.calls[0], last = train.calls.at(-1)!, state = h('p.state'), list = h('ol.calls');
+  const { train } = run, k = kindInfo.get(run.kind)!, first = train.calls[0], last = train.calls.at(-1)!, state = h('p.state'), list = h('ol.calls'), notes = h('div');
+  let noticeSig = '';
   const follow = h('button.primary', { type: 'button', onclick: () => { app.follow = !app.follow; if (app.follow) app.selectRun(run, { fly: true, panel: false }); sync(); } });
   const sync = () => { follow.textContent = app.follow && app.selected === run.key ? '停止跟隨' : '跟著這班車'; };
   let rows: { el: HTMLElement; i: number }[] = [];
@@ -30,15 +35,16 @@ export function trainPanel(app: App, run: Run) {
   };
   fill();
   const body = h('div.train', {},
-    h('div.train-head', {}, iconSvg(run.kind, 34), h('div', {}, h('strong.no', { style: `color:${k.color}` }, train.no), h('span', {}, app.data.typeName(train.cls))), follow),
+    h('div.train-head', {}, iconSvg(run.kind, 34), h('div', {}, h('strong.no', { style: `color:var(--k-${run.kind})` }, train.no), h('span', {}, app.data.typeName(train.cls)), extraTag(run)), follow),
     h('p.route', {}, `${app.name(first.c)} ${hms(first.dep)} 開，${hms(last.arr)} 到${app.name(last.c)}`), state,
-    run.note ? h('p.note', {}, run.note) : null, ...runExtras.map((f) => f(app, run)),
+    run.note ? h('p.note', {}, run.note) : null, notes, ...runExtras.map((f) => f(app, run)),
     h('div.list-head', {}, toggle('顯示通過站', showPass, (v) => { showPass = v; fill(); }), h('span', {}, basis('official'), ' 停靠　', basis('estimate'), ' 通過')), list);
   const tick = () => {
     sync();
     const sec = app.clock.sec + (run.date === app.clock.date ? 0 : run.date === shift(app.clock.date, -1) ? 86400 : NaN), delay = app.delayOf(run), w = Number.isNaN(sec) ? null : locate(train, sec - delay);
-    const late = app.data.liveOn && app.liveState?.trains[train.no] ? (delay ? `，晚 ${Math.round(delay / 60)} 分` : '，準點') : '';
-    state.textContent = Number.isNaN(sec) ? `${shortDate(run.date)} 的班次` : !w ? (sec < train.start ? `還沒發車，${hms(first.dep)} 從${app.name(first.c)}出發` : '已抵達終點') : w.kind === 'stop' ? `停在${app.name(train.calls[w.at].c)}${late}` : `${app.name(train.calls[w.from].c)}與${app.name(train.calls[w.from + 1].c)}之間，時速約 ${Math.round(w.speed * 3.6)} 公里${late}`;
+    const late = app.control.reported(run) ? (delay >= 60 ? `，晚 ${Math.round(delay / 60)} 分` : '，準點') : '';
+    const sig = `${app.control.notices?.got}|${app.clock.live}`; if (sig !== noticeSig) { noticeSig = sig; notes.replaceChildren(trainNotices(app, run) ?? ''); }
+    state.textContent = app.control.cancelled(run) ? '依臺鐵公告，今天停駛' : Number.isNaN(sec) ? `${shortDate(run.date)} 的班次` : !w ? (sec < train.start ? `還沒發車，${hms(first.dep)} 從${app.name(first.c)}出發` : '已抵達終點') : w.kind === 'stop' ? `停在${app.name(train.calls[w.at].c)}${late}` : `${app.name(train.calls[w.from].c)}與${app.name(train.calls[w.from + 1].c)}之間，時速約 ${Math.round(w.speed * 3.6)} 公里${late}`;
     for (const r of rows) { r.el.classList.toggle('past', !!w && (w.kind === 'run' ? r.i <= w.from : r.i < w.at)); r.el.classList.toggle('here', !!w && w.kind === 'stop' && r.i === w.at); }
   };
   tick();
@@ -47,22 +53,30 @@ export function trainPanel(app: App, run: Run) {
 
 export const stationExtras: ((app: App, code: string) => Node | null)[] = [];
 export function stationPanel(app: App, code: string) {
-  const st = app.data.net.stations.get(code)!, list = h('div.board');
-  let pass = false, from = NaN;
+  const st = app.data.net.stations.get(code)!, list = h('div.board'), notes = h('div');
+  let pass = false, sig = '';
   const fill = () => {
-    const now = app.clock.sec, date = app.clock.date;
-    from = now;
-    const rows = ([[date, 0], [shift(date, -1), 86400]] as const).flatMap(([d, add]) => app.data.day(d).flatMap((run) => run.train.calls.flatMap((c, i) => c.c === code && (pass || !c.pass) && c.dep - add >= now - 60 ? [{ run, c, i, t: c.dep - add }] : []))).sort((a, b) => a.t - b.t).slice(0, 60);
-    list.replaceChildren(rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['時刻', '車次', '往', ''].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, ...rows.map(({ run, c, i }) => h(c.pass ? 'tr.pass' : 'tr', { tabIndex: 0, onclick: () => app.selectRun(run, { fly: true }), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') app.selectRun(run, { fly: true }); } },
-        h('td.t', {}, hms(i === run.train.calls.length - 1 ? c.arr : c.dep)), h('td', {}, iconSvg(run.kind, 14), ' ', h('b.no', { style: `color:${kindInfo.get(run.kind)!.color}` }, run.train.no)),
-        h('td', {}, i === run.train.calls.length - 1 ? '終點' : app.name(run.train.calls.at(-1)!.c)), h('td.extra', {}, c.pass ? '通過' : '', ...callExtras.map((f) => f(app, run, c, i))))))) : h('p.empty', {}, `${shortDate(date)} 這個時間之後沒有列車。把時間軸往前拉可以看更早的班次。`));
+    const now = app.clock.sec, date = app.clock.date, live = app.data.liveOn;
+    // With live data a late train stays on the board until it really leaves; it is sorted by when it is expected.
+    const rows = ([[date, 0], [shift(date, -1), 86400]] as const).flatMap(([d, add]) => app.data.day(d).flatMap((run) => run.train.calls.flatMap((c, i) => {
+      if (c.c !== code || (c.pass && !pass)) return [];
+      const end = i === run.train.calls.length - 1, t = (end ? c.arr : c.dep) - add, seen = app.control.reported(run), delay = seen ? Math.round(app.delayOf(run) / 60) * 60 : 0, est = t + delay;
+      return est >= now - 60 ? [{ run, c, i, t, est, seen, delay, end, begin: run.train.start - add, off: app.control.cancelled(run) }] : [];
+    }))).sort((a, b) => a.est - b.est || a.t - b.t).slice(0, 60);
+    const status = (r: (typeof rows)[number]) => r.off ? h('span.off', {}, '停駛') : !r.seen ? (live && now < r.begin ? h('span.muted', {}, '未發車') : '') : r.est < now ? h('span.muted', {}, r.c.pass ? '已通過' : '已離站') : r.delay >= 60 ? h('span.late', { title: `預計 ${hms(r.est % 86400).slice(0, 5)}，晚 ${r.delay / 60} 分` }, hms(r.est % 86400).slice(0, 5), h('small', {}, ` 晚${r.delay / 60}分`)) : h('span.ok', {}, '準點');
+    list.replaceChildren(rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['表定', '車次', '往', live ? '即時' : '', ''].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, ...rows.map((r) => h(`tr${r.c.pass ? '.pass' : ''}${r.off ? '.cancel' : ''}`, { tabIndex: 0, onclick: () => app.selectRun(r.run, { fly: true }), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') app.selectRun(r.run, { fly: true }); } },
+        h('td.t', {}, hms(r.end ? r.c.arr : r.c.dep)), h('td', {}, iconSvg(r.run.kind, 14), ' ', h('b.no', { style: `color:var(--k-${r.run.kind})` }, r.run.train.no), extraTag(r.run)),
+        h('td', {}, r.end ? '終點' : app.name(r.run.train.calls.at(-1)!.c)), h('td.live', {}, live ? status(r) : ''), h('td.extra', {}, r.c.pass ? '通過' : '', ...callExtras.map((f) => f(app, r.run, r.c, r.i))))))) : h('p.empty', {}, `${shortDate(date)} 這個時間之後沒有列車。把時間軸往前拉可以看更早的班次。`));
+    notes.replaceChildren(stationNotices(app, code) ?? '');
   };
-  fill();
   app.open(`${st.n}站`, h('div.station', {},
-    h('p.route', {}, st.en), ...stationExtras.map((f) => f(app, code)),
-    h('div.list-head', {}, toggle('顯示通過列車', pass, (v) => { pass = v; fill(); }), h('span', {}, basis('official'), ' 停靠　', basis('estimate'), ' 通過')), list),
-    { id: `station:${code}`, tick: () => { if (Math.abs(app.clock.sec - from) > 60) fill(); } });
+    h('p.route', {}, st.en), notes, ...stationExtras.map((f) => f(app, code)),
+    h('div.list-head', {}, toggle('顯示通過列車', pass, (v) => { pass = v; sig = ''; tick(); }), h('span', {}, basis('official'), ' 停靠　', basis('estimate'), ' 通過')), list),
+    { id: `station:${code}`, tick: () => tick() });
+  // Refilled when the minute moves on, when new live data or notices arrive, and every 20 s while delays glide.
+  const tick = () => { const s = `${app.clock.date}|${Math.floor(app.clock.sec / (app.data.liveOn ? 20 : 60))}|${app.liveState?.got}|${app.control.notices?.got}|${app.data.liveOn}`; if (s !== sig) { sig = s; fill(); } };
+  tick();
 }
 
 export function searchBox(app: App): HTMLElement {

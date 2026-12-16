@@ -3,7 +3,8 @@ import { h } from './dom.ts';
 import { basis, type App } from './app.ts';
 import { kindInfo, type Run } from './data.ts';
 import { iconSvg } from './macro.ts';
-import { msOf, shift, shortDate } from './clock.ts';
+import { dateOf, msOf, shift, shortDate } from './clock.ts';
+import { noticePanel } from './notices.ts';
 import { hms } from '../../shared/engine.ts';
 import { changeDates, diff, special, type Change, type Plain, type Special } from '../../shared/compare.ts';
 import type { Diagram } from './diagram.ts';
@@ -11,7 +12,7 @@ import type { Diagram } from './diagram.ts';
 const iso = (d: string) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`;
 const route = (app: App, p: Plain) => `${app.name(p.stops[0].c)} ${hms(p.stops[0].dep)}，${app.name(p.stops.at(-1)!.c)} ${hms(p.stops.at(-1)!.arr)}`;
 const later = (s: number) => `${s > 0 ? '晚' : '早'} ${Math.round(Math.abs(s) / 6) / 10} 分`;
-const head = (app: App, p: Plain, no: string) => { const k = app.data.kind(p.cls); return [iconSvg(k, 15), h('b.no', { style: `color:${kindInfo.get(k)!.color}` }, no)]; };
+const head = (app: App, p: Plain, no: string) => { const k = app.data.kind(p.cls); return [iconSvg(k, 15), h('b.no', { style: `color:var(--k-${k})` }, no)]; };
 export function describe(app: App, c: Change): string {
   const names = (l: string[]) => (l.length > 4 ? `${l.length} 站` : l.map((x) => app.name(x)).join('、')), out: string[] = [];
   if (c.kind !== 'changed') return route(app, (c.b ?? c.a)!);
@@ -73,7 +74,9 @@ export function specialPanel(app: App, diagram: Diagram) {
     const row = (x: Special, gone = false) => { const r = gone ? undefined : data.find(date, x.no), kids = [...head(app, x.plain, x.no), h('span', {}, route(app, x.plain), h('small', {}, x.was ? `${x.why}（${describe(app, diff(data.patterns, { trains: [x.was.id], notes: {} }, { trains: [x.plain.id], notes: {} })[0])}）` : x.why.length > 60 ? `${x.why.slice(0, 58)}…` : x.why, ' ', basis(x.official ? 'official' : 'estimate')))]; return r ? h('button.item', { type: 'button', title: x.why, onclick: () => app.selectRun(r, { fly: true }) }, ...kids) : h('div.item.gone', { title: x.why }, ...kids); };
     const part = (title: string, l: Special[], none: string | null, open = true, gone = false) => (l.length || none ? h('details', { open: open && l.length > 0 }, h('summary', {}, h('h3', {}, title), h('b.no', {}, String(l.length))), l.length ? h('div', {}, ...l.map((x) => row(x, gone))) : h('p.empty', {}, none!)) : null);
     const holiday = s.cancelled.filter((x) => x.official && /例假日/.test(x.why)).length;
+    const live = date === dateOf(Date.now()) ? app.control.current() : [], off = live.reduce((n, a) => n + a.cancelled.length, 0);
     body.replaceChildren(...[h('p.route', {}, `${shortDate(date)}共 ${data.day(date).length} 班車。`),
+      live.length ? h('p.banner.alert', {}, `目前有 ${live.length} 則臺鐵營運公告${off ? `，其中 ${off} 班明確停駛` : ''}。下面的清單只依時刻表比對，不含臨時事故。`, h('button.link', { type: 'button', onclick: () => noticePanel(app) }, '看公告')) : null,
       s.starts ? h('p.banner', {}, `今天起時刻表有調整：${s.starts.changed} 班改時刻，新增 ${s.starts.added} 班，取消 ${s.starts.removed} 班。`, h('button.link', { type: 'button', onclick: () => comparePanel(app, diagram, s.starts!.from, date) }, '看比較')) : null,
       holiday > 5 ? h('p.banner', {}, `這天按例假日行駛，${holiday} 班平日列車停駛。`) : null,
       v.length > 1 ? h('p.banner', {}, `臺鐵改過這天的時刻表 ${v.length - 1} 次，最後更新 ${v.at(-1)!.updated}。`, h('button.link', { type: 'button', onclick: () => comparePanel(app, diagram, date, date) }, '看比較')) : null,
@@ -81,5 +84,6 @@ export function specialPanel(app: App, diagram: Diagram) {
       h('p.note', {}, basis('official'), ' 引自臺鐵時刻表備註。', basis('estimate'), ` 由${s.compared.length ? s.compared.map(shortDate).join('、') : '鄰近日期'}的時刻表比對得出。臨時停駛或事故請看臺鐵公告。`)].filter((x) => x !== null));
   };
   fill();
-  app.open('今日異動', body, { id: 'special', tick: () => { if (date !== app.clock.date) fill(); } });
+  let seen = app.control.notices?.got;
+  app.open('今日異動', body, { id: 'special', tick: () => { if (date !== app.clock.date || seen !== app.control.notices?.got) { seen = app.control.notices?.got; fill(); } } });
 }

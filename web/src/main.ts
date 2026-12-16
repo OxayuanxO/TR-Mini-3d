@@ -17,6 +17,11 @@ import { install as installYields, yieldPanel } from './yields.ts';
 import { comparePanel, specialPanel } from './compare.ts';
 import { tripPanel } from './trip.ts';
 import { aboutPanel } from './about.ts';
+import { noticeBar } from './notices.ts';
+import { firstVisit, welcome } from './welcome.ts';
+import { applyTheme, dark, onTheme, setTheme } from './theme.ts';
+
+applyTheme();
 import type { Formation, Micro } from './micro.ts';
 import type { App } from './app.ts';
 
@@ -40,7 +45,7 @@ async function boot() {
   /** Keeps what we follow in the part of the map that no panel covers. */
   const padding = () => { const small = innerWidth <= 760, open = !panel.hidden; return { top: 0, right: 0, left: open && !small ? 362 : 0, bottom: open && small && !diagram.open ? innerHeight * 0.46 : 0 }; };
   const app: App = {
-    data, clock, map, live: new NoLive(), liveState: null, micro: null, ghost: null, selected: null, follow: false, hidden: new Set(),
+    data, clock, map, live: new NoLive(), liveState: null, micro: null, control: null as unknown as LiveControl, ghost: null, selected: null, follow: false, hidden: new Set(),
     name: (c) => data.net.stations.get(c)?.n ?? c,
     delayOf: (r) => control.delayOf(r),
     selectRun(r, opts = {}) {
@@ -64,7 +69,8 @@ async function boot() {
     fly(to) { flyUntil = performance.now() + 1100; map.flyTo({ padding: padding(), ...to, duration: 1000 }); },
     toast(text) { toastEl.textContent = text; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3500); },
   };
-  const control = new LiveControl(app), diagram = new Diagram(app);
+  const control = new LiveControl(app), diagram = new Diagram(app), notices = noticeBar(app);
+  app.control = control;
   installCorrections(); installYields(app, diagram);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const bar = new TimeBar(clock, data), leg = legend(app, KINDS);
@@ -93,7 +99,12 @@ async function boot() {
       map.addLayer(layer as never); app.micro = layer;
     } catch (e) { microLoading = false; app.toast(`3D 畫面載入失敗：${(e as Error).message}`); }
   };
-  ui.append(glass, h('header.top', {}, h('h1', {}, '台鐵 Mini 3D'), searchBox(app), nav), mode, leg.el, diagram.el, panel, bar.el, toastEl);
+    const themeBtn = h('button.theme', { type: 'button', title: '深色模式', 'aria-label': '深色模式', 'aria-pressed': String(dark()), onclick: () => setTheme(dark() ? 'light' : 'dark') }, '◐');
+  onTheme((d) => { themeBtn.setAttribute('aria-pressed', String(d)); });
+  // the header wraps on narrower screens; what sits below it follows its real height
+  const header = h('header.top', {}, h('h1', {}, '台鐵 Mini 3D'), searchBox(app), nav, themeBtn);
+  new ResizeObserver(() => document.body.style.setProperty('--head', `${Math.round(header.getBoundingClientRect().bottom)}px`)).observe(header);
+  ui.append(glass, header, notices.el, mode, leg.el, diagram.el, panel, bar.el, toastEl);
   if (!data.has(clock.date)) { clock.set(msOf(data.dates.at(-1)!, 8 * 3600)); app.toast(`今天的時刻表還沒有資料，先顯示 ${shortDate(data.dates.at(-1)!)}`); }
 
   map.on('dragstart', () => { app.follow = false; });
@@ -121,7 +132,7 @@ async function boot() {
       if (zoom >= 14) { labels!.microLabels(app, micro, macro); if (moved || micro.busy || app.follow) map.triggerRepaint(); }
     } else macro.draw(trains, app.selected, app.hidden, 1, undefined, ghosts);
     if (diagram.open) diagram.frame(trains);
-    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); panelTick?.(); const c = new Map<string, number>(); for (const a of trains) c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); leg.update(c); }
+    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); const c = new Map<string, number>(); for (const a of trains) c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); leg.update(c); }
     if (now - lastHash > 1500) { lastHash = now; saveHash(); }
     requestAnimationFrame(frame);
   };
@@ -140,7 +151,7 @@ async function boot() {
   if (!panel.hidden) map.jumpTo({ center: map.getCenter(), padding: padding() }); // a shared link keeps its subject in the part no panel covers
   const g = params.get('g'); if (g) { diagram.setAxis(g); diagram.toggle(true); }
   Object.assign(window, { __app: app, __macro: macro, __diagram: diagram });
-  void control.init();
+  void control.init().then(() => { if (firstVisit()) welcome(app, control); });
   requestAnimationFrame(frame);
 }
 void boot();

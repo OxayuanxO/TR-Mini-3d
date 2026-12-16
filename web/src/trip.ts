@@ -37,10 +37,14 @@ export function tripPanel(app: App) {
     if (a === b) { out.replaceChildren(h('p.empty', {}, '起站和到站相同。')); return; }
     rules ??= await getJson<Rules>('ticket-rules.json').catch(() => null);
     const runs: { run: Run; add: number }[] = [...data.day(shift(date, -1)).filter((r) => r.train.end > 86400).map((run) => ({ run, add: -86400 })), ...data.day(date).map((run) => ({ run, add: 0 }))].filter(({ run }) => !rules?.notForSale.notes.some((n) => run.note?.includes(n)) && (!cardOnly || card(app, run) === 'yes'));
+    // trains a current notice stops are not suggested
+    const off = runs.filter(({ run }) => app.control.cancelled(run) && run.train.end - (run.date === date ? 0 : 86400) > from).map(({ run }) => run.train.no);
+    if (off.length) runs.splice(0, runs.length, ...runs.filter(({ run }) => !app.control.cancelled(run)));
+    if (off.length) note.textContent += `依臺鐵公告停駛、不建議搭乘的 ${off.slice(0, 6).join('、')}${off.length > 6 ? ` 等 ${off.length} 班` : ' 次'}已排除。`;
     const found = trips(runs.map(({ run, add }) => ({ t: run.train, add })), a, b, from), key = `${a}${b}${from}${cardOnly}`; out.dataset.key = key;
     const ride = async (r: Ride) => {
       const { run } = runs[r.x], ev = data.events(run.date), passed = (ev.of.get(run.train.no) ?? []).filter((e) => e.kind === 'overtake' && ev.runs[e.wait].key === run.key && e.wi >= r.i && e.wi < r.j), ok = card(app, run), price = await fare(app, run, r.i, r.j);
-      return { price, el: h('button.ride', { type: 'button', onclick: () => app.selectRun(run, { fly: true }) }, iconSvg(run.kind, 16), h('b.no', { style: `color:${kindInfo.get(run.kind)!.color}` }, run.train.no), h('span', {}, `${app.name(run.train.calls[r.i].c)} `, h('b.t', {}, hms(r.dep)), `，${app.name(run.train.calls[r.j].c)} `, h('b.t', {}, hms(r.arr))),
+      return { price, el: h('button.ride', { type: 'button', onclick: () => app.selectRun(run, { fly: true }) }, iconSvg(run.kind, 16), h('b.no', { style: `color:var(--k-${run.kind})` }, run.train.no), h('span', {}, `${app.name(run.train.calls[r.i].c)} `, h('b.t', {}, hms(r.dep)), `，${app.name(run.train.calls[r.j].c)} `, h('b.t', {}, hms(r.arr))),
         h('small', {}, `${app.data.typeName(run.train.cls).replace(/\(.*\)/, '').replace('自強', run.kind === 'emu3000' ? '新自強' : '自強')}，${passed.length ? `途中在${passed.map((e) => `${app.name(e.c)}讓 ${ev.runs[e.go].train.no} 次`).join('、')}` : '途中不會被超車'}。${ok === 'no' ? '不能用電子票證或 TPASS' : ok === 'yes' ? '可用電子票證、TPASS' : '專開列車，購票與電子票證請先問車站'}`)) };
     };
     const card_ = async (g: Journey, i: number) => {

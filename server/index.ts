@@ -6,7 +6,7 @@ import { extname, normalize, sep } from 'node:path';
 import { createGzip } from 'node:zlib';
 
 if (existsSync(new URL('../.env', import.meta.url))) process.loadEnvFile(new URL('../.env', import.meta.url));
-const { hasKey, live, platformHistory } = await import('./live.ts');
+const { alerts, hasKey, live, platformHistory } = await import('./live.ts');
 const root = new URL('../', import.meta.url).pathname, dist = `${root}web/dist`, data = `${root}web/public/data`, PORT = Number(process.env.PORT ?? 8787);
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.map': 'application/json' };
 const taipei = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(d);
@@ -39,6 +39,7 @@ createServer((req, res) => {
   if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') || (url.pathname.startsWith('/api/') && !['same-origin', 'none', undefined].includes(req.headers['sec-fetch-site'] as string | undefined))) return json(res, { error: '只接受本機頁面' }, 403);
   if (url.pathname === '/api/status') return json(res, { edition: 'local', live: hasKey, update });
   if (url.pathname === '/api/platform-history') return json(res, platformHistory());
+  if (url.pathname === '/api/alerts') return void alerts().then(({ code, body }) => json(res, body, code));
   if (url.pathname === '/api/live') return void live(url.searchParams.has('platforms')).then(({ code, body }) => json(res, body, code));
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, { error: '不支援的方法' }, 405);
   let path: string;

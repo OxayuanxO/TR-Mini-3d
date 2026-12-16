@@ -1,4 +1,5 @@
 // The national view: train icons, train numbers and station names drawn on one canvas, with shared overlap avoidance.
+import { pal } from './theme.ts';
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { Net } from '../../shared/engine.ts';
 import { kindInfo, type Active, type Kind } from './data.ts';
@@ -17,7 +18,7 @@ export const SHAPES: Record<Kind, string> = {
 export const iconSvg = (k: Kind, size = 20) => {
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
   for (const [a, v] of [['viewBox', '0 0 24 24'], ['width', size], ['height', size], ['aria-hidden', 'true']] as const) svg.setAttribute(a, String(v));
-  path.setAttribute('d', SHAPES[k]); path.setAttribute('fill', kindInfo.get(k)!.color);
+  path.setAttribute('d', SHAPES[k]); path.style.fill = `var(--k-${k})`; // follows the theme
   svg.append(path);
   return svg;
 };
@@ -59,12 +60,12 @@ export class MacroView {
     this.canvas.width = this.w * this.dpr; this.canvas.height = this.h * this.dpr;
   }
   private sprite(k: Kind, size: number, on: boolean) {
-    const key = `${k}${size}${on}`, hit = this.sprites.get(key);
+    const key = `${k}${size}${on}${pal.paper}`, hit = this.sprites.get(key);
     if (hit) return hit;
     const c = document.createElement('canvas'), n = Math.ceil((size + 6) * this.dpr), g = c.getContext('2d')!, s = (size * this.dpr) / 24;
     c.width = c.height = n; g.translate(n / 2 - 12 * s, n / 2 - 12 * s); g.scale(s, s);
     const p = new Path2D(SHAPES[k]);
-    g.lineJoin = 'round'; g.strokeStyle = on ? '#14242c' : '#fff'; g.lineWidth = on ? 5 : 3; g.stroke(p); g.fillStyle = kindInfo.get(k)!.color; g.fill(p);
+    g.lineJoin = 'round'; g.strokeStyle = on ? pal.ink : pal.spriteEdge; g.lineWidth = on ? 5 : 3; g.stroke(p); g.fillStyle = kindInfo.get(k)!.color; g.fill(p);
     this.sprites.set(key, c);
     return c;
   }
@@ -90,7 +91,7 @@ export class MacroView {
     const dots: typeof this.order = [];
     for (const st of this.order) { const s = map.project(st.p); if (s.x < 0 || s.y < 0 || s.x > this.w || s.y > this.h) continue; this.stationsDrawn.push({ c: st.c, x: s.x, y: s.y }); dots.push(st); }
     const r = Math.max(1.3, Math.min(5, (z - 5.5) * 0.75));
-    ctx.globalAlpha = Math.max(alpha, 0.0); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#52666f'; ctx.lineWidth = Math.min(1.8, r * 0.5);
+    ctx.globalAlpha = Math.max(alpha, 0.0); ctx.fillStyle = pal.dot; ctx.strokeStyle = pal.dotRing; ctx.lineWidth = Math.min(1.8, r * 0.5);
     for (const s of this.stationsDrawn) { ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 7); ctx.fill(); ctx.stroke(); }
     // The old timetable runs along as pale, unlabelled shapes.
     ctx.globalAlpha = 0.38;
@@ -110,8 +111,8 @@ export class MacroView {
         const b = { x0: x - w / 2 - 2, y0: y - sf * 0.6, x1: x + w / 2 + 2, y1: y + sf * 0.6 };
         if (!grid.free(b)) continue;
         grid.add(b); named.add(st.c);
-        if (d > r + 12 && Math.abs(y - s.y) < 1) { ctx.strokeStyle = '#7d9097'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(s.x + Math.sign(x - s.x) * r, s.y); ctx.lineTo(x - Math.sign(x - s.x) * (w / 2 + 1), s.y); ctx.stroke(); }
-        ctx.font = sfont; ctx.strokeStyle = 'rgba(234,240,239,.95)'; ctx.lineWidth = 3.5; ctx.strokeText(st.n, x, y); ctx.fillStyle = far ? '#14242c' : '#3c5059'; ctx.fillText(st.n, x, y);
+        if (d > r + 12 && Math.abs(y - s.y) < 1) { ctx.strokeStyle = pal.off; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(s.x + Math.sign(x - s.x) * r, s.y); ctx.lineTo(x - Math.sign(x - s.x) * (w / 2 + 1), s.y); ctx.stroke(); }
+        ctx.font = sfont; ctx.strokeStyle = pal.halo; ctx.lineWidth = 3.5; ctx.strokeText(st.n, x, y); ctx.fillStyle = far ? pal.ink : pal.label; ctx.fillText(st.n, x, y);
         return;
       }
     };
@@ -130,7 +131,7 @@ export class MacroView {
       seen.add(key); this.slot.set(key, best);
       const x = it.x + spots[best][0], y = it.y + spots[best][1];
       grid.add({ x0: x - w, y0: y - hh / 2, x1: x + w, y1: y + hh / 2 });
-      ctx.font = font; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = 3; ctx.strokeText(no, x, y);
+      ctx.font = font; ctx.strokeStyle = pal.numHalo; ctx.lineWidth = 3; ctx.strokeText(no, x, y);
       ctx.fillStyle = kindInfo.get(it.a.run.kind)!.color; ctx.fillText(no, x, y);
     }
     for (const k of this.slot.keys()) if (!seen.has(k)) this.slot.delete(k);

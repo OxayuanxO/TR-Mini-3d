@@ -4,10 +4,13 @@ import type { Clock } from './clock.ts';
 import type { Data, Kind, Run } from './data.ts';
 import type { LiveSource, LiveState } from './live.ts';
 import type { Micro } from './micro.ts';
+import type { LiveControl } from './livepanel.ts';
 
 export interface App {
   data: Data; clock: Clock; map: MapLibre; live: LiveSource; liveState: LiveState | null;
   micro: Micro | null;
+  /** Decides when to ask for live data; knows the current notices and which trains they stop. */
+  control: LiveControl;
   /** Old timetable drawn half transparent beside the current one; only valid while the clock shows `date`. */
   ghost: { date: string; runs: Run[] } | null;
   selected: string | null; follow: boolean; hidden: Set<Kind>;

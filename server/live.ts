@@ -1,6 +1,6 @@
 // Live data for the local edition. TDX is asked only when a page asks, at most once per interval, and what it says is kept on this computer.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { Tdx, TdxError, type Board, type History, type Store } from '../shared/tdx.ts';
+import { Tdx, TdxError, type AlertFeed, type Board, type History, type Store } from '../shared/tdx.ts';
 
 const dir = `${new URL('../', import.meta.url).pathname}local/`, stateFile = `${dir}tdx-state.json`, historyFile = `${dir}platform-history.json`;
 const readJson = <T>(f: string, none: T): T => { try { return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as T) : none; } catch { return none; } };
@@ -26,10 +26,26 @@ function record(b: Board) {
 export async function live(platforms: boolean): Promise<{ code: number; body: unknown }> {
   if (!tdx) return { code: 503, body: { error: '本機伺服器還沒有設定 TDX 金鑰', fatal: true } };
   if (failed && Date.now() - failed.at < 30_000) return { code: 502, body: { error: failed.error.message, fatal: failed.error.fatal } };
-  if (!cache || Date.now() - cache.got >= interval - 2000 || (platforms && !cache.platforms)) {
+  // Every open page shares one poll. TDX's own update time is respected so the same data is never fetched twice.
+  const stale = !cache || (Date.now() - cache.got >= interval * tdx.pace().factor - 2000 && Date.now() >= Math.min((cache.board.next ?? 0) + 3000, cache.got + interval * 4));
+  if (stale || (platforms && !cache?.platforms)) {
     pending ??= tdx.board(platforms).then((board) => { cache = { board, got: Date.now(), platforms }; failed = null; record(board); }).catch((e) => { failed = { at: Date.now(), error: e instanceof TdxError ? e : new TdxError('連不上 TDX') }; }).finally(() => { pending = null; });
     await pending;
     if (failed) return { code: 502, body: { error: (failed as { error: TdxError }).error.message, fatal: (failed as { error: TdxError }).error.fatal } };
   }
-  return { code: 200, body: { ...cache!.board, got: cache!.got, usage: tdx.usage(), budget } };
+  return { code: 200, body: { ...cache!.board, got: cache!.got, usage: tdx.usage(), budget, pace: tdx.pace() } };
+}
+
+// Notices are asked far less often, and separately: when they fail, delays keep working.
+const NOTICE = 4 * 60_000;
+let notices: { feed: AlertFeed; got: number } | null = null, noticePending: Promise<void> | null = null, noticeFailed: { at: number; error: TdxError } | null = null;
+export async function alerts(): Promise<{ code: number; body: unknown }> {
+  if (!tdx) return { code: 503, body: { error: '本機伺服器還沒有設定 TDX 金鑰', fatal: true } };
+  if (noticeFailed && Date.now() - noticeFailed.at < 120_000) return { code: 502, body: { error: noticeFailed.error.message, fatal: noticeFailed.error.fatal } };
+  if (!notices || Date.now() - notices.got >= NOTICE * tdx.pace().factor) {
+    noticePending ??= tdx.alerts().then((feed) => { notices = { feed, got: Date.now() }; noticeFailed = null; }).catch((e) => { noticeFailed = { at: Date.now(), error: e instanceof TdxError ? e : new TdxError('連不上 TDX') }; }).finally(() => { noticePending = null; });
+    await noticePending;
+    if (noticeFailed) return { code: 502, body: { error: (noticeFailed as { error: TdxError }).error.message, fatal: (noticeFailed as { error: TdxError }).error.fatal } };
+  }
+  return { code: 200, body: { ...notices!.feed, got: notices!.got } };
 }

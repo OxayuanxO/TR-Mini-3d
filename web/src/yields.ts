@@ -45,7 +45,7 @@ export function yieldPanel(app: App, diagram: Diagram) {
   const fill = () => {
     if (date !== app.clock.date) { date = app.clock.date; stations(); }
     from = app.clock.sec; const { runs } = app.data.events(date), rows = all().filter((e) => !station || e.c === station), start = station ? 0 : Math.max(0, rows.findIndex((e) => e.t >= from - 60)), part = rows.slice(start, start + more), ended = !station && rows.length > 0 && !rows.some((e) => e.t >= from - 60);
-    const name = (r: Run) => h('b.no', {}, h('i', { style: `background:${kindInfo.get(r.kind)!.color}` }), r.train.no);
+    const name = (r: Run) => h('b.no', {}, h('i', { style: `background:var(--k-${r.kind})` }), r.train.no);
     list.replaceChildren(!rows.length || ended ? h('p.empty', {}, rows.length ? '今天接下來沒有待避或交會了。把時間軸往前拉可以看更早的。' : '這個條件下沒有待避或交會。') : h('table', {}, h('thead', {}, h('tr', {}, ...['時刻', '車站', '誰讓誰', '停'].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, ...part.map((e) => { const go = () => jump(app, diagram, date, e); return h(e.t < from - 60 ? 'tr.past' : 'tr', { tabIndex: 0, onclick: go, onkeydown: (k: KeyboardEvent) => { if (k.key === 'Enter') go(); } }, h('td.t', {}, hms(e.t)), h('td.at', {}, app.name(e.c)), h('td.pair', {}, name(runs[e.wait]), e.kind === 'meet' ? '等' : '讓', name(runs[e.go])), h('td.wait', {}, mins(e.secs), e.sure ? null : h('span.est', { title: '通過時刻為推估' }, '推估'))); }))),
       start + more < rows.length ? h('button.second.more', { type: 'button', onclick: () => { more += 120; fill(); } }, '顯示更多') : '');

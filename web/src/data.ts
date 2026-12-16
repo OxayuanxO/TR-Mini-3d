@@ -6,14 +6,15 @@ import { dateOf, shift } from './clock.ts';
 import { getJson } from './http.ts';
 
 export type Kind = 'emu3000' | 'tilting' | 'tzechiang' | 'chukuang' | 'fastlocal' | 'local' | 'other';
-export const KINDS: { id: Kind; name: string; color: string; rank: number }[] = [
-  { id: 'emu3000', name: '新自強', color: '#b4122f', rank: 6 },
-  { id: 'tilting', name: '太魯閣／普悠瑪', color: '#8a35a3', rank: 7 },
-  { id: 'tzechiang', name: '自強', color: '#dd6a00', rank: 5 },
-  { id: 'chukuang', name: '莒光', color: '#775a00', rank: 4 },
-  { id: 'fastlocal', name: '區間快', color: '#0c8861', rank: 3 },
-  { id: 'local', name: '區間車', color: '#1c63ad', rank: 2 },
-  { id: 'other', name: '其他', color: '#4e5d66', rank: 1 },
+/** `color` follows the light or dark theme (theme.ts); `paint` is the fixed colour of the 3D cars. */
+export const KINDS: { id: Kind; name: string; color: string; paint: string; rank: number }[] = [
+  { id: 'emu3000', name: '新自強', color: '#b4122f', paint: '#b4122f', rank: 6 },
+  { id: 'tilting', name: '太魯閣／普悠瑪', color: '#8a35a3', paint: '#8a35a3', rank: 7 },
+  { id: 'tzechiang', name: '自強', color: '#dd6a00', paint: '#dd6a00', rank: 5 },
+  { id: 'chukuang', name: '莒光', color: '#775a00', paint: '#775a00', rank: 4 },
+  { id: 'fastlocal', name: '區間快', color: '#0c8861', paint: '#0c8861', rank: 3 },
+  { id: 'local', name: '區間車', color: '#1c63ad', paint: '#1c63ad', rank: 2 },
+  { id: 'other', name: '其他', color: '#4e5d66', paint: '#4e5d66', rank: 1 },
 ];
 export const kindInfo = new Map(KINDS.map((k) => [k.id, k]));
 export interface DayVersion { seen: string; updated: string; trains: number[]; notes: Record<string, string>; plan?: Plan }
@@ -42,6 +43,8 @@ export class Data {
   /** Delay per train for choosing tracks; `liveOn` says whether the clock shows the present. */
   liveShift: ((r: Run) => number) | null = null;
   liveOn = false;
+  /** Trains a current notice says do not run: left off the map, the 3D view and the counts. */
+  skip: ((r: Run) => boolean) | null = null;
   private liveTracks: Map<string, Assigned> | null = null;
   private assigned = new Map<string, Map<string, Assigned>>();
   private trains = new Map<number, Train | null>();
@@ -127,6 +130,7 @@ export class Data {
   active(date: string, sec: number, delayOf: (r: Run) => number): Active[] {
     const out: Active[] = [];
     for (const [d, add] of [[date, 0], [shift(date, -1), 86400]] as const) for (const run of this.day(d)) {
+      if (this.skip?.(run)) continue;
       const delay = delayOf(run), t = sec + add - delay;
       if (t < run.train.start - 60 || t > run.train.end + 60) continue;
       const where = locate(run.train, t);

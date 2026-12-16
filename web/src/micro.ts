@@ -1,4 +1,5 @@
 // The close-up view: tracks, switches, platforms and full-length trains as a three.js layer inside the map.
+import { onTheme, pal } from './theme.ts';
 import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Camera, PerspectiveCamera, RepeatWrapping, Scene, ShapeUtils, SRGBColorSpace, Vector2, WebGLRenderer, type Material } from 'three';
 import type { CustomLayerInterface, Map as MapLibre } from 'maplibre-gl';
 import type { Call } from '../../shared/engine.ts';
@@ -100,8 +101,10 @@ export class Micro implements CustomLayerInterface {
     this.map = map;
     this.renderer = new WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
     this.renderer.autoClear = false;
-    const sun = new DirectionalLight('#ffffff', 2.1); sun.position.set(-0.5, -0.8, 1.3);
-    this.scene.add(new AmbientLight('#ffffff', 1.75), sun);
+    const sun = new DirectionalLight('#ffffff', 2.1), sky = new AmbientLight('#ffffff', 1.75); sun.position.set(-0.5, -0.8, 1.3);
+    this.scene.add(sky, sun);
+    // a little dimmer at night so the yard does not glare against the dark map
+    const light = () => { sun.intensity = 2.1 * pal.light; sky.intensity = 1.75 * pal.light; map.triggerRepaint(); }; light(); onTheme(light);
     const tex = ballast(), make = (o: number) => { const x = o < 1 ? { transparent: true, opacity: o, depthWrite: false } : {}; return { bed: new MeshLambertMaterial({ map: tex, vertexColors: true, side: DoubleSide, ...x }), rail: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), plat: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }) }; };
     this.solid = make(1); this.ghost = make(0.22); this.tongueMat = new MeshBasicMaterial({ color: '#ffffff' });
   }
@@ -152,7 +155,7 @@ export class Micro implements CustomLayerInterface {
   private carMesh(f: Formation, part: 'head' | 'mid' | 'loco', kind: Kind, old = false): InstancedMesh {
     const key = `${f.model}/${part}/${f.len}/${kind}${old ? '/old' : ''}`, hit = this.cars.get(key);
     if (hit) return hit;
-    const m = new InstancedMesh(carGeometry(f.model, part, f.len, kindInfo.get(kind)!.color), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, transparent: old, opacity: old ? 0.36 : 1, depthWrite: !old }), part === 'mid' ? 420 : 90);
+    const m = new InstancedMesh(carGeometry(f.model, part, f.len, kindInfo.get(kind)!.paint), new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, transparent: old, opacity: old ? 0.36 : 1, depthWrite: !old }), part === 'mid' ? 420 : 90);
     m.frustumCulled = false; m.count = 0; this.cars.set(key, m); this.scene.add(m);
     return m;
   }
@@ -268,7 +271,7 @@ export class Micro implements CustomLayerInterface {
     if (!a || !path) return;
     const pts: P3[] = []; for (let s = 0; s <= 1500; s += 12) pts.push(path.at(path.s + s, [0, 0, 0]));
     const o = new Origin(this.map.getCenter().lng, this.map.getCenter().lat), l: Line = { p: new Float64Array(pts.flat()), cum: new Float64Array(pts.map((_, i) => i * 12)), len: (pts.length - 1) * 12 }, b = new Builder();
-    b.ribbon(l, o, 0.34, 0.42, kindInfo.get(a.run.kind)!.color);
+    b.ribbon(l, o, 0.34, 0.42, kindInfo.get(a.run.kind)!.paint);
     this.route = b.mesh(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, side: DoubleSide })); this.route!.frustumCulled = false; this.route!.userData.o = o;
     this.scene.add(this.route!);
   }
