@@ -37,6 +37,10 @@ export function createMap(net: Net, camera?: { center: [number, number]; zoom: n
     map.addLayer({ id: 'double-core', type: 'line', source: 'double', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.paper, 'line-width': wide(0.8, 2.8), 'line-opacity': fade(1) } });
     repaint();
     map.addLayer({ id: 'single', type: 'line', source: 'single', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.rail, 'line-width': wide(1.2, 2.4), 'line-opacity': fade(0.9) } });
+    // stretches a current notice closes or disrupts (filled from notices.ts): a wide pale band and a dashed line over the rails
+    map.addSource('incident', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'incident-band', type: 'line', source: 'incident', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(9, 22), 'line-opacity': 0.28 } });
+    map.addLayer({ id: 'incident-line', type: 'line', source: 'incident', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(3, 6), 'line-dasharray': [1.2, 1] } });
   });
   // the base map follows the theme without reloading tiles
   const repaint = () => { const m = pal.map, set = (id: string, k: string, v: string) => { if (map.getLayer(id)) map.setPaintProperty(id, k as never, v as never); };

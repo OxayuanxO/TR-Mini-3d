@@ -26,6 +26,6 @@ export function aboutPanel(app: App) {
     h('dl', {},
       row('時刻表、車站、里程、票價', link('https://data.gov.tw/dataset/6138', '臺鐵開放資料'), `，依政府資料開放授權條款使用。目前資料日期 ${app.data.status.published.slice(0, 10)}。`),
       row('軌道、道岔、月台、底圖', '© ', link('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors'), '，依 ODbL 授權。本站整理後的軌道資料同樣以 ODbL 釋出。'),
-      row('即時誤點與營運公告', link('https://tdx.transportdata.tw/', '交通部 TDX 運輸資料流通服務'), '，需自備金鑰。停駛只採用公告文字明確寫出的車次，回看過去的時刻時不套用。'),
+      row('即時誤點與營運公告', link('https://tdx.transportdata.tw/', '交通部 TDX 運輸資料流通服務'), '，需自備金鑰。停駛只採用公告文字明確寫出、或臺鐵車站看板標示取消的車次，回看過去的時刻時不套用。路線不通時，預定經過的列車停在進入中斷區間前的車站或臺鐵最後回報的位置並畫淡，那是推估位置；看板超過十分鐘沒有更新的列車也一樣。列車在畫面上不會倒退。'),
       row('圖磚', link('https://openfreemap.org/', 'OpenFreeMap')))), { id: 'about' });
 }

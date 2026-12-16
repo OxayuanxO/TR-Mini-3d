@@ -42,9 +42,12 @@ export function trainPanel(app: App, run: Run) {
   const tick = () => {
     sync();
     const sec = app.clock.sec + (run.date === app.clock.date ? 0 : run.date === shift(app.clock.date, -1) ? 86400 : NaN), delay = app.delayOf(run), w = Number.isNaN(sec) ? null : locate(train, sec - delay);
-    const late = app.control.reported(run) ? (delay >= 60 ? `，晚 ${Math.round(delay / 60)} 分` : '，準點') : '';
+    // held back from a closed line: standing, at a guessed place; the delay shown is TRA's own, not the hold
+    const held = app.control.held(run), still = held || app.control.stuckNow(run), told = app.control.reportedMinutes(run);
+    const quiet = app.control.silentText(run), stood = !held && app.control.stillFor(run) >= 3 ? `。臺鐵看板顯示它停在原地 ${app.control.stillFor(run)} 分鐘，誤點還在增加` : '';
+    const late = held ? `${quiet ? '' : '，受阻'}，位置為推估${told && !quiet ? `，臺鐵回報晚 ${told} 分` : ''}${quiet ? `。${quiet}` : ''}` : app.control.reported(run) ? (delay >= 60 ? `，晚 ${Math.round(delay / 60)} 分${stood}` : '，準點') : '';
     const sig = `${app.control.notices?.got}|${app.clock.live}`; if (sig !== noticeSig) { noticeSig = sig; notes.replaceChildren(trainNotices(app, run) ?? ''); }
-    state.textContent = app.control.cancelled(run) ? '依臺鐵公告，今天停駛' : Number.isNaN(sec) ? `${shortDate(run.date)} 的班次` : !w ? (sec < train.start ? `還沒發車，${hms(first.dep)} 從${app.name(first.c)}出發` : '已抵達終點') : w.kind === 'stop' ? `停在${app.name(train.calls[w.at].c)}${late}` : `${app.name(train.calls[w.from].c)}與${app.name(train.calls[w.from + 1].c)}之間，時速約 ${Math.round(w.speed * 3.6)} 公里${late}`;
+    state.textContent = app.control.cancelled(run) ? '依臺鐵公告，今天停駛' : Number.isNaN(sec) ? `${shortDate(run.date)} 的班次` : !w ? (sec < train.start ? `還沒發車，${hms(first.dep)} 從${app.name(first.c)}出發` : '已抵達終點') : w.kind === 'stop' ? `停在${app.name(train.calls[w.at].c)}${late}` : `${still ? '停在' : ''}${app.name(train.calls[w.from].c)}與${app.name(train.calls[w.from + 1].c)}之間${still ? '' : `，時速約 ${Math.round(w.speed * 3.6)} 公里`}${late}`;
     for (const r of rows) { r.el.classList.toggle('past', !!w && (w.kind === 'run' ? r.i <= w.from : r.i < w.at)); r.el.classList.toggle('here', !!w && w.kind === 'stop' && r.i === w.at); }
   };
   tick();
@@ -60,10 +63,12 @@ export function stationPanel(app: App, code: string) {
     // With live data a late train stays on the board until it really leaves; it is sorted by when it is expected.
     const rows = ([[date, 0], [shift(date, -1), 86400]] as const).flatMap(([d, add]) => app.data.day(d).flatMap((run) => run.train.calls.flatMap((c, i) => {
       if (c.c !== code || (c.pass && !pass)) return [];
-      const end = i === run.train.calls.length - 1, t = (end ? c.arr : c.dep) - add, seen = app.control.reported(run), delay = seen ? Math.round(app.delayOf(run) / 60) * 60 : 0, est = t + delay;
-      return est >= now - 60 ? [{ run, c, i, t, est, seen, delay, end, begin: run.train.start - add, off: app.control.cancelled(run) }] : [];
+      // a train held back from a closed line stays on the board past its time: when it comes, nobody knows yet
+      const end = i === run.train.calls.length - 1, t = (end ? c.arr : c.dep) - add, m = app.control.incidents.meet(run), held = !!m?.s.blocked && i >= m.i0 && app.control.heldFor(run) > 0;
+      const seen = app.control.reported(run), delay = seen || held ? Math.round(app.delayOf(run) / 60) * 60 : 0, est = t + delay;
+      return est >= now - 60 ? [{ run, c, i, t, est, seen, delay, end, held, begin: run.train.start - add, off: app.control.cancelled(run) || app.control.offAt(run).includes(code) }] : [];
     }))).sort((a, b) => a.est - b.est || a.t - b.t).slice(0, 60);
-    const status = (r: (typeof rows)[number]) => r.off ? h('span.off', {}, '停駛') : !r.seen ? (live && now < r.begin ? h('span.muted', {}, '未發車') : '') : r.est < now ? h('span.muted', {}, r.c.pass ? '已通過' : '已離站') : r.delay >= 60 ? h('span.late', { title: `預計 ${hms(r.est % 86400).slice(0, 5)}，晚 ${r.delay / 60} 分` }, hms(r.est % 86400).slice(0, 5), h('small', {}, ` 晚${r.delay / 60}分`)) : h('span.ok', {}, '準點');
+    const status = (r: (typeof rows)[number]) => r.off ? h('span.off', {}, '停駛') : r.held ? h('span.late', { title: '預定經過的區間目前路線不通，到站時間未定' }, '受阻') : app.control.stuckNow(r.run) && r.est >= now ? h('span.late', { title: '列車停在原地，誤點持續增加' }, `停車中 晚${r.delay / 60}分`) : !r.seen ? (live && now < r.begin ? h('span.muted', {}, '未發車') : '') : r.est < now ? h('span.muted', {}, r.c.pass ? '已通過' : '已離站') : r.delay >= 60 ? h('span.late', { title: `預計 ${hms(r.est % 86400).slice(0, 5)}，晚 ${r.delay / 60} 分` }, hms(r.est % 86400).slice(0, 5), h('small', {}, ` 晚${r.delay / 60}分`)) : h('span.ok', {}, '準點');
     list.replaceChildren(rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['表定', '車次', '往', live ? '即時' : '', ''].map((t) => h('th', { scope: 'col' }, t)))),
       h('tbody', {}, ...rows.map((r) => h(`tr${r.c.pass ? '.pass' : ''}${r.off ? '.cancel' : ''}`, { tabIndex: 0, onclick: () => app.selectRun(r.run, { fly: true }), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') app.selectRun(r.run, { fly: true }); } },
         h('td.t', {}, hms(r.end ? r.c.arr : r.c.dep)), h('td', {}, iconSvg(r.run.kind, 14), ' ', h('b.no', { style: `color:var(--k-${r.run.kind})` }, r.run.train.no), extraTag(r.run)),
@@ -86,7 +91,7 @@ export function searchBox(app: App): HTMLElement {
   const fill = () => {
     const q = input.value.trim().replace(/台/g, '臺');
     if (!q) return hide();
-    const runs = /^\d+$/.test(q) ? app.data.day(app.clock.date).filter((r) => r.train.no.startsWith(q)).sort((a, b) => a.train.no.length - b.train.no.length || +a.train.no - +b.train.no).slice(0, 8) : [];
+    const runs = /^\d+$/.test(q) ? app.data.day(app.clock.date).filter((r) => r.train.no.startsWith(q)).map((r) => app.data.pick(app.clock.date, app.clock.sec, r.train.no, app.delayOf) ?? r).sort((a, b) => a.train.no.length - b.train.no.length || +a.train.no - +b.train.no).slice(0, 8) : [];
     const sts = /^\d+$/.test(q) ? [] : app.data.net.data.stations.filter((s) => !s.signal && (s.n.includes(q) || s.en.toLowerCase().includes(q.toLowerCase()))).sort((a, b) => a.n.indexOf(q) - b.n.indexOf(q) || a.n.length - b.n.length).slice(0, 8);
     box.replaceChildren(...runs.map((r) => item(() => app.selectRun(r, { fly: true }), iconSvg(r.kind, 16), h('b.no', {}, r.train.no), h('span', {}, `${app.name(r.train.calls[0].c)} ${hms(r.train.calls[0].dep)} 往${app.name(r.train.calls.at(-1)!.c)}`))),
       ...sts.map((s) => item(() => app.selectStation(s.c, { fly: true }), h('b', {}, s.n), h('span', {}, s.en))));

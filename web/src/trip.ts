@@ -4,7 +4,7 @@ import type { App } from './app.ts';
 import { kindInfo, type Run } from './data.ts';
 import { getJson } from './http.ts';
 import { iconSvg } from './macro.ts';
-import { shift, shortDate } from './clock.ts';
+import { msOf, shift, shortDate } from './clock.ts';
 import { hms } from '../../shared/engine.ts';
 import { trips, type Journey, type Ride } from '../../shared/trip.ts';
 
@@ -41,10 +41,13 @@ export function tripPanel(app: App) {
     const off = runs.filter(({ run }) => app.control.cancelled(run) && run.train.end - (run.date === date ? 0 : 86400) > from).map(({ run }) => run.train.no);
     if (off.length) runs.splice(0, runs.length, ...runs.filter(({ run }) => !app.control.cancelled(run)));
     if (off.length) note.textContent += `依臺鐵公告停駛、不建議搭乘的 ${off.slice(0, 6).join('、')}${off.length > 6 ? ` 等 ${off.length} 班` : ' 次'}已排除。`;
+    const shut = app.control.incidents.stretches().filter((x) => x.blocked).map((x) => `${app.name(x.stations[0])}–${app.name(x.stations.at(-1)!)}`);
+    if (shut.length) note.textContent += `目前 ${[...new Set(shut)].join('、')} 路線不通，會經過的班次已標出；時刻以臺鐵公布為準。`;
     const found = trips(runs.map(({ run, add }) => ({ t: run.train, add })), a, b, from), key = `${a}${b}${from}${cardOnly}`; out.dataset.key = key;
     const ride = async (r: Ride) => {
-      const { run } = runs[r.x], ev = data.events(run.date), passed = (ev.of.get(run.train.no) ?? []).filter((e) => e.kind === 'overtake' && ev.runs[e.wait].key === run.key && e.wi >= r.i && e.wi < r.j), ok = card(app, run), price = await fare(app, run, r.i, r.j);
+      const { run } = runs[r.x], cut = app.control.incidents.crossing(run, r.i, r.j), ev = data.events(run.date), passed = (ev.of.get(run.train.no) ?? []).filter((e) => e.kind === 'overtake' && ev.runs[e.wait].key === run.key && e.wi >= r.i && e.wi < r.j), ok = card(app, run), price = await fare(app, run, r.i, r.j);
       return { price, el: h('button.ride', { type: 'button', onclick: () => app.selectRun(run, { fly: true }) }, iconSvg(run.kind, 16), h('b.no', { style: `color:var(--k-${run.kind})` }, run.train.no), h('span', {}, `${app.name(run.train.calls[r.i].c)} `, h('b.t', {}, hms(r.dep)), `，${app.name(run.train.calls[r.j].c)} `, h('b.t', {}, hms(r.arr))),
+        cut ? h('span.cut', {}, h(`span.sev.${cut.blocked ? 'stop' : 'heavy'}`, {}, cut.blocked ? '路線中斷' : '受影響'), ` 會經過${app.name(cut.stations[0])}–${app.name(cut.stations.at(-1)!)}，${cut.blocked ? `目前路線不通${typeof cut.alert.expect === 'number' ? `，公告預計 ${hms(((cut.alert.expect - msOf(date, 0)) / 1000 + 86400 * 2) % 86400).slice(0, 5)} 恢復` : ''}，可能無法照時刻表抵達` : '公告指出這段有狀況，可能延誤'}`) : '',
         h('small', {}, `${app.data.typeName(run.train.cls).replace(/\(.*\)/, '').replace('自強', run.kind === 'emu3000' ? '新自強' : '自強')}，${passed.length ? `途中在${passed.map((e) => `${app.name(e.c)}讓 ${ev.runs[e.go].train.no} 次`).join('、')}` : '途中不會被超車'}。${ok === 'no' ? '不能用電子票證或 TPASS' : ok === 'yes' ? '可用電子票證、TPASS' : '專開列車，購票與電子票證請先問車站'}`)) };
     };
     const card_ = async (g: Journey, i: number) => {

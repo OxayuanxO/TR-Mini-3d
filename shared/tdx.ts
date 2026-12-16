@@ -3,7 +3,7 @@
 // calls and bytes are counted together, and the service stops for the month at 105 %.
 export interface Usage { month: string; calls: number; bytes: number; /** Taipei date of the day counters. */ day?: string; dayCalls?: number; dayBytes?: number }
 /** Delay in minutes; status 0 approaching, 1 at the station, 2 departed. */
-export interface LiveTrain { delay: number; station: string; status: number }
+export interface LiveTrain { delay: number; station: string; status: number; /** When TRA last updated this train; a stopped train is updated every minute, a silent one is not. */ seen?: number }
 export interface Board {
   at: number; trains: Record<string, LiveTrain>; /** "station|train" → platform, only for trains about to arrive or leave. */ platforms: Record<string, string>;
   /** When TDX expects to have newer data; asking before then returns the same thing. */ next?: number;
@@ -19,8 +19,15 @@ export interface Alert {
   /** Every train the notice names or lists. */ trains: string[];
   /** Trains the notice itself says do not run at all. */ cancelled: string[];
   /** Trains the notice says do not run over part of their route. */ partial: string[];
+  /** What the words say about the line, since TDX's own Level does not (a fatal accident that closed the line came as "light", 2026-12-16):
+   * blocked = trains cannot pass, single = one track for both directions, slow = delays only, restored = running again. */
+  impact: 'blocked' | 'single' | 'slow' | 'restored' | '';
+  /** The end time is TDX's "until further notice" stand-in (23:59:59), not a promise. */ openEnd: boolean;
+  /** When the trouble began if the text says so ("自23:03起"); TDX's StartTime is when the notice took effect, which can be later. */ since: number | null;
+  /** When the text expects the line back ("預計01:30恢復通車"), if it says. */ expect: number | null;
+  /** Buses replace trains somewhere ("公路接駁"). */ bridge: boolean;
 }
-export interface AlertFeed { at: number; list: Alert[]; next?: number }
+export interface AlertFeed { at: number; list: Alert[]; next?: number; /** Trains TRA's own station boards mark as cancelled: train → stations. Absent when that query failed. */ cancels?: Record<string, string[]> }
 export interface Pace { factor: number; why: string }
 export interface Store { get(): { token?: string; until?: number; usage?: Usage }; set(v: { token?: string; until?: number; usage?: Usage }): void }
 export const FREE_POINTS = 3;
@@ -77,15 +84,20 @@ export class Tdx {
     try { return JSON.parse(text) as T; } catch { throw new TdxError('TDX 回應的格式無法解讀'); }
   }
   async board(withPlatforms: boolean): Promise<Board> {
-    interface T { TrainNo: string; StationID: string; TrainStationStatus?: number; DelayTime?: number }
+    interface T { TrainNo: string; StationID: string; TrainStationStatus?: number; DelayTime?: number; UpdateTime?: string }
     interface S { TrainNo: string; StationID: string; Platform?: string }
-    const t = await this.get<{ SrcUpdateTime?: string; UpdateTime?: string; UpdateInterval?: number; TrainLiveBoards?: T[] }>('v3/Rail/TRA/TrainLiveBoard?%24select=TrainNo%2CStationID%2CTrainStationStatus%2CDelayTime&%24format=JSON');
+    const t = await this.get<{ SrcUpdateTime?: string; UpdateTime?: string; UpdateInterval?: number; TrainLiveBoards?: T[] }>('v3/Rail/TRA/TrainLiveBoard?%24select=TrainNo%2CStationID%2CTrainStationStatus%2CDelayTime%2CUpdateTime&%24format=JSON');
     const out: Board = { at: time(t.SrcUpdateTime) ?? time(t.UpdateTime) ?? Date.now(), trains: {}, platforms: {}, next: nextUpdate(t) };
-    for (const x of t.TrainLiveBoards ?? []) out.trains[x.TrainNo] = { delay: x.DelayTime ?? 0, station: x.StationID, status: x.TrainStationStatus ?? 2 };
+    for (const x of t.TrainLiveBoards ?? []) { const seen = time(x.UpdateTime); out.trains[x.TrainNo] = { delay: x.DelayTime ?? 0, station: x.StationID, status: x.TrainStationStatus ?? 2, ...(seen !== null ? { seen } : {}) }; }
     if (withPlatforms) { const s = await this.get<{ StationLiveBoards?: S[] }>('v3/Rail/TRA/StationLiveBoard?%24select=TrainNo%2CStationID%2CPlatform&%24format=JSON'); for (const x of s.StationLiveBoards ?? []) if (x.Platform?.trim() && x.Platform.trim() !== '00') out.platforms[`${x.StationID}|${x.TrainNo}`] = x.Platform.trim(); }
     return out;
   }
-  async alerts(): Promise<AlertFeed> { return parseAlerts(await this.get<unknown>('v3/Rail/TRA/Alert?%24format=JSON')); }
+  /** Notices, plus TRA's own per-train cancellations from the station boards (a few hundred bytes; empty on a normal day). */
+  async alerts(): Promise<AlertFeed> {
+    const feed = parseAlerts(await this.get<unknown>('v3/Rail/TRA/Alert?%24format=JSON'));
+    try { feed.cancels = parseCancels(await this.get<unknown>('v3/Rail/TRA/StationLiveBoard?%24select=StationID%2CTrainNo%2CRunningStatus&%24filter=RunningStatus%20eq%202&%24format=JSON')); } catch (e) { if (e instanceof TdxError && e.fatal) throw e; }
+    return feed;
+  }
 }
 const nextUpdate = (j: { UpdateTime?: string; UpdateInterval?: number }) => { const at = time(j.UpdateTime), s = j.UpdateInterval ?? 0; return at && s > 0 && s <= 3600 ? at + s * 1000 : undefined; };
 
@@ -93,7 +105,7 @@ const nextUpdate = (j: { UpdateTime?: string; UpdateInterval?: number }) => { co
 const NUM = /(?:第\s*)?((?:\d{1,4}\s*(?:次)?\s*[、,，及和與／/]\s*)*\d{1,4})\s*(?:次|車次)|車次\s*[:：]?\s*((?:\d{1,4}\s*[、,，及和與／/]?\s*)+)/g;
 const STOP = /停駛|停開|取消行駛|不行駛|停運|取消班次|取消開行/, // "取消停靠某站" is a skipped stop, not a cancelled train
   BACK = /恢復|照常|正常行駛|不停駛|復駛/;
-const SECTION = /[一-鿿]{1,6}\s*(?:站)?\s*[-－—–~～至到]\s*[一-鿿]{1,6}\s*(?:站)?\s*(?:間|區間)|區間|部分路段|部份路段|間停駛|接駁/;
+const SECTION = /[一-鿿]{1,6}\s*(?:站)?\s*(?:<?-+>?|[－—–~～至到=＝])\s*[一-鿿]{1,6}\s*(?:站)?\s*(?:間|區間)|區間|部分路段|部份路段|間停駛|接駁/;
 const LISTED = /下列|以下|上述|所列|如下|受影響(?:之|的)?車次|影響車次/;
 // "共 12 車次" counts trains rather than naming one, so numbers right after a counting word are skipped.
 const numbers = (s: string) => { const out: string[] = []; for (const m of s.matchAll(NUM)) { if (/[共計约約達有逾近]\s*$/.test(s.slice(Math.max(0, m.index - 3), m.index))) continue; for (const n of (m[1] ?? m[2] ?? '').split(/[^\d]+/)) if (n) out.push(String(+n)); } return out; };
@@ -109,6 +121,37 @@ export function readNotice(text: string, listed: string[]): { trains: string[]; 
   const p = uniq(partial).filter((n) => !cancelled.includes(n));
   return { trains: uniq([...listed, ...named]), cancelled: uniq(cancelled), partial: p };
 }
+const IMPACT = { single: /單線雙向|單線運轉|單線行車|單線通車|單線運行/, blocked: /路線不通|不通|中斷|無法通行|停止營運|暫停營運|全線停駛|雙向停駛|阻斷|封鎖/, restored: /恢復(?:雙線)?(?:通車|正常|行駛|營運)|已排除|已搶通|搶通完成/, soon: /預計|預估|預定|可望|將於|待/ };
+/** Read from the words, newest state first: a notice updated to "restored to single track" is single, not blocked. */
+export function impactOf(text: string): Alert['impact'] {
+  if (IMPACT.single.test(text)) return 'single';
+  if (text.split(/[。；;\n]+/).some((s) => IMPACT.restored.test(s) && !IMPACT.soon.test(s)) && !/仍|尚未/.test(text)) return 'restored';
+  if (IMPACT.blocked.test(text)) return 'blocked';
+  return /延誤|誤點|慢行|晚點/.test(text) ? 'slow' : '';
+}
+/** "自23:03起" read against the notice's latest time (an updated notice speaks of the hours since): the same day, or the day before if that would be after the notice. */
+export function sinceOf(text: string, ref: number | null): number | null {
+  const m = /自\s*(\d{1,2})\s*[:：時]\s*(\d{2})\s*分?\s*起/.exec(text);
+  if (!m || ref === null || +m[1] > 23 || +m[2] > 59) return null;
+  const day = Date.parse(`${new Date(ref + 288e5).toISOString().slice(0, 10)}T00:00:00+08:00`), at = day + (+m[1] * 3600 + +m[2] * 60) * 1000;
+  return at > ref + 3 * 3600e3 ? at - 864e5 : at; // a little after the notice is the same day (written ahead); far after is last night
+}
+/** "預計01:30恢復通車" read forward from the notice: the same day, or the next if that time has already passed. */
+export function expectOf(text: string, ref: number | null): number | null {
+  const m = /預[計估定]\s*(?:於|在)?\s*(?:今|明)?\s*(?:[(（]\s*\d{1,2}\s*[)）])?\s*日?\s*(?:凌晨|上午|中午|下午|晚上|晚間|夜間)?\s*(\d{1,2})\s*[:：時]\s*(\d{2})?\s*分?\s*(?:前|左右|許)?\s*(?:恢復|搶通|通車|復駛|修復|排除)/.exec(text);
+  if (!m || ref === null) return null;
+  let hh = +m[1]; const mm = +(m[2] ?? 0), pm = /下午|晚上|晚間/.test(m[0]) && hh < 12;
+  if (pm) hh += 12;
+  if (hh > 23 || mm > 59) return null;
+  const day = Date.parse(`${new Date(ref + 288e5).toISOString().slice(0, 10)}T00:00:00+08:00`) + (/明/.test(m[0]) ? 864e5 : 0), at = day + (hh * 3600 + mm * 60) * 1000;
+  return at < ref - 3600e3 ? at + 864e5 : at;
+}
+/** TRA's station boards: "station|train" rows with RunningStatus 2 (cancelled). */
+export function parseCancels(j: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const x of ((j ?? {}) as { StationLiveBoards?: unknown }).StationLiveBoards as Record<string, unknown>[] ?? []) if (x && x.RunningStatus === 2) { const no = String(+str(x.TrainNo) || str(x.TrainNo)), st = str(x.StationID); if (no && st) (out[no] ??= []).push(st); }
+  return out;
+}
 // TDX fills a time it does not have with "0001-01-01T00:00:00+08:06"; read literally, an open-ended notice would look long over.
 const time = (s: unknown) => { const v = typeof s === 'string' ? Date.parse(s) : NaN; return Number.isFinite(v) && v > Date.UTC(2000, 0) ? v : null; };
 const str = (s: unknown) => (typeof s === 'string' ? s.trim() : '');
@@ -117,21 +160,25 @@ export function parseAlerts(j: unknown, now = Date.now()): AlertFeed {
   const o = (j ?? {}) as { UpdateTime?: string; UpdateInterval?: number; SrcUpdateTime?: string; Alerts?: unknown };
   const list = (Array.isArray(o.Alerts) ? o.Alerts : []).flatMap((x): Alert[] => {
     const a = (x ?? {}) as Record<string, unknown>, sc = (a.Scope ?? {}) as Record<string, unknown>, arr = (k: string) => (Array.isArray(sc[k]) ? (sc[k] as Record<string, unknown>[]) : []);
-    const title = str(a.Title), text = str(a.Description), effect = str(a.Effect), reason = str(a.Reason), listed = uniq(arr('Trains').map((t) => String(+str(t.TrainNo) || str(t.TrainNo))).filter(Boolean));
+    // Descriptions may open with a "隆田 <--> 善化 : " header that repeats the section; Effect may be a bare number code (254).
+    const title = str(a.Title), text = str(a.Description).replace(/^[^\n:：]{1,24}<-*>[^\n:：]{1,24}\s*[:：]\s*/, '').trim(), effect = /^\d*$/.test(str(a.Effect)) ? '' : str(a.Effect), reason = str(a.Reason), listed = uniq(arr('Trains').map((t) => String(+str(t.TrainNo) || str(t.TrainNo))).filter(Boolean));
     const read = readNotice([title, text, effect].join('。'), listed), status = typeof a.Status === 'number' ? a.Status : 2, end = time(a.EndTime);
     if (end !== null && end < now) return [];
-    const quiet = status === 1 && !read.cancelled.length && !read.partial.length && (!title || /正常/.test(title + text));
+    // "operating normally" is no notice; "restored to normal" is, for three hours, so the trouble does not vanish without a word
+    const all = [title, text, effect].join('。'), impact = impactOf(all), at = time(a.UpdateTime) ?? time(a.PublishTime) ?? time(a.StartTime);
+    const quiet = status === 1 && !read.cancelled.length && !read.partial.length && (impact === '' || impact === 'slow') && (!title || /正常/.test(title + text));
     if (quiet || (!title && !text && !effect)) return [];
+    if (impact === 'restored' && at !== null && now - at > 3 * 3600e3) return [];
     return [{
       id: str(a.AlertID) || `${title}|${str(a.PublishTime)}`, title: title || effect || text.slice(0, 40), text, effect, reason, url: /^https?:\/\//.test(str(a.AlertURL)) ? str(a.AlertURL) : '',
       status, level: [1, 2, 3].includes(a.Level as number) ? (a.Level as number) : 0, direction: [0, 1, 2].includes(a.Direction as number) ? (a.Direction as number) : -1,
       start: time(a.StartTime), end, published: time(a.PublishTime), updated: time(a.UpdateTime),
       stations: uniq(arr('Stations').map((s) => str(s.StationID)).filter(Boolean)), lines: uniq([...arr('Lines').map((l) => str(l.LineName)), ...arr('Routes').map((l) => str(l.RouteName))].filter(Boolean)),
       sections: arr('LineSections').map((l) => ({ a: str(l.StartingStationID), b: str(l.EndingStationID), an: str((l.StartingStationName as { Zh_tw?: string } | undefined)?.Zh_tw ?? l.StartingStationName), bn: str((l.EndingStationName as { Zh_tw?: string } | undefined)?.Zh_tw ?? l.EndingStationName), note: str(l.Description) })).filter((l) => l.a || l.b),
-      ...read,
+      ...read, impact, expect: expectOf(all, time(a.UpdateTime) ?? time(a.PublishTime) ?? time(a.StartTime)), bridge: /公路(?:汽車)?接駁|接駁(?:車|巴士|專車)|改以.{0,6}接駁/.test(all), openEnd: end !== null && new Date(end + 288e5).toISOString().slice(11, 19) === '23:59:59', since: sinceOf(text, time(a.UpdateTime) ?? time(a.PublishTime) ?? time(a.StartTime)),
     }];
   });
-  const rank = (a: Alert) => (a.status === 0 || a.cancelled.length ? 0 : a.level || 4) + (a.start !== null && a.start > now ? 10 : 0);
+  const rank = (a: Alert) => (a.status === 0 || a.cancelled.length || a.impact === 'blocked' ? 0 : a.impact === 'single' ? 1 : a.impact === 'restored' ? 5 : a.level || 4) + (a.start !== null && a.start > now ? 10 : 0);
   list.sort((a, b) => rank(a) - rank(b) || (b.published ?? 0) - (a.published ?? 0));
   return { at: time(o.SrcUpdateTime) ?? time(o.UpdateTime) ?? now, list, next: nextUpdate(o) };
 }

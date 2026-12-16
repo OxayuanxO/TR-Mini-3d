@@ -20,7 +20,7 @@ export const kindInfo = new Map(KINDS.map((k) => [k.id, k]));
 export interface DayVersion { seen: string; updated: string; trains: number[]; notes: Record<string, string>; plan?: Plan }
 export interface Status { lastFetch: string; published: string; from: string; to: string; patterns: number }
 export interface Run { key: string; date: string; train: Train; kind: Kind; note?: string }
-export interface Active { run: Run; where: Where; t: number; delay: number }
+export interface Active { run: Run; where: Where; t: number; delay: number; /** Position is a guess: drawn faint. */ dim?: boolean }
 
 export { getJson };
 
@@ -45,6 +45,8 @@ export class Data {
   liveOn = false;
   /** Trains a current notice says do not run: left off the map, the 3D view and the counts. */
   skip: ((r: Run) => boolean) | null = null;
+  /** Trains whose drawn position is only a guess right now (held back from a closed line). */
+  dim: ((r: Run) => boolean) | null = null;
   private liveTracks: Map<string, Assigned> | null = null;
   private assigned = new Map<string, Map<string, Assigned>>();
   private trains = new Map<number, Train | null>();
@@ -126,6 +128,8 @@ export class Data {
   /** Which of these runs are moving or standing at a station at this second of their day. */
   moving(runs: Run[], sec: number): Active[] { return runs.flatMap((run) => { if (sec < run.train.start - 60 || sec > run.train.end + 60) return []; const where = locate(run.train, sec); return where ? [{ run, where, t: sec, delay: 0 }] : []; }); }
   find(date: string, no: string) { return this.day(date).find((r) => r.train.no === no); }
+  /** The run of this number to show at this moment: last night's while it is still out (late trains run on past midnight), else today's. */
+  pick(date: string, sec: number, no: string, delayOf: (r: Run) => number) { const y = this.find(shift(date, -1), no); if (y && sec + 86400 - delayOf(y) <= y.train.end + 60) return y; return this.find(date, no) ?? y; }
   /** Everything on the line at this moment, including trains that left before midnight. */
   active(date: string, sec: number, delayOf: (r: Run) => number): Active[] {
     const out: Active[] = [];
@@ -134,7 +138,7 @@ export class Data {
       const delay = delayOf(run), t = sec + add - delay;
       if (t < run.train.start - 60 || t > run.train.end + 60) continue;
       const where = locate(run.train, t);
-      if (where) out.push({ run, where, t, delay });
+      if (where) out.push({ run, where, t, delay, dim: this.dim?.(run) || undefined });
     }
     return out;
   }

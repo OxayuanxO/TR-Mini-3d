@@ -42,7 +42,9 @@ let notices: { feed: AlertFeed; got: number } | null = null, noticePending: Prom
 export async function alerts(): Promise<{ code: number; body: unknown }> {
   if (!tdx) return { code: 503, body: { error: '本機伺服器還沒有設定 TDX 金鑰', fatal: true } };
   if (noticeFailed && Date.now() - noticeFailed.at < 120_000) return { code: 502, body: { error: noticeFailed.error.message, fatal: noticeFailed.error.fatal } };
-  if (!notices || Date.now() - notices.got >= NOTICE * tdx.pace().factor) {
+  // while a line is closed or trains are cancelled, every two minutes (TDX's own cycle for notices)
+  const urgent = !!notices && (notices.feed.list.some((a) => a.impact === 'blocked' || a.impact === 'single' || a.status === 0 || a.cancelled.length > 0) || Object.keys(notices.feed.cancels ?? {}).length > 0);
+  if (!notices || Date.now() - notices.got >= (urgent ? 110_000 : NOTICE) * tdx.pace().factor) {
     noticePending ??= tdx.alerts().then((feed) => { notices = { feed, got: Date.now() }; noticeFailed = null; }).catch((e) => { noticeFailed = { at: Date.now(), error: e instanceof TdxError ? e : new TdxError('連不上 TDX') }; }).finally(() => { noticePending = null; });
     await noticePending;
     if (noticeFailed) return { code: 502, body: { error: (noticeFailed as { error: TdxError }).error.message, fatal: (noticeFailed as { error: TdxError }).error.fatal } };

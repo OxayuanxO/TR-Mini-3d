@@ -147,7 +147,7 @@ async function boot() {
   };
   addEventListener('hashchange', () => location.reload()); // only fires for links typed or pasted; our own updates use replaceState
   const tr = params.get('train'), st = params.get('station');
-  if (tr) { const r: Run | undefined = data.find(clock.date, tr) ?? data.find(shift(clock.date, -1), tr); if (r) app.selectRun(r); } else if (st && data.net.stations.has(st)) app.selectStation(st);
+  if (tr) { const r: Run | undefined = data.pick(clock.date, clock.sec, tr, app.delayOf); if (r) app.selectRun(r); } else if (st && data.net.stations.has(st)) app.selectStation(st);
   if (!panel.hidden) map.jumpTo({ center: map.getCenter(), padding: padding() }); // a shared link keeps its subject in the part no panel covers
   const g = params.get('g'); if (g) { diagram.setAxis(g); diagram.toggle(true); }
   Object.assign(window, { __app: app, __macro: macro, __diagram: diagram });

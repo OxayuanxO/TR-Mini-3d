@@ -158,6 +158,14 @@ export class Diagram {
     const named = new Set(shown.map(([s]) => s.c));
     for (const s of stops) { const y = Math.round(this.y(s.km)) + 0.5; if (y < HEAD || y > hh) continue; g.strokeStyle = pal.stops[named.has(s.c) ? 0 : 1]; g.beginPath(); g.moveTo(GUT, y); g.lineTo(w, y); g.stroke(); }
     g.save(); g.beginPath(); g.rect(GUT, HEAD, w - GUT, hh - HEAD); g.clip();
+    // a stretch a current notice closes or disrupts: shaded from when it began, open-ended to the right
+    for (const st of app.control.incidents.stretches()) {
+      const kms = st.stations.flatMap((c) => { const i = this.axis.at.get(c); return i === undefined ? [] : [this.axis.stops[i].km]; });
+      if (kms.length < 2 || this.date !== app.clock.date) continue;
+      const y0 = this.y(Math.min(...kms)), y1 = this.y(Math.max(...kms)), x0 = Math.max(GUT, this.x((st.since - msOf(this.date, 0)) / 1000));
+      g.globalAlpha = st.blocked ? 0.16 : 0.1; g.fillStyle = st.blocked ? pal.now : pal.est; g.fillRect(x0, Math.min(y0, y1), w - x0, Math.max(3, Math.abs(y1 - y0)));
+      g.globalAlpha = 0.9; g.fillRect(x0, Math.min(y0, y1), 2, Math.max(3, Math.abs(y1 - y0))); g.globalAlpha = 1;
+    }
     const visible = (p: Piece) => p.t1 >= v.t0 && p.t0 <= v.t1 && p.k1 >= v.k0 && p.k0 <= v.k1, trace = (p: Piece) => { g.beginPath(); for (let j = 0; j < p.p.length; j += 2) { const x = this.x(p.p[j]), y = this.y(p.p[j + 1]); if (j) g.lineTo(x, y); else g.moveTo(x, y); } };
     g.lineJoin = 'round';
     for (const p of this.ghosts) if (visible(p) && !app.hidden.has(p.run.kind)) { const ch = this.overlay!.changed.has(p.run.train.no); if (!ch) continue; g.globalAlpha = 0.9; g.strokeStyle = pal.ghost; g.lineWidth = 1.4; g.setLineDash([5, 4]); trace(p); g.stroke(); }

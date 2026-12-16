@@ -99,6 +99,7 @@ export class MacroView {
     ctx.globalAlpha = alpha;
     for (const it of [...items].reverse()) {
       const c = this.sprite(it.a.run.kind, size, it.a.run.key === selected), n = c.width / this.dpr;
+      ctx.globalAlpha = it.a.dim && it.rank !== 99 ? alpha * 0.45 : alpha; // held back from a closed line: where it is, nobody has said
       ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.ang); ctx.drawImage(c, -n / 2, -n / 2, n, n); ctx.restore();
     }
     for (const it of items) { const b = size * 0.36; grid.add({ x0: it.x - b, y0: it.y - b, x1: it.x + b, y1: it.y + b }); this.drawn.push({ a: it.a, x: it.x, y: it.y }); }
@@ -117,6 +118,7 @@ export class MacroView {
       }
     };
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
     for (const st of dots.slice(0, landmarks)) if (this.landmark.has(st.c) || z >= 9) name(st, z < 11);
     ctx.globalAlpha = alpha;
     // Train numbers: below the icon if free, otherwise beside or above it; unreadable overlaps are left out until you zoom in.
@@ -131,6 +133,7 @@ export class MacroView {
       seen.add(key); this.slot.set(key, best);
       const x = it.x + spots[best][0], y = it.y + spots[best][1];
       grid.add({ x0: x - w, y0: y - hh / 2, x1: x + w, y1: y + hh / 2 });
+      ctx.globalAlpha = it.a.dim && it.rank !== 99 ? alpha * 0.55 : alpha;
       ctx.font = font; ctx.strokeStyle = pal.numHalo; ctx.lineWidth = 3; ctx.strokeText(no, x, y);
       ctx.fillStyle = kindInfo.get(it.a.run.kind)!.color; ctx.fillText(no, x, y);
     }
