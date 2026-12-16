@@ -1,0 +1,9 @@
+node_modules/
+raw/
+dist/
+web/public/data/
+local/
+.env
+.env.*
+!.env.example
+*.log

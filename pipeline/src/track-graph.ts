@@ -1,0 +1,238 @@
+// Directed track graph from OpenStreetMap: trains may only move between tracks without an acute reversal.
+import { existsSync, readFileSync } from 'node:fs';
+
+export type V = [number, number];
+export type Tags = Record<string, string>;
+interface Way { id: number; tags: Tags; refs: number[] }
+export interface Edge { id: number; a: number; b: number; pts: V[]; cum: number[]; len: number; cls: 'm' | 's' | 'c' | 'y' | 'p'; st: 'g' | 'b' | 't'; layer: number; /** Not in OSM: inferred from the timetable. */ inf: boolean; wrongF: number; wrongB: number; twin: number }
+export interface Hit { e: number; s: number; y: number; along: boolean }
+export interface Path { states: number[]; from: number; to: number; cost: number; len: number }
+
+const raw = new URL('../../raw/', import.meta.url).pathname;
+export const readRaw = (f: string) => JSON.parse(readFileSync(raw + f, 'utf8').replace(/^﻿/, ''));
+const R = Math.PI / 180;
+/** Sinusoidal projection in metres around 121°E: lengths and angles stay within 1 % across Taiwan. */
+export const proj = (lon: number, lat: number): V => [(lon - 121) * Math.cos(lat * R) * 111320, (lat - 23.7) * 110800];
+export const unproj = ([x, y]: V): V => { const lat = y / 110800 + 23.7; return [x / (Math.cos(lat * R) * 111320) + 121, lat]; };
+export const dist = (a: V, b: V) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+export const lerp = (a: V, b: V, t: number): V => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+const osm = readRaw('rail-osm.json') as { tracks: Way[]; platforms: Way[]; platformRelations: { id: number; tags: Tags; members: { type: string; ref: number; role: string }[] }[]; relationWays: Way[]; nodes: Record<string, V>; tagged: { id: number; tags: Tags }[] };
+const pos = new Map<number, V>(Object.entries(osm.nodes).map(([k, [lon, lat]]) => [+k, proj(lon, lat)]));
+export const nodeTag = new Map(osm.tagged.map((n) => [n.id, n.tags.railway]));
+export const nodePos = (n: number) => pos.get(n)!;
+
+// TRA tracks: 1067 mm, or untagged gauge touching one.
+const rail = osm.tracks.filter((w) => w.tags.railway === 'rail');
+const tra = rail.filter((w) => w.tags.gauge?.includes('1067') && !/糖/.test((w.tags.operator ?? '') + (w.tags.name ?? '')));
+const touched = new Set(tra.flatMap((w) => w.refs));
+let rest = rail.filter((w) => !w.tags.gauge && !/高鐵|高速|捷運|糖/.test((w.tags.name ?? '') + (w.tags.operator ?? '')));
+for (let grew = true; grew;) {
+  const add = new Set(rest.filter((w) => w.refs.some((r) => touched.has(r))));
+  grew = add.size > 0;
+  for (const w of add) { tra.push(w); w.refs.forEach((r) => touched.add(r)); }
+  rest = rest.filter((w) => !add.has(w));
+}
+const traIds = new Set(tra.map((w) => w.id));
+/** Other railways (HSR, metro, sugar), used only to reject their platforms. */
+export const otherRail = osm.tracks.filter((w) => w.tags.railway === 'rail' && !traIds.has(w.id)).map((w) => w.refs.map((r) => pos.get(r)).filter((p): p is V => !!p));
+
+// --- crossovers that OSM lacks but the timetable proves must exist (see infer-crossovers.ts)
+export interface Inferred { station: string; from: V; to: V; why: string }
+const inferredFile = new URL('../../data/inferred-crossovers.json', import.meta.url);
+export const inferred: Inferred[] = existsSync(inferredFile) ? (JSON.parse(readFileSync(inferredFile, 'utf8')) as Inferred[]) : [];
+let nextId = -1;
+for (const x of inferred) {
+  const ends = [x.from, x.to].map(([lon, lat]) => {
+    const p = proj(lon, lat);
+    let best: { d: number; w: Way; i: number; q: V } | null = null;
+    for (const w of tra) for (let i = 1; i < w.refs.length; i++) {
+      const a = pos.get(w.refs[i - 1]), b = pos.get(w.refs[i]);
+      if (!a || !b || Math.min(a[0], b[0]) > p[0] + 5 || Math.max(a[0], b[0]) < p[0] - 5 || Math.min(a[1], b[1]) > p[1] + 5 || Math.max(a[1], b[1]) < p[1] - 5) continue;
+      const l = dist(a, b) || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (l * l))), q = lerp(a, b, t), d = dist(p, q);
+      if (d < 1.5 && (!best || d < best.d)) best = { d, w, i, q };
+    }
+    if (!best) return null;
+    const id = nextId--;
+    pos.set(id, best.q); best.w.refs.splice(best.i, 0, id);
+    return id;
+  });
+  if (ends[0] !== null && ends[1] !== null) tra.push({ id: nextId--, tags: { railway: 'rail', service: 'crossover', inferred: 'yes' }, refs: [ends[0]!, ends[1]!] }); else console.warn(`推估渡線無法接上軌道：${x.station}`);
+}
+
+// --- contract ways into edges between junctions
+interface Seg { a: number; b: number; cls: Edge['cls']; st: Edge['st']; layer: number; inf: boolean; used: boolean }
+const CLS: Record<string, Edge['cls']> = { siding: 's', crossover: 'c', yard: 'y', spur: 'p', alley: 'p' };
+const at = new Map<number, Seg[]>();
+for (const w of tra) for (let i = 1; i < w.refs.length; i++) {
+  const [a, b] = [w.refs[i - 1], w.refs[i]], t = w.tags;
+  if (!pos.has(a) || !pos.has(b) || a === b) continue;
+  const st = t.tunnel === 'yes' ? 't' : t.bridge && t.bridge !== 'no' ? 'b' : 'g';
+  const g: Seg = { a, b, cls: t.service ? CLS[t.service] ?? 'p' : /industrial|military/.test(t.usage ?? '') ? 'p' : 'm', st, layer: Math.abs(parseInt(t.layer ?? '1') || 1), inf: t.inferred === 'yes', used: false };
+  for (const n of [a, b]) (at.get(n) ?? at.set(n, []).get(n)!).push(g);
+}
+const isBreak = (n: number) => { const g = at.get(n)!; return g.length !== 2 || g[0].cls !== g[1].cls || g[0].st !== g[1].st; };
+/** Some OSM ways double back on themselves (nodes in the wrong order): keep only points that move forward along the chord. */
+function untangle(pts: V[]): V[] {
+  const back = pts.some((p, i) => i > 1 && (p[0] - pts[i - 1][0]) * (pts[i - 1][0] - pts[i - 2][0]) + (p[1] - pts[i - 1][1]) * (pts[i - 1][1] - pts[i - 2][1]) < 0);
+  if (!back) return pts;
+  const a = pts[0], b = pts.at(-1)!, l = dist(a, b) || 1, at = (p: V) => ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l;
+  let far = 0;
+  return pts.filter((p, i) => { if (i === 0 || i === pts.length - 1) return true; const x = at(p); if (x <= far + 1 || x >= l - 1) return false; far = x; return true; });
+}
+export const edges: Edge[] = [];
+for (const n of at.keys()) if (isBreak(n)) for (const first of at.get(n)!) {
+  if (first.used) continue;
+  const ids = [n];
+  let g = first, cur = n;
+  for (;;) {
+    g.used = true;
+    cur = g.a === cur ? g.b : g.a;
+    ids.push(cur);
+    if (isBreak(cur)) break;
+    g = at.get(cur)!.find((x) => x !== g)!;
+  }
+  const pts = untangle(ids.map((i) => pos.get(i)!)), cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
+  edges.push({ id: edges.length, a: n, b: cur, pts, cum, len: cum.at(-1)!, cls: first.cls, st: first.st, layer: first.layer, inf: first.inf, wrongF: 0, wrongB: 0, twin: 0 });
+}
+
+export function pointAt(e: Edge, s: number): { p: V; d: V } {
+  let i = 1;
+  while (i < e.cum.length - 1 && e.cum[i] < s) i++;
+  const l = e.cum[i] - e.cum[i - 1] || 1, a = e.pts[i - 1], b = e.pts[i];
+  return { p: lerp(a, b, Math.max(0, Math.min(1, (s - e.cum[i - 1]) / l))), d: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+}
+
+// --- spatial index of track segments
+const CELL = 150, grid = new Map<string, Set<number>>(); // value = edge * 65536 + segment
+for (const e of edges) for (let i = 1; i < e.pts.length; i++) {
+  const n = Math.ceil((e.cum[i] - e.cum[i - 1]) / 60) || 1;
+  for (let j = 0; j <= n; j++) {
+    const [x, y] = lerp(e.pts[i - 1], e.pts[i], j / n), k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+    (grid.get(k) ?? grid.set(k, new Set()).get(k)!).add(e.id * 65536 + i);
+  }
+}
+/** Tracks crossing the line through `p` perpendicular to unit vector `u`; y > 0 is to the left of `u`. */
+export function crossSection(p: V, u: V, range: number): Hit[] {
+  const out: Hit[] = [], seen = new Set<number>(), n: V = [-u[1], u[0]], r = Math.ceil(range / CELL) + 1, cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL);
+  for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (const key of grid.get(`${cx + i},${cy + j}`) ?? []) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const e = edges[Math.floor(key / 65536)], k = key % 65536, a = e.pts[k - 1], b = e.pts[k];
+    const da = (a[0] - p[0]) * u[0] + (a[1] - p[1]) * u[1], db = (b[0] - p[0]) * u[0] + (b[1] - p[1]) * u[1];
+    if ((da <= 0) === (db <= 0)) continue;
+    const t = da / (da - db), q = lerp(a, b, t), y = (q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1];
+    if (Math.abs(y) <= range && Math.abs(db - da) > 0.7 * (e.cum[k] - e.cum[k - 1])) out.push({ e: e.id, s: e.cum[k - 1] + t * (e.cum[k] - e.cum[k - 1]), y, along: db > da });
+  }
+  return out.sort((a, b) => a.y - b.y);
+}
+
+// --- keep-left running: a running line with another running line on its left is the wrong one for that direction
+for (const e of edges) if (e.cls === 'm') {
+  const n = Math.max(1, Math.min(40, Math.round(e.len / 60)));
+  let f = 0, b = 0, tw = 0; // the middle of three tracks is second choice both ways, so trains keep to the outer one
+  for (let i = 0; i < n; i++) {
+    const { p, d } = pointAt(e, e.len * (i + 0.5) / n), near = crossSection(p, d, 30).filter((h) => h.e !== e.id && edges[h.e].cls === 'm' && Math.abs(h.y) > 2.5);
+    const left = near.some((h) => h.y > 0), right = near.some((h) => h.y < 0);
+    f += left ? (right ? 0.4 : 1) : 0;
+    b += right ? (left ? 0.4 : 1) : 0;
+    if (left || right) tw++;
+  }
+  e.wrongF = f / n; e.wrongB = b / n; e.twin = tw / n;
+}
+
+// --- states: edge * 2 + (0 forwards a→b, 1 backwards b→a)
+export const rev = (s: number) => s ^ 1;
+export const endNode = (s: number) => (s & 1 ? edges[s >> 1].a : edges[s >> 1].b);
+export const startNode = (s: number) => endNode(rev(s));
+const leaving = (s: number): V => { const e = edges[s >> 1], n = Math.min(12, e.len), p = pos.get(startNode(s))!, q = pointAt(e, s & 1 ? e.len - n : n).p, l = dist(p, q) || 1; return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; };
+const starts = new Map<number, number[]>();
+for (const e of edges) for (const s of [e.id * 2, e.id * 2 + 1]) { const n = startNode(s); (starts.get(n) ?? starts.set(n, []).get(n)!).push(s); }
+const MAX_TURN = Math.cos(35 * R);
+export const next: number[][] = edges.flatMap((e) => [e.id * 2, e.id * 2 + 1]).map((s) => {
+  const back = leaving(rev(s)), cand = (starts.get(endNode(s)) ?? []).filter((t) => t !== rev(s)).map((t) => { const l = leaving(t); return { t, c: -(l[0] * back[0] + l[1] * back[1]) }; }).filter((x) => x.c > MAX_TURN).sort((x, y) => y.c - x.c);
+  // On a plain crossing (no switch) a train can only go straight on.
+  return (nodeTag.get(endNode(s)) === 'railway_crossing' ? cand.slice(0, 1) : cand).map((x) => x.t);
+});
+export const junctions = [...starts].filter(([, s]) => s.length >= 3).map(([n]) => n);
+
+const BASE = { m: 1, s: 1.25, c: 1.25, y: 3, p: 6 }, FIXED = { m: 0, s: 20, c: 120, y: 150, p: 600 };
+/** Edges to keep away from while looking for a second line. */
+export const avoid = new Set<number>();
+const unit = (s: number) => { const e = edges[s >> 1]; return (avoid.has(e.id) ? 8 : 1) * BASE[e.cls] * (1 + 1.5 * (s & 1 ? e.wrongB : e.wrongF)); };
+/** Distance already covered on the edge when at arc position `x` travelling in state `s`. */
+export const progress = (s: number, x: number) => (s & 1 ? edges[s >> 1].len - x : x);
+
+export interface Source { state: number; x: number; extra?: number }
+/** Cheapest legal path from any source to each target position. With `backward`, sources are ends and paths are returned in travel order. */
+export function search(sources: Source[], targets: Source[], limit: number, backward = false): (Path & { source: number; target: number } | null)[] {
+  const dir = (s: number) => (backward ? rev(s) : s), cost = (s: number) => unit(dir(s)); // expand along rev(states), priced in travel direction
+  const best = new Map<number, number>(), prev = new Map<number, number>(), origin = new Map<number, number>(), heap: [number, number][] = [];
+  const push = (c: number, s: number) => { let i = heap.push([c, s]) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  const want = new Map<number, number[]>();
+  targets.forEach((t, i) => { const s = dir(t.state); (want.get(s) ?? want.set(s, []).get(s)!).push(i); });
+  const out: (Path & { source: number; target: number } | null)[] = targets.map(() => null);
+  const offer = (i: number, c: number, tail: number, s: number, src: number) => {
+    const total = c + (targets[i].extra ?? 0);
+    if (out[i] && out[i]!.cost <= total) return;
+    const chain = [s];
+    for (let q: number | undefined = tail; q !== undefined && q !== -1; q = prev.get(q)) chain.push(q);
+    chain.reverse();
+    const states = backward ? chain.map(rev).reverse() : chain, A = backward ? targets[i] : sources[src], B = backward ? sources[src] : targets[i];
+    let len = 0;
+    states.forEach((q, j) => { const e = edges[q >> 1]; len += (j === states.length - 1 ? progress(q, B.x) : e.len) - (j === 0 ? progress(q, A.x) : 0); });
+    out[i] = { states, from: A.x, to: B.x, cost: total, len, source: src, target: i };
+  };
+  sources.forEach((src, i) => {
+    const s = dir(src.state), done = progress(s, src.x), c = src.extra ?? 0;
+    for (const t of want.get(s) ?? []) { const d = progress(s, targets[t].x) - done; if (d >= 0) offer(t, c + d * cost(s), -1, s, i); }
+    const total = c + (edges[s >> 1].len - done) * cost(s);
+    if (total < (best.get(s) ?? Infinity)) { best.set(s, total); origin.set(s, i); prev.set(s, -1); push(total, s); }
+  });
+  while (heap.length) {
+    const [c, s] = pop();
+    if (c > (best.get(s) ?? Infinity) || c > limit) continue;
+    for (const t of next[s]) {
+      const enter = c + FIXED[edges[t >> 1].cls];
+      for (const w of want.get(t) ?? []) offer(w, enter + progress(t, targets[w].x) * cost(t), s, t, origin.get(s)!);
+      const total = enter + edges[t >> 1].len * cost(t);
+      if (total < (best.get(t) ?? Infinity)) { best.set(t, total); prev.set(t, s); origin.set(t, origin.get(s)!); push(total, t); }
+    }
+  }
+  return out;
+}
+
+// --- heights: bridges climb and tunnels descend at 3 % from where they meet the ground
+const toGround = (st: 'b' | 't') => {
+  const d = new Map<number, number>(), q: number[] = [];
+  for (const [n, s] of starts) if (s.some((x) => edges[x >> 1].st !== st)) { d.set(n, 0); q.push(n); }
+  for (let i = 0; i < q.length; i++) for (const s of starts.get(q[i])!) {
+    const e = edges[s >> 1], t = endNode(s), v = d.get(q[i])! + e.len;
+    if (e.st === st && v < (d.get(t) ?? Infinity) - 1) { d.set(t, v); q.push(t); }
+  }
+  return d;
+};
+const climb = { b: toGround('b'), t: toGround('t') };
+export function heightAt(e: Edge, s: number): number {
+  if (e.st === 'g') return 0;
+  const d = climb[e.st], near = Math.min((d.get(e.a) ?? Infinity) + s, (d.get(e.b) ?? Infinity) + e.len - s) * 0.03;
+  return e.st === 'b' ? Math.min(7 * Math.min(2, e.layer), near) : -Math.min(6 + 4 * Math.min(3, e.layer), near);
+}
+
+// --- platforms
+const relWay = new Map(osm.relationWays.map((w) => [w.id, w]));
+const ring = (refs: number[]) => refs.map((r) => pos.get(r)).filter((p): p is V => !!p);
+export const platforms = [
+  ...osm.platforms.map((w) => ({ id: `w${w.id}`, tags: w.tags, pts: ring(w.refs) })),
+  ...osm.platformRelations.filter((r) => r.tags.railway === 'platform' || r.tags.public_transport === 'platform').map((r) => ({ id: `r${r.id}`, tags: r.tags, pts: ring(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').flatMap((m) => relWay.get(m.ref)?.refs ?? [])) })),
+].filter((p) => p.pts.length > 1 && p.tags.subway !== 'yes' && p.tags.light_rail !== 'yes' && p.tags.monorail !== 'yes' && !/高速|高鐵|捷運/.test(`${p.tags.operator ?? ''}${p.tags.old_operator ?? ''}`));
+const CJK = '零一二三四五六七八九';
+/** Platform number from ref, or from names such as 第一月台 / 第2月臺. */
+export const platformNo = (t: Tags): string | null => {
+  const ref = t.ref ?? t.local_ref, text = ref && !/月[台臺]/.test(ref) ? null : ref ?? t.name ?? '';
+  if (text === null) return ref!.replace(/^NO\.?\s*/i, '').split(/[;.,、\s]+/).filter(Boolean).join('、'); // mappers write both faces of an island as 1A;1B, 1A.1B or 1A, 1B
+  const m = /第?([一二三四五六七八九]|\d+)月[台臺]/.exec(text) ?? /^(\d+)$/.exec(text);
+  return m ? (CJK.includes(m[1]) ? String(CJK.indexOf(m[1])) : m[1]) : null;
+};

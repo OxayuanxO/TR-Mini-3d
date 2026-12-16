@@ -1,0 +1,289 @@
+{
+ "source": "TDX v3 Rail/TRA/TrainType，2026-12-12 取得；已與臺鐵開發手冊代碼表對照",
+ "icons": {
+  "emu3000": "新自強",
+  "tilting": "太魯閣／普悠瑪",
+  "tzechiang": "自強",
+  "chukuang": "莒光",
+  "fastlocal": "區間快",
+  "local": "區間車",
+  "other": "其他"
+ },
+ "types": {
+  "1100": {
+   "code": "3",
+   "name": "自強(DMU2800、2900、3000 型柴聯及 EMU 型電車)",
+   "icon": "tzechiang"
+  },
+  "1101": {
+   "code": "1",
+   "name": "太魯閣",
+   "icon": "tilting"
+  },
+  "1102": {
+   "code": "3",
+   "name": "自強(推拉式自強號)",
+   "icon": "tzechiang"
+  },
+  "1103": {
+   "code": "3",
+   "name": "自強(DMU3100 型有身障座位柴聯)",
+   "icon": "tzechiang"
+  },
+  "1104": {
+   "code": "3",
+   "name": "自強(專開列車)",
+   "icon": "tzechiang"
+  },
+  "1105": {
+   "code": "3",
+   "name": "自強(郵輪式列車)",
+   "icon": "tzechiang"
+  },
+  "1106": {
+   "code": "3",
+   "name": "自強(商務專開列車)",
+   "icon": "tzechiang"
+  },
+  "1107": {
+   "code": "2",
+   "name": "普悠瑪",
+   "icon": "tilting"
+  },
+  "1108": {
+   "code": "3",
+   "name": "自強(推拉式自強號且無自行車車廂)",
+   "icon": "tzechiang"
+  },
+  "1109": {
+   "code": "3",
+   "name": "自強(推拉式自強號且無自行車車廂)",
+   "icon": "tzechiang"
+  },
+  "110A": {
+   "code": "3",
+   "name": "自強(推拉式自強號且有自行車車廂)",
+   "icon": "tzechiang"
+  },
+  "110B": {
+   "code": "3",
+   "name": "自強(EMU1200 型電車)",
+   "icon": "tzechiang"
+  },
+  "110C": {
+   "code": "3",
+   "name": "自強(EMU300 型電車)",
+   "icon": "tzechiang"
+  },
+  "110D": {
+   "code": "3",
+   "name": "自強(DMU2800 型柴聯)",
+   "icon": "tzechiang"
+  },
+  "110E": {
+   "code": "3",
+   "name": "自強(DMU2900 型柴聯)",
+   "icon": "tzechiang"
+  },
+  "110F": {
+   "code": "3",
+   "name": "自強(DMU3100 型柴聯)",
+   "icon": "tzechiang"
+  },
+  "110G": {
+   "code": "11",
+   "name": "自強(3000)(EMU3000 型電車)",
+   "icon": "emu3000"
+  },
+  "110H": {
+   "code": "11",
+   "name": "自強(3000)(EMU3000 型電車)",
+   "icon": "emu3000"
+  },
+  "110K": {
+   "code": "11",
+   "name": "自強(3000)(EMU3000 型電車)",
+   "icon": "emu3000"
+  },
+  "110M": {
+   "code": "11",
+   "name": "自強(3000)(EMU3000 型電車)",
+   "icon": "emu3000"
+  },
+  "1110": {
+   "code": "4",
+   "name": "莒光(無身障座位)",
+   "icon": "chukuang"
+  },
+  "1111": {
+   "code": "4",
+   "name": "莒光(有身障座位)",
+   "icon": "chukuang"
+  },
+  "1112": {
+   "code": "4",
+   "name": "莒光(專開列車)",
+   "icon": "chukuang"
+  },
+  "1113": {
+   "code": "4",
+   "name": "莒光(郵輪式列車)",
+   "icon": "chukuang"
+  },
+  "1114": {
+   "code": "4",
+   "name": "莒光(無身障座位, 有自行車車廂)",
+   "icon": "chukuang"
+  },
+  "1115": {
+   "code": "4",
+   "name": "莒光(有身障座位, 有自行車車廂)",
+   "icon": "chukuang"
+  },
+  "1120": {
+   "code": "5",
+   "name": "復興",
+   "icon": "other"
+  },
+  "1121": {
+   "code": "5",
+   "name": "復興(專開列車)",
+   "icon": "other"
+  },
+  "1122": {
+   "code": "5",
+   "name": "復興(郵輪式列車)",
+   "icon": "other"
+  },
+  "1130": {
+   "code": "6",
+   "name": "區間(專開列車)",
+   "icon": "local"
+  },
+  "1131": {
+   "code": "6",
+   "name": "區間",
+   "icon": "local"
+  },
+  "1132": {
+   "code": "10",
+   "name": "區間快",
+   "icon": "fastlocal"
+  },
+  "1133": {
+   "code": "6",
+   "name": "區間(郵輪式列車)",
+   "icon": "local"
+  },
+  "1134": {
+   "code": "6",
+   "name": "區間(專開列車)",
+   "icon": "local"
+  },
+  "1135": {
+   "code": "6",
+   "name": "區間(有身障座位, 有自行車車廂)",
+   "icon": "local"
+  },
+  "113A": {
+   "code": "6",
+   "name": "區間(EMU500 型)",
+   "icon": "local"
+  },
+  "113B": {
+   "code": "6",
+   "name": "區間(EMU700 型)",
+   "icon": "local"
+  },
+  "113C": {
+   "code": "6",
+   "name": "區間(EMU800 型)",
+   "icon": "local"
+  },
+  "113D": {
+   "code": "6",
+   "name": "區間(EMU900 型)",
+   "icon": "local"
+  },
+  "1140": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "1141": {
+   "code": "6",
+   "name": "區間",
+   "icon": "local"
+  },
+  "1150": {
+   "code": "7",
+   "name": "普快(專開列車)",
+   "icon": "other"
+  },
+  "1151": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "1152": {
+   "code": "5",
+   "name": "復興",
+   "icon": "other"
+  },
+  "1154": {
+   "code": "6",
+   "name": "區間(專開列車)",
+   "icon": "local"
+  },
+  "1155": {
+   "code": "5",
+   "name": "復興(郵輪式列車)",
+   "icon": "other"
+  },
+  "1270": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "1280": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "1281": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "1282": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "12A0": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "12A1": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "12B0": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "4200": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  },
+  "5230": {
+   "code": "7",
+   "name": "普快",
+   "icon": "other"
+  }
+ }
+}

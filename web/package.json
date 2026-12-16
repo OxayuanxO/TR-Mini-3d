@@ -1,0 +1,1 @@
+{"name":"@tra-mini-3d/web","private":true,"type":"module","scripts":{"dev":"vite","build":"vite build"},"devDependencies":{"@types/geojson":"^7946.0.16","@types/three":"^0.187.0","typescript":"^7.0.2","vite":"^8.4.2"},"dependencies":{"@fontsource/barlow-semi-condensed":"^5.3.1","maplibre-gl":"^6.22.0","three":"^0.187.0"}}

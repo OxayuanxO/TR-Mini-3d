@@ -1,0 +1,20 @@
+{
+  "name": "@tra-mini-3d/pipeline",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch": "node src/fetch-ods.ts",
+    "osm": "node src/osm-extract.ts && node src/station-audit.ts && node src/build-network.ts && node src/check-network.ts",
+    "osm:extract": "node src/osm-extract.ts",
+    "osm:audit": "node src/station-audit.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "fares": "node src/build-fares.ts"
+  },
+  "dependencies": {
+    "pbf": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

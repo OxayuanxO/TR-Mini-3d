@@ -1,0 +1,1 @@
+{ "compilerOptions": { "target": "es2023", "module": "esnext", "moduleResolution": "bundler", "lib": ["es2023", "dom", "dom.iterable"], "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true, "types": ["vite/client"] }, "include": ["src", "../shared"] }

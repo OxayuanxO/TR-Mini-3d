@@ -1,0 +1,20 @@
+{
+ "note": "編組為示意，可自行修改。cars 是車廂數（含機車或駕駛車），len 是每輛概略長度（公尺）。順序：byClass 優先於 byKind；行經 branch 車站的區間車使用 branch。",
+ "byKind": {
+  "emu3000": { "model": "emu3000", "cars": 12, "len": 20.5 },
+  "tilting": { "model": "tilting", "cars": 8, "len": 20.5 },
+  "tzechiang": { "model": "pushpull", "cars": 13, "len": 20 },
+  "chukuang": { "model": "coach", "cars": 10, "len": 20 },
+  "fastlocal": { "model": "commuter", "cars": 8, "len": 20 },
+  "local": { "model": "commuter", "cars": 8, "len": 20 },
+  "other": { "model": "coach", "cars": 6, "len": 20 }
+ },
+ "byClass": {
+  "1103": { "model": "dmu", "cars": 6, "len": 20 },
+  "110D": { "model": "dmu", "cars": 6, "len": 20 },
+  "110E": { "model": "dmu", "cars": 6, "len": 20 },
+  "110F": { "model": "dmu", "cars": 6, "len": 20 },
+  "113D": { "model": "commuter", "cars": 10, "len": 20 }
+ },
+ "branch": { "lines": ["內灣線", "集集線", "平溪線", "深澳線"], "model": "dmu", "cars": 3, "len": 20 }
+}

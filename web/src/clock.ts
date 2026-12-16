@@ -1,0 +1,31 @@
+// Simulated time. `ms` is an epoch value; service dates and seconds are always Taiwan time (UTC+8, no daylight saving).
+const TZ = 8 * 3600e3, DAY = 864e5;
+export const dateOf = (ms: number) => new Date(ms + TZ).toISOString().slice(0, 10).replaceAll('-', '');
+export const secOf = (ms: number) => ((ms + TZ) % DAY) / 1000;
+export const msOf = (date: string, sec: number) => Date.UTC(+date.slice(0, 4), +date.slice(4, 6) - 1, +date.slice(6, 8)) - TZ + sec * 1000;
+export const shift = (date: string, days: number) => dateOf(msOf(date, 43200) + days * DAY);
+export const longDate = (d: string) => `${+d.slice(0, 4)}年${+d.slice(4, 6)}月${+d.slice(6, 8)}日（${'日一二三四五六'[new Date(msOf(d, 43200)).getUTCDay()]}）`;
+export const shortDate = (d: string) => `${+d.slice(4, 6)}/${+d.slice(6, 8)}（${'日一二三四五六'[new Date(msOf(d, 43200)).getUTCDay()]}）`;
+
+export class Clock {
+  ms = Date.now();
+  speed = 1;
+  playing = true;
+  /** True while showing the present moment at normal speed; only then do live delays apply. */
+  live = true;
+  private last = performance.now();
+  private subs: (() => void)[] = [];
+  onJump(f: () => void) { this.subs.push(f); }
+  tick(now: number) {
+    const dt = Math.min(now - this.last, 1000);
+    this.last = now;
+    if (this.live) this.ms = Date.now();
+    else if (this.playing) this.ms += dt * this.speed;
+  }
+  get date() { return dateOf(this.ms); }
+  get sec() { return secOf(this.ms); }
+  set(ms: number) { this.ms = ms; this.live = false; this.subs.forEach((f) => f()); }
+  now() { this.ms = Date.now(); this.live = true; this.speed = 1; this.playing = true; this.subs.forEach((f) => f()); }
+  setSpeed(s: number) { if (s !== 1) this.live = false; this.speed = s; this.playing = true; this.subs.forEach((f) => f()); }
+  toggle() { if (this.live) { this.live = false; this.playing = false; } else this.playing = !this.playing; this.subs.forEach((f) => f()); }
+}

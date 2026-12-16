@@ -1,0 +1,19 @@
+{
+  "name": "tra-mini-3d",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "workspaces": ["pipeline", "web"],
+  "scripts": {
+    "start": "node server/index.ts",
+    "update": "node pipeline/src/fetch-ods.ts && node pipeline/src/archive.ts",
+    "data": "node pipeline/src/build-web-data.ts",
+    "build": "npm run data && npm run build -w web",
+    "dev": "npm run data && npm run dev -w web",
+    "check": "npm run typecheck && node pipeline/src/check-network.ts && node pipeline/src/check-trains.ts && node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts && node pipeline/src/test-tools.ts",
+    "check:events": "node pipeline/src/check-events.ts",
+    "check:dispatch": "node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts",
+    "check:secrets": "node pipeline/src/check-secrets.ts",
+    "typecheck": "tsc --noEmit -p pipeline && tsc --noEmit -p web && tsc --noEmit -p server"
+  }
+}
