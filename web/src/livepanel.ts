@@ -86,10 +86,33 @@ export class LiveControl {
     if (!this.active() || !this.owns(r)) return 0;
     const s = this.app.liveState!, x = s.trains[r.train.no], m = x?.seen ? (s.at - x.seen) / 60_000 : 0;
     if (m < 10 || m > 360) return 0;
-    // the board stops following some trains a few stations short of their end (七堵 for 基隆, 三貂嶺 for 平溪線): those have arrived
-    const { calls } = r.train, i = calls.findIndex((c) => c.c === x.station);
-    return i < 0 || calls.length - 1 - i <= 2 || calls.at(-1)!.arr - calls[i].dep <= 15 * 60 ? 0 : Math.floor(m);
+    // the board stops following some trains a few stations short of their end (七堵 for 基隆): those have arrived
+    const { calls } = r.train, i = calls.findIndex((c) => c.c === x.station), next = calls[i + 1];
+    if (i < 0 || !next || calls.length - 1 - i <= 2 || calls.at(-1)!.arr - calls[i].dep <= 15 * 60) return 0;
+    // and does not follow trains onto lines it has no eyes on (平溪線 trains are last seen at 三貂嶺, every day)
+    if (!this.follows(next.c)) return 0;
+    // silent is not enough: an express on a long run can go quiet too. It must be ten minutes overdue at the next station.
+    return s.at - (msOf(r.date, next.arr) + x.delay * 60_000) >= 10 * 60_000 ? Math.floor(m) : 0;
   }
+  /** Stations the board has reported a train at, in any board this session. */
+  private tracked = new Set<string>();
+  /**
+   * Whether the board follows trains at this station: it has reported one there, or it reports trains at three or more stations of
+   * a line this station belongs to that no other line shares (all of them, for a line with fewer). Learned from the board, so a
+   * line it starts or stops following is handled without a list of lines.
+   */
+  follows(code: string): boolean {
+    if (this.tracked.has(code)) return true;
+    if (this.followSize !== this.tracked.size) { this.followSize = this.tracked.size; this.followed.clear(); }
+    let v = this.followed.get(code);
+    if (v === undefined) {
+      const lines = this.app.data.net.data.lines, on = (c: string) => lines.filter((l) => l.stops.some(([d]) => d === c)).length;
+      v = lines.some((l) => { if (!l.stops.some(([c]) => c === code)) return false; const own = l.stops.map(([c]) => c).filter((c) => on(c) === 1), seen = own.filter((c) => this.tracked.has(c)).length; return own.length > 0 && seen >= Math.min(3, own.length); });
+      this.followed.set(code, v);
+    }
+    return v;
+  }
+  private followed = new Map<string, boolean>(); private followSize = -1;
   /** A silent train waits where it was last seen: at that station, or a minute out of it if it had left. Not at its last stop. */
   private frozen(r: Run, sec: number, live: number) {
     if (!this.silent(r)) return 0;
@@ -124,7 +147,7 @@ export class LiveControl {
   }
   use(kind: 'none' | 'server' | 'tdx') {
     const { app } = this, key = savedKey();
-    app.liveState = null; this.notices = null; this.error = this.noticeError = ''; this.stopped = false; app.data.liveShift = null; app.data.forget(); this.drawn.clear(); this.stuck.clear(); this.still.clear(); this.carry.clear();
+    app.liveState = null; this.notices = null; this.error = this.noticeError = ''; this.stopped = false; app.data.liveShift = null; app.data.forget(); this.drawn.clear(); this.stuck.clear(); this.still.clear(); this.carry.clear(); this.tracked.clear();
     this.lastBoard = this.lastNotice = this.retryBoard = this.retryNotice = 0;
     app.live = kind === 'server' ? new ServerLive() : kind === 'tdx' && key ? new BrowserLive(key) : new NoLive();
     this.onchange();
@@ -141,7 +164,7 @@ export class LiveControl {
     const next = app.liveState?.next ?? 0, due = Math.max(this.lastBoard + every, Math.min(next + 3000, this.lastBoard + every * 4));
     if (!quiet && !this.busyBoard && now >= due && now >= this.retryBoard) {
       this.busyBoard = true; this.lastBoard = now;
-      app.live.board(every - 5000, this.options().platforms).then((s) => { this.compare(app.liveState, s); app.liveState = s; this.error = ''; app.data.liveShift = (r) => (this.today(r) ? this.target(r) : 0); app.data.refreshLive(); }, (e) => this.failed(e, false)).finally(() => { this.busyBoard = false; this.onchange(); });
+      app.live.board(every - 5000, this.options().platforms).then((s) => { this.compare(app.liveState, s); for (const x of Object.values(s.trains)) this.tracked.add(x.station); app.liveState = s; this.error = ''; app.data.liveShift = (r) => (this.today(r) ? this.target(r) : 0); app.data.refreshLive(); }, (e) => this.failed(e, false)).finally(() => { this.busyBoard = false; this.onchange(); });
     }
     // while a line is closed or trains are cancelled, notices change by the minute: ask every two minutes (TDX's own update cycle)
     const urgent = this.current().some((a) => a.impact === 'blocked' || a.impact === 'single' || a.status === 0 || a.cancelled.length > 0) || Object.keys(this.notices?.cancels ?? {}).length > 0 || this.stalls().length > 0;

@@ -12,6 +12,8 @@ type P3 = [number, number, number];
 export interface Formation { model: ModelName; cars: number; len: number }
 interface Formations { byKind: Record<Kind, Formation>; byClass: Record<string, Formation>; branch: Formation & { lines: string[] } }
 export const MICRO_ZOOM = 14;
+/** Depth squeeze: keeps everything below the ground inside the depth range (MapLibre's near/far ratio needs less than 0.987). */
+const DEPTH = 0.97;
 /** 0 when only icons are shown, 1 when the 3D trains have taken over. */
 export const microMix = (z: number) => Math.max(0, Math.min(1, (z - MICRO_ZOOM) / 0.7));
 export interface Shown { a: Active; head: P3; mid: P3; tail: P3; code: string | null; track: number }
@@ -278,6 +280,10 @@ export class Micro implements CustomLayerInterface {
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: { defaultProjectionData: { mainMatrix: ArrayLike<number> } }) {
     const { origin: o } = this;
     this.matrix.fromArray(args.defaultProjectionData.mainMatrix as number[]).multiply(new Matrix4().set(o.u, 0, 0, o.x, 0, -o.u, 0, o.y, 0, 0, o.u, 0, 0, 0, 0, 1));
+    // MapLibre ends its depth range 1% past the farthest ground it shows. Tunnels and underground stations lie 10 to 18 m down,
+    // which close in (about zoom 16 and up, looking straight down) is past that plane, so the GPU dropped their track and trains.
+    // Squeeze depth a little so it reaches below the ground; x, y and w stay as they were.
+    const e = this.matrix.elements; for (const c of [2, 6, 10, 14]) e[c] = e[c] * DEPTH + e[c + 1] * (DEPTH - 1);
     if (!this.scene.visible) return;
     this.camera.projectionMatrix.copy(this.matrix);
     this.renderer.resetState();
