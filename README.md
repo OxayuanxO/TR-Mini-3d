@@ -99,3 +99,6 @@ npm start
 - 車門形式與正線核對：中文維基百科各車型與車站條目（2026-12-20 查閱）
 - EMU3000 與區間車的編組運用、各型車配屬：[臺灣鐵道維基館](https://taiwanrailwiki.miraheze.org/)（CC BY-SA 4.0），EMU3000 為 2026-12-15 的版本，區間車為 2026-12-29 起的版本
 - 圖磚：OpenFreeMap
+
+## 授權
+程式碼採用 [MIT](LICENSE) 授權。資料沿用各來源的授權（ODbL、政府資料開放授權條款、CC BY-SA 4.0 等），見 [DATA-LICENSE.md](DATA-LICENSE.md)。
