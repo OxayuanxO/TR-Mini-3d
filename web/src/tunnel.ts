@@ -2,6 +2,7 @@
 // Mountain tunnels are arched. Where the walls stand comes from the station files; heights, columns, lamps and pipes are made up after photographs.
 import { Color, DoubleSide, ShaderMaterial, Vector3, type Side, type Texture } from 'three';
 import type { Builder, Origin } from './micro.ts';
+import { HOLD, LOW, WIRE } from './overhead.ts';
 import { at, mx, my, ROOF, type Line, type Limit, type Zone } from './zone.ts';
 
 type P3 = [number, number, number];
@@ -70,7 +71,7 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
         flat(inner, 0, 2.42, 0.17, 2.42, C.pipe, 0, [mid[0], mid[1], mid[2] + 20]); flat(inner, 0.17, 2.42, 0.17, 2.26, C.pipe); flat(sh.lid, 0.17, 2.26, 0, 2.26, '#7c2820', 0, [mid[0], mid[1], mid[2] - 20]);
         for (const h of [3.05, 3.4]) { flat(inner, 0.26, h, 0.26, h + 0.09, C.tray); flat(sh.lid, 0.26, h, 0, h, C.tray, 0, [mid[0], mid[1], mid[2] - 20]); flat(inner, 0, h + 0.09, 0.26, h + 0.09, C.steel, 0, [mid[0], mid[1], mid[2] + 20]); }
       }
-      if (box) for (const h of [5.02, 5.42]) { const strip = (a: Pt, b: Pt, from_: number[]) => face(sh.lid, [spot(fa, a[0], a[1]), spot(fb, a[0], a[1]), spot(fb, b[0], b[1]), spot(fa, b[0], b[1])], from_, C.steel, [0, fa.s, 0, fb.s, 0, fb.s, 0, fa.s]); strip([-0.03, h], [0.03, h], [mid[0], mid[1], mid[2] - 20]); strip([-0.03, h], [-0.03, h + 0.07], spot(fa, -9, h)); strip([0.03, h], [0.03, h + 0.07], spot(fa, 9, h)); } // the conductor
+      if (box) for (const h of [WIRE, WIRE + 0.32]) { const strip = (a: Pt, b: Pt, from_: number[]) => face(sh.lid, [spot(fa, a[0], a[1]), spot(fb, a[0], a[1]), spot(fb, b[0], b[1]), spot(fa, b[0], b[1])], from_, C.steel, [0, fa.s, 0, fb.s, 0, fb.s, 0, fa.s]); strip([-0.03, h], [0.03, h], [mid[0], mid[1], mid[2] - 20]); strip([-0.03, h], [-0.03, h + 0.07], spot(fa, -9, h)); strip([0.03, h], [0.03, h + 0.07], spot(fa, 9, h)); } // the conductor
     }
     // where the space gets wider or narrower from one metre to the next, the wall runs straight across
     for (let i = 1; i < marks.length - 1; i++) for (const sd of [1, -1]) {
@@ -95,13 +96,21 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
         }
       }
     }
-    if (cut) continue;
+    if (cut) { // joints in the walls, a railing on top, and a drain between wall and track
+      for (const sd of [1, -1]) { const own = sd === 1 ? w.l : w.r; for (let s = Math.ceil(from / 10) * 10; s < to - 0.5; s += 10) { const q = limit(own, s, true), e = Math.min(to, s + 10), r = limit(own, e, false); if (q.k !== 1) continue; const f = frame(s), g = frame(e), top = PARAPET - f.p[2], end = PARAPET - g.p[2];
+        if (top > 1.6) block(sh.ramp, f, -0.03, 0.03, (q.d - 0.012) * sd, (q.d + 0.02) * sd, FLOOR + 0.32, top, C.face, false); if (r.k !== 1 || Math.abs(r.d - q.d) > 0.5) continue;
+        for (const h of [0.5, 1]) { const a = (f_: Frame, d: number, up: number, y: number, v: number) => spot(f_, (d + 0.17 + y) * sd, up + h + v), away = spot(f, (q.d - 6) * sd, top + h); face(sh.ramp, [a(f, q.d, top, 0, -0.025), a(g, r.d, end, 0, -0.025), a(g, r.d, end, 0, 0.025), a(f, q.d, top, 0, 0.025)], away, C.tray); face(sh.ramp, [a(f, q.d, top, -0.025, 0), a(g, r.d, end, -0.025, 0), a(g, r.d, end, 0.025, 0), a(f, q.d, top, 0.025, 0)], [f.p[0], f.p[1], 60], C.tray); face(sh.ramp, [a(f, q.d, top, 0.01, -0.025), a(g, r.d, end, 0.01, -0.025), a(g, r.d, end, 0.01, 0.025), a(f, q.d, top, 0.01, 0.025)], spot(f, (q.d + 8) * sd, top + h), C.tray); }
+        for (let x = 0; x < e - s - 0.1; x += 2.5) { const v = frame(s + x), d = limit(own, s + x, true).d + 0.17, t = PARAPET - v.p[2]; block(sh.ramp, v, -0.025, 0.025, (d - 0.025) * sd, (d + 0.025) * sd, t, t + 1.02, C.tray, true); } } }
+      continue;
+    }
     // lamps, columns and the holders of the overhead line, every few metres
     const every = (gap: number, start: number, f: (s: number) => void) => { for (let s = Math.ceil((from - start) / gap) * gap + start; s < to; s += gap) f(s); };
     every(arch ? 24 : 12, 6, (s) => { const f = frame(s); for (const sd of [1, -1]) { const q = limit(sd === 1 ? w.l : w.r, s, true); if (q.k === 1) { const y = q.d * sd, h = arch ? SPRING - 0.15 : 4.15; block(hidden || arch ? sh.lid : sh.lamps, f, -0.65, 0.65, y - sd * 0.16, y - sd * 0.02, h, h + 0.17, C.lamp); if (hidden || arch) block(sh.lamps, f, -0.62, 0.62, y - sd * 0.18, y - sd * 0.15, h + 0.02, h + 0.15, C.lamp); } } });
     if (box) {
       every(8, 4, (s) => { for (const sd of [1, -1]) { const q = limit(sd === 1 ? w.l : w.r, s, true); if (q.k === 3) block(sh.walls, frame(s), -0.55, 0.55, (q.d - 0.28) * sd, (q.d + 0.28) * sd, FLOOR, TOP - 0.55, C.pillar, true); } });
-      every(8, 0, (s) => { const f = frame(s), room = Math.min(limit(w.l, s, true).d, 0.5); if (room < 0.3) return; block(sh.lid, f, -0.05, 0.05, room - 0.05, room + 0.05, 5.5, TOP, C.steel, true); block(sh.lid, f, -0.07, 0.07, room - 0.07, room + 0.07, 5.62, 5.86, C.glass, true); block(sh.lid, f, -0.03, 0.03, -0.1, room + 0.05, 5.46, 5.52, C.steel, true); });
+      every(8, 0, (s) => { const f = frame(s), room = Math.min(limit(w.l, s, true).d, 0.5); if (room < 0.3) return; block(sh.lid, f, -0.05, 0.05, room - 0.05, room + 0.05, 5.68, TOP, C.steel, true); block(sh.lid, f, -0.07, 0.07, room - 0.07, room + 0.07, 5.8, 6.04, C.glass, true); block(sh.lid, f, -0.03, 0.03, -0.1, room + 0.05, 5.68, 5.74, C.steel, true); });
+    } else if (z.f.edges[id].n) for (let s = HOLD / 2; s < l.len - 5; s += HOLD) if (s >= from && s < to) { // two insulators hang from the roof and hold an arm with both wires
+      const f = frame(s), top = arch ? CROWN : TOP + 0.4; block(sh.lid, f, -0.05, 0.05, 0.75, 0.85, LOW - 0.35, top, C.steel); for (const h of [LOW, WIRE + 0.22]) { block(sh.lid, f, -0.06, 0.06, 0.4, 0.75, h - 0.06, h + 0.06, C.glass); block(sh.lid, f, -0.02, 0.02, -0.05, 0.4, h - 0.02, h + 0.02, C.steel); }
     }
   }
 }

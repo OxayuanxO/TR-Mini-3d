@@ -11,7 +11,8 @@ export interface Space { /** box = cut and cover, arch = through a hill, cover =
 export interface Deck { z: number; ring: V[] }
 
 const inside = (e: G.Edge, s: number) => e.st === 't' || G.heightAt(e, s) < -0.4;
-function side(e: G.Edge, s: number, way: 1 | -1, decks: Deck[]): { d: number; k: 0 | 1 | 2 | 3 } {
+/** What is beside a track at `s`, to its left (1) or right (-1). */
+export function side(e: G.Edge, s: number, way: 1 | -1, decks: Deck[]): { d: number; k: 0 | 1 | 2 | 3 } {
   s = Math.max(Math.min(0.4, e.len / 2), Math.min(Math.max(e.len - 0.4, e.len / 2), s)); // not on the joint itself, where every track ends
   const { p, d } = G.pointAt(e, s), n: V = [-d[1] * way, d[0] * way], z = G.heightAt(e, s); let track = Infinity, id = -1, deck = Infinity;
   for (const h of G.crossSection(p, d, JOIN + 1)) { const y = h.y * way, o = G.edges[h.e]; if (h.e !== e.id && y > 0.06 && y < track && (inside(o, h.s) ? Math.abs(G.heightAt(o, h.s) - z) < 3 : y < WALL + 2.5 && Math.abs(G.heightAt(o, h.s) - z) < 4.5)) { track = y; id = h.e; } } // a close one still outside, before its own mouth, shares the space too

@@ -9,13 +9,16 @@ export const ROOF = 6.2;
 /** What is over a track: 1 a mountain tunnel, 2 a cut-and-cover box, 3 nothing, but walls beside it (ramp), 4 something short built over it. */
 export type Roof = [from: number, to: number, kind: number][];
 type RouteRow = [number, number[], number, number, number, number]; // direction, states, from, to, cost, length
+/** A support of the overhead line: place from the station (1e-7 degrees), bearing of its left side (0.01 degrees), height (0.1 m), 1 on a bridge; masts by sixes (off the line cm, foot dm, kind + 4 under a beam + 8 with weights, way to the next one along, left and up in dm), beams by twos (masts; -1 = a free end), drop posts (cm), arms by fours (track cm, its height cm, mast or -1 - post, wire off the middle dm). */
+export type Row = [dlon: number, dlat: number, turn: number, z: number, bridge: number, legs: number[], beams: number[], posts: number[], arms: number[]];
 export interface StationFile {
   code: string; level: string; issues: string[]; axis: [number, number]; base: [number, number];
   tracks: { id: number; e: number; x: number; c: string; y: number; z: number; plats: [number, string][] }[];
   platforms: { ref: string | null; /** Number deduced, not mapped. */ est?: true; /** Short leftover piece beside a platform that already has a label. */ scrap?: true; src: 'osm' | 'synthetic'; z: number; len: number; p: [number, number][]; /** Walls behind an underground platform. */ b?: [number, number][][] }[];
   in: Record<string, Record<string, RouteRow>>; out: Record<string, Record<string, RouteRow>>;
   switches: { p: [number, number]; z: number; stem: number; legs: number[]; osm: boolean }[];
-  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; p: P3[] }>;
+  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; p: P3[] }>;
+  over?: Row[];
 }
 /** Mercator coordinates in 0..1, as used by the map's custom layers. */
 export const mx = (lon: number) => (lon + 180) / 360;

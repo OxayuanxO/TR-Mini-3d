@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 export type V = [number, number];
 export type Tags = Record<string, string>;
 interface Way { id: number; tags: Tags; refs: number[] }
-export interface Edge { id: number; a: number; b: number; pts: V[]; cum: number[]; len: number; cls: 'm' | 's' | 'c' | 'y' | 'p'; st: 'g' | 'b' | 't'; layer: number; /** Not in OSM: inferred from the timetable. */ inf: boolean; wrongF: number; wrongB: number; twin: number }
+export interface Edge { id: number; a: number; b: number; pts: V[]; cum: number[]; len: number; cls: 'm' | 's' | 'c' | 'y' | 'p'; st: 'g' | 'b' | 't'; layer: number; /** Not in OSM: inferred from the timetable. */ inf: boolean; wrongF: number; wrongB: number; twin: number; /** Has an overhead line. */ wire: boolean }
 export interface Hit { e: number; s: number; y: number; along: boolean }
 export interface Path { states: number[]; from: number; to: number; cost: number; len: number }
 
@@ -61,14 +61,14 @@ for (const x of inferred) {
 }
 
 // --- contract ways into edges between junctions
-interface Seg { a: number; b: number; cls: Edge['cls']; st: Edge['st']; layer: number; inf: boolean; used: boolean }
+interface Seg { /** Electrified: 1 yes, -1 no, 0 not said. */ el: 1 | 0 | -1; a: number; b: number; cls: Edge['cls']; st: Edge['st']; layer: number; inf: boolean; used: boolean }
 const CLS: Record<string, Edge['cls']> = { siding: 's', crossover: 'c', yard: 'y', spur: 'p', alley: 'p' };
 const at = new Map<number, Seg[]>();
 for (const w of tra) for (let i = 1; i < w.refs.length; i++) {
   const [a, b] = [w.refs[i - 1], w.refs[i]], t = w.tags;
   if (!pos.has(a) || !pos.has(b) || a === b) continue;
   const st = t.tunnel === 'yes' ? 't' : t.bridge && t.bridge !== 'no' ? 'b' : 'g';
-  const g: Seg = { a, b, cls: t.service ? CLS[t.service] ?? 'p' : /industrial|military/.test(t.usage ?? '') ? 'p' : 'm', st, layer: Math.abs(parseInt(t.layer ?? '1') || 1), inf: t.inferred === 'yes', used: false };
+  const g: Seg = { el: t.electrified === 'contact_line' ? 1 : t.electrified ? -1 : 0, a, b, cls: t.service ? CLS[t.service] ?? 'p' : /industrial|military/.test(t.usage ?? '') ? 'p' : 'm', st, layer: Math.abs(parseInt(t.layer ?? '1') || 1), inf: t.inferred === 'yes', used: false };
   for (const n of [a, b]) (at.get(n) ?? at.set(n, []).get(n)!).push(g);
 }
 const isBreak = (n: number) => { const g = at.get(n)!; return g.length !== 2 || g[0].cls !== g[1].cls || g[0].st !== g[1].st; };
@@ -80,13 +80,13 @@ function untangle(pts: V[]): V[] {
   let far = 0;
   return pts.filter((p, i) => { if (i === 0 || i === pts.length - 1) return true; const x = at(p); if (x <= far + 1 || x >= l - 1) return false; far = x; return true; });
 }
-export const edges: Edge[] = [];
+export const edges: Edge[] = []; const unsaid: number[] = [];
 for (const n of at.keys()) if (isBreak(n)) for (const first of at.get(n)!) {
   if (first.used) continue;
   const ids = [n];
-  let g = first, cur = n;
+  let g = first, cur = n, yes = 0, no = 0;
   for (;;) {
-    g.used = true;
+    g.used = true; { const l = dist(pos.get(g.a)!, pos.get(g.b)!); if (g.el === 1) yes += l; else if (g.el === -1) no += l; }
     cur = g.a === cur ? g.b : g.a;
     ids.push(cur);
     if (isBreak(cur)) break;
@@ -94,7 +94,10 @@ for (const n of at.keys()) if (isBreak(n)) for (const first of at.get(n)!) {
   }
   const pts = untangle(ids.map((i) => pos.get(i)!)), cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
-  edges.push({ id: edges.length, a: n, b: cur, pts, cum, len: cum.at(-1)!, cls: first.cls, st: first.st, layer: first.layer, inf: first.inf, wrongF: 0, wrongB: 0, twin: 0 });
+  edges.push({ id: edges.length, a: n, b: cur, pts, cum, len: cum.at(-1)!, cls: first.cls, st: first.st, layer: first.layer, inf: first.inf, wrongF: 0, wrongB: 0, twin: 0, wire: yes > no }); if (!yes && !no) unsaid.push(edges.length - 1);
+}
+{ // where the map does not say, a track between two with an overhead line has one too
+  const live = new Set<number>(); for (const e of edges) if (e.wire) { live.add(e.a); live.add(e.b); } for (const i of unsaid) edges[i].wire = live.has(edges[i].a) && live.has(edges[i].b);
 }
 
 export function pointAt(e: Edge, s: number): { p: V; d: V } {

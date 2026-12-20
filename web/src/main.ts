@@ -120,7 +120,7 @@ async function boot() {
   const moreBtn = h('button.more-tools', { type: 'button', 'aria-expanded': 'false', onclick: () => moreBtn.setAttribute('aria-expanded', String(nav.classList.toggle('open'))) }, '更多');
   const nav: HTMLElement = h('nav.tools', { 'aria-label': '時刻表工具' }, tool('button', '乘車查詢', () => tripPanel(app)), diagramBtn, tool('button', '今日特殊車', () => specialPanel(app, diagram)), tool('button', '拍車助手', () => spotPanel(app)), tool('button.rest', '車輛圖鑑', () => app.gallery()), moreBtn, tool('button.rest', '待避與交會', () => yieldPanel(app, diagram)), tool('button.rest', '改點比較', () => comparePanel(app, diagram)));
   const glass = h('button.glass', { type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { glassAuto = false; setGlass(!app.micro!.glass); } }, '地面透視');
-  let glassAuto = true, microLoading = false, labels: typeof import('./microlabels.ts') | null = null;
+  let glassAuto = true, wasDeep = false, microLoading = false, labels: typeof import('./microlabels.ts') | null = null;
   const setGlass = (on: boolean) => {
     if (!app.micro) return;
     app.micro.glass = on; glass.setAttribute('aria-pressed', String(on));
@@ -193,7 +193,7 @@ async function boot() {
     if (micro) {
       micro.course = course.now;
       micro.update(trains, (r) => data.tracks(r).k, app.selected, app.hidden, dt, ghosts);
-      const deep = (micro.zones.get(micro.nearest)?.f.platforms ?? []).some((p) => p.z < -3) && micro.nearestKm < 1.5;
+      const { deep } = micro; if (deep !== wasDeep) { wasDeep = deep; glassAuto = true; } // a choice by hand holds until the railway goes below the ground or comes up
       glass.hidden = zoom < 14; if (glassAuto && zoom >= 14 && deep !== micro.glass) setGlass(deep);
       macro.draw(trains, app.selected, app.hidden, 1, zoom >= 14 ? new Set(micro.shown.map((x) => x.a.run.key)) : undefined, zoom >= 14 ? [] : ghosts);
       if (zoom >= 14) { labels!.microLabels(app, micro, macro); if (moved || forced || micro.busy || app.follow) map.triggerRepaint(); }

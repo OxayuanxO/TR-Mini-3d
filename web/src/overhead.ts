@@ -1,0 +1,84 @@
+// The overhead line above ground: masts, arms, lattice beams and the wires they hold. Which tracks have one comes from OpenStreetMap; where the masts stand is laid out
+// by pipeline/src/overhead.ts. Shapes follow photographs of TRA's 25 kV line: concrete poles on older lines, white steel tubes on viaducts, beams over several tracks.
+import { BufferAttribute, BufferGeometry, Color, LineBasicMaterial, LineSegments, Vector2 } from 'three';
+import type { Builder, Origin } from './micro.ts';
+import { at, mx, my, type Line, type Row, type Zone } from './zone.ts';
+
+type P3 = [number, number, number];
+/** Metres above the rails' base (the rails themselves are 0.3 high): the contact wire, 5 m over the rails; the messenger wire 1.2 m over it, 0.6 m in a tunnel; top of a mast; underside and top of a beam. */
+export const WIRE = 5.3, HIGH = 6.5, LOW = 5.9; const TOP = 8.05, BEAM = 7.5, DEPTH = 0.5, SAG = 0.00072;
+/** Between the holders in a hill tunnel. */
+export const HOLD = 50;
+const C = { pole: '#b1aea4', poleFoot: '#9c9a92', white: '#e6e9e7', steel: '#8e979b', tube: '#a3abae', clay: '#7b4a39', weight: '#8b8880', dark: '#4c5458' };
+/** A bar from one point to another. */
+export function bar(b: Builder, p: number[], q: number[], r: number, hex: string, sides = 4, r2 = r) {
+  const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(...d) || 1, t = d.map((v) => v / l), a = Math.abs(t[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
+  let u = [t[1] * a[2] - t[2] * a[1], t[2] * a[0] - t[0] * a[2], t[0] * a[1] - t[1] * a[0]]; const n = Math.hypot(...u) || 1; u = u.map((v) => v / n); const v = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]];
+  const ring = (o: number[], k: number, i: number) => { const g = ((i + 0.5) / sides) * Math.PI * 2, c = Math.cos(g) * k, s = Math.sin(g) * k; return [o[0] + u[0] * c + v[0] * s, o[1] + u[1] * c + v[1] * s, o[2] + u[2] * c + v[2] * s]; };
+  for (let i = 0; i < sides; i++) b.quad(ring(p, r, i), ring(p, r, i + 1), ring(q, r2, i + 1), ring(q, r2, i), hex);
+}
+/** Thin lines that fade out where a metre is only a pixel or two wide, instead of turning into a grey smear. */
+export class Wires {
+  pos: number[] = []; col: number[] = []; private c = new Color();
+  add(a: number[], b: number[], hex: string) { this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2]); this.c.set(hex); for (let i = 0; i < 2; i++) this.col.push(this.c.r, this.c.g, this.c.b); }
+  mesh(m: LineBasicMaterial): LineSegments | null { if (!this.pos.length) return null; const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3)); const l = new LineSegments(g, m); l.frustumCulled = false; l.renderOrder = 3; return l; }
+}
+/** `px` is pixels per metre times depth; `far` the sizes of a metre at which a wire starts to show and is fully there. */
+export const wirePaint = () => {
+  const px = { value: 1 }, far = { value: new Vector2(1, 2.4) }, m = new LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, opacity: 0.9 }); m.userData = { px, far };
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { px, far }); s.vertexShader = s.vertexShader.replace('#include <common>', 'uniform float px; uniform vec2 far; varying float near;\n#include <common>').replace('#include <project_vertex>', '#include <project_vertex>\nnear = gl_Position.w > 0.0 ? smoothstep(far.x, far.y, px / gl_Position.w) : 1.0;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', 'varying float near;\n#include <common>').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= near; if (diffuseColor.a < 0.02) discard;');
+  };
+  m.customProgramCacheKey = () => 'wire'; return m;
+};
+
+/** Everything that stands at one support. `put` gives what to build into at a place. */
+export function support(z: Zone, r: Row, o: Origin, put: (p: number[]) => { b: Builder; w: Wires }) {
+  const [dlon, dlat, turn, h, bridge, legs, beams, posts, arms] = r, g = (turn * Math.PI) / 18000, nx = Math.cos(g), ny = Math.sin(g), base = o.local([mx(z.f.base[0] + dlon / 1e7), my(z.f.base[1] + dlat / 1e7), h / 10]), { b, w } = put(base);
+  /** Metres along the track, to its left and up. */
+  const p = (x: number, y: number, up: number): number[] => [base[0] + ny * x + nx * y, base[1] - nx * x + ny * y, base[2] + up];
+  const span = [Infinity, -Infinity]; for (let i = 0; i < arms.length; i += 4) { span[0] = Math.min(span[0], arms[i] / 100); span[1] = Math.max(span[1], arms[i] / 100); } const mid = (span[0] + span[1]) / 2, stand: { y: number; r: number; white: boolean }[] = [];
+  for (let i = 0; i < legs.length; i += 6) {
+    const y = legs[i] / 100, foot = legs[i + 1] / 10, kind = legs[i + 2] & 3, beam = !!(legs[i + 2] & 4), white = kind === 1, rad = beam ? 0.2 : 0.15; stand.push({ y, r: kind === 2 ? 0 : rad, white });
+    if (kind === 2) { for (const u of [5.5, 6.62]) bar(b, p(0, y, u - 0.2), p(0, y, u + 0.2), 0.1, C.steel); continue; }
+    if (white) { bar(b, p(0, y, foot), p(0, y, TOP), rad, C.white, 6); bar(b, p(0, y, foot), p(0, y, foot + 0.06), rad + 0.12, C.steel, 6); } else { bar(b, p(0, y, foot - 0.1), p(0, y, foot + 1.1), rad + 0.06, C.poleFoot, 6, rad + 0.05); bar(b, p(0, y, foot + 1.1), p(0, y, TOP), rad + 0.05, C.pole, 6, rad - 0.02); }
+    { const c = p(0, y, TOP); b.quad(p(0.1, y, TOP), p(0, y + 0.1, TOP), p(-0.1, y, TOP), p(0, y - 0.1, TOP), white ? C.white : C.pole); bar(b, c, [c[0], c[1], c[2] + 0.16], 0.04, C.clay); }
+    if (bridge) { const s = y > mid ? -1 : 1; bar(b, p(0, y, foot + 0.14), p(0, y + s * 0.95, foot + 0.14), 0.14, C.steel); bar(b, p(0, y, foot - 0.1), p(0, y + s * 0.95, foot - 0.35), 0.07, C.steel); }
+    if (legs[i + 2] & 8) { // weights on a wheel keep the wires tight in any weather; a stay holds the mast against them
+      const s = y > mid ? 1 : -1, wheel = (x: number, u: number, k: number, hex: string) => { for (let j = 0; j < 8; j += 2) { const q = (n: number) => p(x + k * Math.cos((n * Math.PI) / 4), y + s * 0.02, u + k * Math.sin((n * Math.PI) / 4)); b.quad(q(j), q(j + 1), q(j + 2), p(x, y + s * 0.02, u), hex); } };
+      wheel(-0.62, 6.35, 0.42, C.dark); wheel(-0.62, 6.35, 0.12, C.tube); bar(b, p(0, y, 6.35), p(-0.62, y, 6.35), 0.05, C.steel); bar(b, p(-1, y, 6.35), p(-1, y, 3.5), 0.015, C.dark, 3); for (let j = 0; j < 8; j++) bar(b, p(-1, y, 2 + j * 0.19), p(-1, y, 2.16 + j * 0.19), 0.2, C.weight); for (const x of [-0.78, -1.22]) bar(b, p(x, y, 0.6), p(x, y, 4.1), 0.02, C.steel, 3); for (const u of [0.6, 4.1]) bar(b, p(0, y, u), p(-1.22, y, u), 0.025, C.steel, 3);
+      w.add(p(0, y, 7.3), p(5.2, y, 0.1), C.dark); bar(b, p(5.2, y, -0.1), p(5.2, y, 0.3), 0.3, C.poleFoot);
+    }
+    if (legs[i + 3] || legs[i + 4]) { const a = p(0, y, TOP + 0.16), e = p(legs[i + 3] / 10, legs[i + 4] / 10, TOP + 0.16 + legs[i + 5] / 10), l = Math.hypot(e[0] - a[0], e[1] - a[1]), n = 5; let was = a; for (let j = 1; j <= n; j++) { const t = j / n, q = [a[0] + (e[0] - a[0]) * t, a[1] + (e[1] - a[1]) * t, a[2] + (e[2] - a[2]) * t - SAG * 0.8 * l * l * t * (1 - t)]; w.add(was, q, '#5c676b'); was = q; } }
+  }
+  for (let i = 0, one = 0; i < beams.length; i += 2) {
+    const a = stand[beams[i]], e = beams[i + 1] < 0 ? { y: posts[one++] / 100, r: 0, white: a.white } : stand[beams[i + 1]], [y0, y1] = a.y < e.y ? [a.y, e.y] : [e.y, a.y], hex = a.white ? '#d4d9d8' : C.steel, n = Math.max(2, Math.round((y1 - y0) / 1.1)), k = 0.21;
+    for (const x of [k, -k]) { for (const u of [BEAM, BEAM + DEPTH]) bar(b, p(x, y0, u), p(x, y1, u), 0.045, hex); for (let j = 0; j < n; j++) { const f = (v: number) => y0 + ((y1 - y0) * v) / n; bar(b, p(x, f(j), BEAM + (j % 2 ? DEPTH : 0)), p(x, f(j + 1), BEAM + (j % 2 ? 0 : DEPTH)), 0.028, hex, 3); } }
+    for (let j = 0; j <= n; j += 2) { const y = y0 + ((y1 - y0) * j) / n; for (const u of [BEAM, BEAM + DEPTH]) bar(b, p(k, y, u), p(-k, y, u), 0.025, hex, 3); }
+  }
+  for (let i = 0; i < arms.length; i += 4) {
+    const t = arms[i] / 100, dz = arms[i + 1] / 100, from = arms[i + 2], off = arms[i + 3] / 10, root = from >= 0 ? stand[from] : { y: posts[-1 - from] / 100, r: 0.07, white: false }, s = t > root.y ? 1 : -1, y0 = root.y + s * root.r, u = (v: number) => v + dz, q = (y: number, v: number) => p(0, y, u(v)), mix = (a: number[], e: number[], k: number) => a.map((v, j) => v + (e[j] - v) * k);
+    const rod = (a: number[], e: number[], rad: number) => { const l = Math.hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]), k = Math.min(0.45, 0.62 / l), v = mix(a, e, k); bar(b, a, v, 0.03, C.steel, 3); for (let j = 0; j < 4; j++) bar(b, mix(a, e, k * (0.16 + j * 0.2)), mix(a, e, k * (0.28 + j * 0.2)), 0.085, C.clay, 5, 0.06); bar(b, v, e, rad, C.tube); };
+    const a0 = q(y0, 6.66), a1 = q(t + s * 0.14, HIGH + 0.06), c0 = q(y0, 5.5), c1 = q(t - s * 0.1, HIGH + 0.03); rod(a0, a1, 0.03); rod(c0, c1, 0.035);
+    const c = t + off, push = off * s > 0, hold = q(push ? c + s * 0.95 : c - s * 0.95, WIRE + 0.3), join = mix(c0, c1, 0.5); bar(b, join, hold, 0.026, C.tube); bar(b, hold, q(c, WIRE + 0.04), 0.016, C.tube, 3); bar(b, mix(a0, a1, 0.8), mix(join, hold, push ? 0.55 : 0.8), 0.01, C.dark, 3);
+  }
+  for (let i = 0; i < posts.length; i++) if (arms.some((v, j) => j % 4 === 2 && v === -1 - i)) bar(b, p(0, posts[i] / 100, BEAM + 0.1), p(0, posts[i] / 100, 5.25), 0.07, C.steel);
+}
+
+/** The wires over one track, from its first metre to its last. Between two masts they run straight, the messenger wire in its curve. */
+export function wires(z: Zone, id: number, l: Line, o: Origin, put: (p: number[]) => { w: Wires }) {
+  const e = z.f.edges[id]; if (!e.n || l.len < 0.5 || e.w?.k === 'box') return; const tunnel = e.t === 't', grips: [number, number, number][] = [[0, 0, e.n[0] / 100]];
+  if (tunnel) for (let s = HOLD / 2; s < l.len - 5; s += HOLD) grips.push([s, 0, LOW]); else for (let i = 0; i < (e.k?.length ?? 0); i += 2) grips.push([e.k![i] / 10, e.k![i + 1] / 10, HIGH]);
+  grips.push([l.len, 0, e.n[1] / 100]);
+  const spot = (s: number, off: number) => { const p = o.local(at(l, s, [0, 0, 0])); if (!off) return p; const a = o.local(at(l, Math.max(0, s - 0.5), [0, 0, 0])), b = o.local(at(l, Math.min(l.len, s + 0.5), [0, 0, 0])), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - ((b[1] - a[1]) / d) * off, p[1] + ((b[0] - a[0]) / d) * off, p[2]] as P3; };
+  for (let i = 1; i < grips.length; i++) { // a long or bent piece without a mast keeps to its track all the same
+    const [s0, , h0] = grips[i - 1], [s1, , h1] = grips[i], d = s1 - s0; if (d < 1) continue; const a = spot(s0, 0), b = spot(s1, 0), m = spot((s0 + s1) / 2, 0); if (d < 72 && Math.hypot(m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2) < 0.8) continue;
+    const n = Math.max(2, Math.ceil(d / 36)); grips.splice(i, 0, ...Array.from({ length: n - 1 }, (_, j): [number, number, number] => { const x = (d * (j + 1)) / n; return [s0 + x, 0, Math.max(WIRE + 0.45, h0 + ((h1 - h0) * x) / d - SAG * Math.min(x * (d - x), 900))]; })); i += n - 1;
+  }
+  for (let i = 1; i < grips.length; i++) {
+    const [s0, o0, h0] = grips[i - 1], [s1, o1, h1] = grips[i], d = s1 - s0; if (d < 0.05) continue; const a = spot(s0, 0), b = spot(s1, 0), ca = spot(s0, o0), cb = spot(s1, o1), { w } = put([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), n = Math.max(1, Math.ceil(d / 7)), low = tunnel ? 0.35 : 1;
+    const carry = (t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + h0 + (b[2] + h1 - a[2] - h0) * t - SAG * low * d * d * t * (1 - t)], touch = (t: number) => [ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, a[2] + WIRE + (b[2] - a[2]) * t];
+    w.add(touch(0), touch(1), '#6a4f3c'); for (let j = 0; j < n; j++) w.add(carry(j / n), carry((j + 1) / n), '#49555a'); const k = Math.round(d / 8.5); for (let j = 0; j < k; j++) w.add(carry((j + 0.5) / k), touch((j + 0.5) / k), '#6d787c');
+  }
+}

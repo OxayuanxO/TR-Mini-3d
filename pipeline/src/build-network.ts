@@ -4,6 +4,7 @@ import * as G from './track-graph.ts';
 import type { V, Source, Hit, Path } from './track-graph.ts';
 import { fitPlatform, type Seed } from './fit-platform.ts';
 import { backs, space, type Deck } from './tunnels.ts';
+import { overhead, type Support } from './overhead.ts';
 
 const root = new URL('../../', import.meta.url).pathname, out = `${root}data/rail/`;
 const stationsRaw = G.readRaw('stations.json') as { stationCode: string; stationName: string; stationEName: string; gps: string }[];
@@ -285,23 +286,33 @@ export const pathPoints = (p: { states: number[]; from: number; to: number }): V
   return pts;
 };
 const decks: Deck[] = [...built.values()].flatMap((st) => st.platforms.filter((p) => p.z < -1).map((p) => ({ z: p.z, ring: p.rings[0] })));
+// the tracks that go into every station's file: all that its trains use, and everything near it
+const usedBy = new Map(stations.map((s) => { const base = built.get(s.code)!.base, z = zones.get(s.code)!, used = new Set<number>(); for (const tab of [...Object.values(z.in), ...Object.values(z.out)]) for (const r of Object.values(tab)) r.s.forEach((q) => used.add(q >> 1)); for (const e of G.edges) if (!used.has(e.id) && e.pts.some((p) => G.dist(p, base) < 900)) used.add(e.id); return [s.code, used] as const; }));
+const line = overhead([...built.values()].flatMap((st) => st.platforms.filter((p) => p.z > -1).map((p) => ({ z: p.z, ring: p.rings[0] }))), new Set([...usedBy.values()].flatMap((u) => [...u])));
 const edgeDone = new Map<number, unknown>(), edgeOut = (e: G.Edge) => edgeDone.get(e.id) ?? edgeDone.set(e.id, edgeMade(e)).get(e.id);
 const edgeMade = (e: G.Edge) => {
   const s = new Set(e.cum);
   if (e.st !== 'g' || G.isRamp(e)) { for (let x = 60; x < e.len; x += 60) s.add(x); for (const x of G.bends(e)) s.add(x); } // extra points so slopes are visible on long straight spans
   const w = space(e, decks);
-  return { c: e.cls, t: e.st, ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
+  const ends = line.ends.get(e.id), held = line.hooks.get(e.id) ?? []; // the overhead line: where masts hold it and how far off the middle (both in 0.1 m), and its height at both ends (cm)
+  return { c: e.cls, t: e.st, ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
 };
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(`${out}stations`, { recursive: true });
+// every support goes into the file of the station nearest to it, which is always loaded when it is in view
+const overOf = new Map<string, unknown[]>();
+for (const q of line.supports) {
+  const [lon, lat] = G.unproj(q.p), home = stations.reduce<{ d: number; s: typeof stations[number] | null }>((b, s) => { const [x, y] = G.unproj(built.get(s.code)!.base), d = Math.hypot((x - lon) * 0.916, y - lat); return d < b.d ? { d, s } : b; }, { d: Infinity, s: null }).s!;
+  const n: V = [-q.u[1], q.u[0]], [x1, y1] = G.unproj([q.p[0] + n[0] * 20, q.p[1] + n[1] * 20]), turn = (Math.atan2(y1 - lat, (x1 - lon) * Math.cos((lat * Math.PI) / 180)) * 180) / Math.PI, [bx, by] = ll(built.get(home.code)!.base), cm = (v: number) => Math.round(v * 100), dm = (v: number) => Math.round(v * 10);
+  const to = (l: Support['legs'][number]) => (l.to ? [dm((l.to[0] - q.p[0]) * q.u[0] + (l.to[1] - q.p[1]) * q.u[1]), dm((l.to[0] - q.p[0]) * n[0] + (l.to[1] - q.p[1]) * n[1]), dm(l.up ?? 0)] : [0, 0, 0]);
+  (overOf.get(home.code) ?? overOf.set(home.code, []).get(home.code)!).push([Math.round((lon - bx) * 1e7), Math.round((lat - by) * 1e7), Math.round(turn * 100), dm(q.z), Number(q.bridge), q.legs.flatMap((l) => [cm(l.y), dm(l.foot), l.kind + (l.beam ? 4 : 0) + (l.tight ? 8 : 0), ...to(l)]), q.beams.flat(), q.posts.map(cm), q.arms.flatMap((a) => [cm(a.y), cm(a.dz), a.from, a.off])]);
+}
 const levelOf = (code: string) => audit.get(code)?.level ?? '示意';
 let bytes = 0;
 const yard: Record<string, unknown> = {}; // just enough of every station to assign tracks for a whole day without loading the station files
 for (const s of stations) {
-  const st = built.get(s.code)!, z = zones.get(s.code)!, used = new Set<number>();
-  for (const tab of [...Object.values(z.in), ...Object.values(z.out)]) for (const r of Object.values(tab)) r.s.forEach((q) => used.add(q >> 1));
-  for (const e of G.edges) if (!used.has(e.id) && e.pts.some((p) => G.dist(p, st.base) < 900)) used.add(e.id);
+  const st = built.get(s.code)!, z = zones.get(s.code)!, used = usedBy.get(s.code)!;
   const sw = G.junctions.filter((n) => G.nodeTag.get(n) !== 'railway_crossing' && G.dist(G.nodePos(n), st.base) < 2500).flatMap((n) => {
     const ends = [...used].flatMap((id) => [id * 2, id * 2 + 1]).filter((q) => G.startNode(q) === n); // states leaving the node
     const stem = ends.find((q) => { const to = G.next[G.rev(q)]; return to.length >= 2 && ends.every((o) => o === q || to.includes(o)); });
@@ -313,7 +324,7 @@ for (const s of stations) {
     code: s.code, level: levelOf(s.code), issues: audit.get(s.code)?.issues ?? [], axis: st.axis.map((v) => +v.toFixed(5)), base: ll(st.base),
     tracks: st.tracks.map((t) => ({ id: t.id, e: t.e, x: r1(t.x), c: t.cls, y: r1(t.y), z: r1(G.heightAt(G.edges[t.e], t.x)), plats: t.plats.map((p) => [p.i, p.side]) })),
     platforms: st.platforms.map((p) => ({ ref: p.ref, src: p.src, z: r1(p.z), len: Math.round(p.len), p: p.rings[0].map(ll7), ...(p.z < -5 ? { b: backs({ z: p.z, ring: p.rings[0] }, decks).map((l) => l.map(ll7)) } : {}) })),
-    in: tabs('in'), out: tabs('out'), switches: sw, edges: Object.fromEntries([...used].map((id) => [id, edgeOut(G.edges[id])])),
+    in: tabs('in'), out: tabs('out'), switches: sw, edges: Object.fromEntries([...used].map((id) => [id, edgeOut(G.edges[id])])), over: overOf.get(s.code) ?? [],
   });
   const price = (r: Route) => r.cost + DIVERGE * diverging(r);
   const slim = (w: 'in' | 'out') => Object.fromEntries(Object.entries(z[w]).map(([nb, tab]) => [nb, Object.fromEntries(Object.entries(tab).map(([k, r]) => [k, [r.d, Math.round(price(r) - Math.min(...Object.values(tab).map(price)))]]))]));
