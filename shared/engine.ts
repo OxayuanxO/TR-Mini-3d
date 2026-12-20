@@ -7,7 +7,7 @@ export interface Network { source: string; stations: NetStation[]; sections: Sec
 export interface Call { c: string; arr: number; dep: number; pass: boolean; m: number; /** Estimated operational stop, not in the timetable. */ hold?: true; /** Reached over the section's second line. */ alt?: true }
 /** A point a leg must go through: metres and arrival/departure seconds (equal when it runs through). */
 export interface Knot { m: number; ta: number; td: number }
-export interface Leg { from: number; to: number; t0: number; t1: number; m0: number; m1: number; v: number; a: number; /** Piecewise curve [t, m, speed] when passing times were adjusted. */ k?: [number, number, number][] }
+export interface Leg { from: number; to: number; t0: number; t1: number; m0: number; m1: number; v: number; a: number; /** Piecewise curve [t, m, speed] when passing times were adjusted. */ k?: Knotted[] }
 export interface Train { id: number; no: string; cls: string; line: number; dir: number; flags: string; calls: Call[]; legs: Leg[]; start: number; end: number }
 export type Where = { kind: 'stop'; at: number } | { kind: 'run'; from: number; frac: number; speed: number; braking: boolean };
 
@@ -63,17 +63,31 @@ export function profile(d: number, t: number): { v: number; a: number } {
   const a = Math.max(ACCEL, (4 * d) / (t * t) * 1.02), q = Math.sqrt(Math.max(0, (a * t) ** 2 - 4 * a * d));
   return { v: (a * t - q) / 2, a };
 }
-const hermite = (p: [number, number, number], q: [number, number, number], t: number): [number, number] => {
-  const h = q[0] - p[0], x = Math.max(0, Math.min(1, (t - p[0]) / h)), d = q[1] - p[1], x2 = x * x, x3 = x2 * x;
-  return [p[1] + d * (3 * x2 - 2 * x3) + h * (p[2] * (x3 - 2 * x2 + x) + q[2] * (x3 - x2)), d / h * (6 * x - 6 * x2) + p[2] * (3 * x2 - 4 * x + 1) + q[2] * (3 * x2 - 2 * x)];
+/** A point a train is known to go through: second, metre, speed there, then the cruising speed and acceleration used since the point before. */
+export type Knotted = [t: number, m: number, v: number, cruise: number, a: number];
+/** Cruising speed that covers `d` metres in `t` seconds, entering at `v0` and leaving at `v1`, with no more acceleration than that takes. */
+function cruise(d: number, t: number, v0: number, v1: number): [number, number] {
+  const lo = Math.min(v0, v1), hi = Math.max(v0, v1), sum = v0 + v1, sq = (v0 * v0 + v1 * v1) / 2;
+  for (let a = ACCEL, n = 0; n < 40; n++, a *= 1.2) {
+    if (hi - lo > a * t) continue; const turn = (hi - lo) ** 2 / (2 * a); // ground lost, or won, by changing from one speed to the other late or early
+    if (d >= hi * t - turn) { const S = a * t + sum, q = S * S - 4 * (sq + a * d); if (q >= 0) return [(S - Math.sqrt(q)) / 2, a]; }
+    else if (d >= lo * t + turn) return [(d - (hi * hi - lo * lo) / (2 * a)) / (t - (hi - lo) / a), a];
+    else { const S = a * t - sum, q = S * S - 4 * (sq - a * d), v = (Math.sqrt(Math.max(0, q)) - S) / 2; if (q >= 0 && v >= 0) return [v, a]; }
+  }
+  return [d / t, 99];
+}
+const between = (p: Knotted, q: Knotted, t: number): { m: number; v: number; braking: boolean } => {
+  const T = q[0] - p[0], x = Math.max(0, Math.min(T, t - p[0])), [, , v1, c, a] = q, v0 = p[2], up = Math.abs(c - v0) / a, down = Math.abs(c - v1) / a, s0 = Math.sign(c - v0), s1 = Math.sign(c - v1), y = T - x;
+  if (x < up) return { m: p[1] + v0 * x + (s0 * a * x * x) / 2, v: v0 + s0 * a * x, braking: s0 < 0 };
+  if (y >= down) return { m: p[1] + ((v0 + c) / 2) * up + c * (x - up), v: c, braking: false };
+  return { m: q[1] - v1 * y - (s1 * a * y * y) / 2, v: v1 + s1 * a * y, braking: s1 > 0 };
 };
 /** Metres covered and speed at time t within a leg. */
 export function motion(l: Leg, t: number): { m: number; v: number; braking: boolean } {
   if (l.k) {
     let i = 1;
     while (i < l.k.length - 1 && t > l.k[i][0]) i++;
-    const [m, v] = hermite(l.k[i - 1], l.k[i], t);
-    return { m, v: Math.max(0, v), braking: l.k[i][2] < l.k[i - 1][2] && v < l.k[i - 1][2] };
+    return between(l.k[i - 1], l.k[i], t);
   }
   const T = l.t1 - l.t0, x = Math.max(0, Math.min(T, t - l.t0)), up = l.v / l.a;
   if (x < up) return { m: l.a * x * x / 2, v: l.a * x, braking: false };
@@ -88,7 +102,7 @@ export function timeAt(l: Leg, m: number): number {
     while (i < l.k.length - 1 && m > l.k[i][1]) i++;
     let lo = l.k[i - 1][0], hi = l.k[i][0];
     if (m >= l.k[i][1]) return hi;
-    for (let n = 0; n < 24; n++) { const mid = (lo + hi) / 2; if (hermite(l.k[i - 1], l.k[i], mid)[0] < m) lo = mid; else hi = mid; }
+    for (let n = 0; n < 24; n++) { const mid = (lo + hi) / 2; if (between(l.k[i - 1], l.k[i], mid).m < m) lo = mid; else hi = mid; }
     return (lo + hi) / 2;
   }
   const D = l.m1 - l.m0, up = l.v / l.a, ramp = l.v * up / 2;
@@ -96,19 +110,25 @@ export function timeAt(l: Leg, m: number): number {
   if (m <= D - ramp) return l.t0 + m / l.v + up / 2;
   return l.t1 - Math.sqrt(2 * Math.max(0, D - m) / l.a);
 }
-/** Bend a leg so it goes through the knots; returns the top average speed needed between them (m/s). */
-export function bend(tr: Train, l: Leg, knots: Knot[]): number {
-  const D = l.m1 - l.m0, pts: [number, number, boolean][] = [[l.t0, 0, true]];
+/** The run of a leg that goes through the knots, and the highest speed it takes (m/s). */
+export function shape(l: Leg, knots: Knot[]): { k: Knotted[]; top: number } {
+  const pts: [number, number, boolean][] = [[l.t0, 0, true]];
   for (const k of knots) { pts.push([k.ta, k.m - l.m0, k.td > k.ta]); if (k.td > k.ta) pts.push([k.td, k.m - l.m0, true]); }
-  pts.push([l.t1, D, true]);
+  pts.push([l.t1, l.m1 - l.m0, true]);
   const avg = pts.slice(1).map((p, i) => (p[1] - pts[i][1]) / Math.max(1, p[0] - pts[i][0]));
-  l.k = pts.map(([t, m, stop], i) => [t, m, stop ? 0 : (2 * avg[i - 1] * avg[i]) / (avg[i - 1] + avg[i] || 1)]);
+  // speed at a point in between: start from what both sides need on average, then settle on what they cruise at
+  const at = pts.map(([, , stop], i) => (stop ? 0 : (2 * avg[i - 1] * avg[i]) / (avg[i - 1] + avg[i] || 1))), legs = () => avg.map((_, i) => cruise(pts[i + 1][1] - pts[i][1], Math.max(1, pts[i + 1][0] - pts[i][0]), at[i], at[i + 1]));
+  let way = legs(); for (let n = 0; n < 4; n++) { pts.forEach(([, , stop], i) => { if (!stop) at[i] = (at[i] + (way[i - 1][0] + way[i][0]) / 2) / 2; }); way = legs(); }
+  return { k: pts.map(([t, m], i) => [t, m, at[i], ...(i ? way[i - 1] : ([0, ACCEL] as [number, number]))]), top: Math.max(...at, ...way.map((w) => w[0])) };
+}
+/** Bend a leg so it goes through the knots. */
+export function bend(tr: Train, l: Leg, knots: Knot[], k = shape(l, knots).k) {
+  l.k = k;
   for (let i = l.from + 1; i < l.to; i++) {
     const c = tr.calls[i], k = knots.find((q) => Math.abs(q.m - c.m) < 0.5);
     delete c.hold;
     if (k) { c.arr = k.ta; c.dep = k.td; if (k.td > k.ta) c.hold = true; } else c.arr = c.dep = Math.round(timeAt(l, c.m - l.m0));
   }
-  return Math.max(...avg);
 }
 
 export function makeTrain(net: Net, id: number, p: Pattern): Train | null {

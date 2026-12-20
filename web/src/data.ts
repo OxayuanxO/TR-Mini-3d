@@ -4,6 +4,7 @@ import { events, type Event } from '../../shared/events.ts';
 import { applyOverride, assign, platformOf, ruleFor, type Assigned, type Hinter, type Override, type Yard } from '../../shared/yard.ts';
 import { dateOf, shift } from './clock.ts';
 import { getJson } from './http.ts';
+import { Rolling } from './rolling.ts';
 
 export type Kind = 'emu3000' | 'tilting' | 'tzechiang' | 'chukuang' | 'fastlocal' | 'local' | 'other';
 /** `color` follows the light or dark theme (theme.ts); `paint` is the fixed colour of the 3D cars. */
@@ -20,7 +21,7 @@ export const kindInfo = new Map(KINDS.map((k) => [k.id, k]));
 export interface DayVersion { seen: string; updated: string; trains: number[]; notes: Record<string, string>; plan?: Plan }
 export interface Status { lastFetch: string; published: string; from: string; to: string; patterns: number }
 export interface Run { key: string; date: string; train: Train; kind: Kind; note?: string }
-export interface Active { run: Run; where: Where; t: number; delay: number; /** Position is a guess: drawn faint. */ dim?: boolean }
+export interface Active { run: Run; where: Where; t: number; delay: number; /** Position is a guess: drawn faint. */ dim?: boolean; /** Below 1 while it fades out of one place and into another. */ solid?: number }
 
 export { getJson };
 
@@ -31,6 +32,8 @@ export class Data {
   patterns!: Record<string, Pattern>;
   types!: Record<string, { code: string; name: string; icon: Kind }>;
   dates: string[] = [];
+  /** Which train set every run is drawn with. */
+  rolling!: Rolling;
   /** Tracks and platforms of every station, as mapped and after hand corrections. */
   rawYards!: Record<string, Yard>;
   yards!: Record<string, Yard>;
@@ -47,14 +50,17 @@ export class Data {
   skip: ((r: Run) => boolean) | null = null;
   /** Trains whose drawn position is only a guess right now (held back from a closed line). */
   dim: ((r: Run) => boolean) | null = null;
+  /** How fast a train is drawn against its timetable, and how solid. */
+  rate: ((r: Run) => number) | null = null; solid: ((r: Run) => number) | null = null;
   private liveTracks: Map<string, Assigned> | null = null;
   private assigned = new Map<string, Map<string, Assigned>>();
   private trains = new Map<number, Train | null>();
   private days = new Map<string, Run[]>();
   async load() {
-    const [yards, shipped, net, tt, types] = await Promise.all([getJson<Record<string, Yard>>('yard.json'), getJson<Record<string, Override>>('overrides.json'), getJson<Network>('network.json'), getJson<{ status: Status; patterns: Record<string, Pattern>; days: Record<string, DayVersion[]> }>('timetable.json'), getJson<{ types: Data['types'] }>('train-types.json')]);
+    const [yards, shipped, net, tt, types, forms] = await Promise.all([getJson<Record<string, Yard>>('yard.json'), getJson<Record<string, Override>>('overrides.json'), getJson<Network>('network.json'), getJson<{ status: Status; patterns: Record<string, Pattern>; days: Record<string, DayVersion[]> }>('timetable.json'), getJson<{ types: Data['types'] }>('train-types.json'), getJson<ConstructorParameters<typeof Rolling>[1]>('formations.json')]);
     this.net = new Net(net); this.status = tt.status; this.patterns = tt.patterns; this.versions = tt.days; this.types = types.types;
     this.dates = Object.keys(tt.days).sort();
+    this.rolling = new Rolling(this, forms);
     this.rawYards = yards; this.shipped = shipped;
     try { this.local = JSON.parse(localStorage.getItem('tra-overrides') ?? '{}'); } catch { this.local = {}; }
     this.correct();
@@ -138,7 +144,9 @@ export class Data {
       const delay = delayOf(run), t = sec + add - delay;
       if (t < run.train.start - 60 || t > run.train.end + 60) continue;
       const where = locate(run.train, t);
-      if (where) out.push({ run, where, t, delay, dim: this.dim?.(run) || undefined });
+      if (!where) continue;
+      if (where.kind === 'run') where.speed *= this.rate?.(run) ?? 1; // as fast as it is drawn
+      out.push({ run, where, t, delay, dim: this.dim?.(run) || undefined, solid: this.solid?.(run) });
     }
     return out;
   }

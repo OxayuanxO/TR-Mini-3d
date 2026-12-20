@@ -6,12 +6,17 @@ import type { Run } from './data.ts';
 import { getJson } from './http.ts';
 import { BrowserLive, NoLive, saveKey, savedKey, ServerLive, usageText, type LiveOptions, type LiveState, type Notices } from './live.ts';
 import { dayNow, TdxError, usual, type Alert, type History } from '../../shared/tdx.ts';
+import { cutFrom, lastStop } from '../../shared/cancel.ts';
+import { REPORTING } from '../../shared/board.ts';
 import { download } from './correct.ts';
 import { welcome } from './welcome.ts';
 import { Incidents } from './incident.ts';
+import { step, type Step } from './pace.ts';
 
-const FRESH = 5 * 60_000; // older than this, live data no longer moves trains
-const JUMP = 600; // seconds of timetable: past this, a train is put in its new place at once
+const FRESH = 5 * 60_000; // older than this, live data no longer moves trains; longer while it is asked for less often, or every late train would run back to its timetable between two answers
+const LOST = 20, LOST_TOGETHER = 10, WAIT = 14; //  minutes overdue without a report. The board skips trains that run on time for up to 12 minutes past their next station (measured 2026-12-20), so one train alone needs more; where others stand still too, ten will do. WAIT: from here on it is drawn waiting; sooner, and trains running to time would be stopped for nothing (117 of 2026-12-20: 13 minutes).
+const FADE = 350; // ms to fade a train out of a wrong place, and as long to fade it in where it belongs
+const LEAVE = 30; // minutes a train cancelled on the way stays drawn where TRA last saw it: an accident looks the same until a notice comes
 const NOTICE_FRESH = 20 * 60_000, NOTICE_EVERY = 5 * 60_000, NOTICE_URGENT = 2 * 60_000, IDLE = 10 * 60_000;
 /** Notices name trains by number, which repeat daily: a notice speaks for the service dates it covers, today if it gives none. */
 const covers = (a: Alert, date: string) => { const from = a.start === null ? dayNow() : dayNow(a.start), to = a.end === null ? (a.start === null ? dayNow() : from) : dayNow(a.end); const d = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`; return d >= from && d <= to; };
@@ -36,8 +41,8 @@ export class LiveControl {
       return tracks.length ? { tracks, src: live ? 'live' : 'history', weight: live ? 50000 : 8000 } : null;
     };
     app.data.livePlatform = (run, i) => (this.active() && this.today(run) ? app.liveState!.platforms[`${run.train.calls[i].c}|${run.train.no}`] ?? null : null);
-    app.data.skip = (run) => this.cancelled(run);
-    app.data.dim = (run) => this.held(run);
+    app.data.skip = (run) => this.cancelled(run) || this.ended(run);
+    app.data.dim = (run) => this.held(run); app.data.rate = (run) => this.rateOf(run); app.data.solid = (run) => this.solid(run);
     for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(e, () => { this.lastInput = Date.now(); }, { passive: true, capture: true });
   }
   /**
@@ -61,60 +66,98 @@ export class LiveControl {
     return Math.abs(msOf(r.date, c.dep) + x.delay * 60_000 - (x.seen ?? s.at)) < 3 * 3600e3;
   }
   /** Delays only make sense when the clock shows the present. */
-  active() { const { liveState: s, clock } = this.app; return !!s && clock.live && Date.now() - s.got < FRESH; }
+  active() { const { liveState: s, clock } = this.app; return !!s && clock.live && Date.now() - s.got < this.fresh; }
+  /** How long a board and a notice list stay good: past the next time they are asked for, however slow that is. */
+  private fresh = FRESH; private noticeFresh = NOTICE_FRESH;
   /** Notices too: looking back at another time, nothing is struck out. */
-  noticesOn() { return !!this.notices && this.app.clock.live && Date.now() - this.notices.got < NOTICE_FRESH; }
+  noticesOn() { return !!this.notices && this.app.clock.live && Date.now() - this.notices.got < this.noticeFresh; }
   current(): Alert[] { return this.noticesOn() ? this.notices!.list : []; }
   /** A train that a current notice says does not run today. */
   cancelled(r: Run) { return this.noticesOn() && this.today(r) && (this.notices!.list.some((a) => a.cancelled.includes(r.train.no) && (covers(a, r.date) || covers(a, dateOf(Date.now())))) || this.boardOff(r)); }
   /** Stations where TRA's own boards show this train as cancelled. */
   offAt(r: Run): string[] { return this.noticesOn() && this.today(r) ? this.notices!.cancels?.[r.train.no] ?? [] : []; }
-  /** Taken off the map on the boards' word only when it is not running: cancelled at its origin, or not on the live board and cancelled at its next stop. */
-  private boardOff(r: Run) {
-    const at = this.offAt(r); if (!at.length) return false;
-    const { calls } = r.train, sec = this.app.clock.sec + (r.date === this.app.clock.date ? 0 : 86400), next = calls.find((c) => !c.pass && c.arr >= sec);
-    return at.includes(calls[0].c) || (!this.reported(r) && !!next && at.includes(next.c));
+  /** Not running at all on the boards' word: cancelled where it starts, or not on the live board and cancelled at its next stop. */
+  private boardOff(r: Run) { return this.cutAt(r) === 0; }
+  /** Index of the first call TRA's boards take off the end of this run: 0 all of it, -1 none. */
+  cutAt(r: Run): number {
+    const marks = this.offAt(r); if (!marks.length) return -1;
+    const s = this.active() ? this.app.liveState! : null, x = s && this.owns(r) ? s.trains[r.train.no] : null;
+    return cutFrom(r.train.calls, marks, x ? { station: x.station, status: x.status, quiet: x.seen ? (s!.at - x.seen) / 60_000 : 0 } : null, s ? this.secOf(r) : null);
   }
+  /** Changes when a train is cancelled, cut short or let run again, or a line closes or opens: lists of suggested trains are then out of date. */
+  stopsKey(): string {
+    if (!this.noticesOn()) return '';
+    const today = dateOf(Date.now());
+    return [...this.notices!.list.map((a) => `${a.id}${a.impact}${a.status}${a.cancelled.join()}${a.sections.map((s) => s.a + s.b).join()}`), ...Object.keys(this.notices!.cancels ?? {}).map((no) => { const r = this.app.data.find(today, no); return `${no}:${r ? this.cutAt(r) : ''}`; })].join('|');
+  }
+  private secOf(r: Run) { return this.app.clock.sec + (r.date === this.app.clock.date ? 0 : 86400); }
+  /** Cancelled on the way and not part of a notice's closed stretch, which has its own place to wait: the call it ends before, or -1. */
+  private cutShort(r: Run) { const k = this.cutAt(r); return k > 0 && !(this.reported(r) && this.incidents.meet(r)) ? k : -1; }
+  /** Second of its run a train cancelled from call k gets to: its last stop, or a minute out of the station it was last seen leaving. */
+  private cutLimit(r: Run, k: number) {
+    const { calls } = r.train, p = lastStop(calls, k), x = this.reported(r) ? this.app.liveState!.trains[r.train.no] : null, pos = x ? calls.findIndex((c) => c.c === x.station) : -1;
+    return x?.status === 2 && pos >= p && calls[pos + 1] ? Math.min(calls[pos].dep + 60, calls[pos + 1].arr - 30) : calls[p].dep;
+  }
+  /** Cancelled on the way and done: off the map. A train TRA saw less than half an hour ago stays where it was seen. */
+  ended(r: Run): boolean {
+    const k = this.cutShort(r); if (k < 0) return false;
+    const x = this.reported(r) ? this.app.liveState!.trains[r.train.no] : null;
+    if (this.secOf(r) - (x ? this.target(r) : 0) <= this.cutLimit(r, k)) return false;
+    return !x || !x.seen || this.app.liveState!.at - x.seen >= LEAVE * 60_000;
+  }
+  /** "臺鐵看板 06:05 回報它離開嘉義後就沒有再更新", or '' while it is still being reported. */
+  lastSeen(r: Run): string {
+    const s = this.app.liveState, x = this.reported(r) ? s!.trains[r.train.no] : null; if (!x?.seen || s!.at - x.seen < LOST_TOGETHER * 60_000) return '';
+    return `臺鐵看板 ${this.reportText(r)}後就沒有再更新`;
+  }
+  private reportText(r: Run) { const x = this.app.liveState!.trains[r.train.no], name = this.app.name(x.station); return `${new Date(x.seen! + 288e5).toISOString().slice(11, 16)} 回報它${x.status === 2 ? `離開${name}` : x.status === 1 ? `停在${name}` : `正進入${name}`}`; }
   /** Placed by the timetable but held back from a closed stretch, or where TRA last saw it: where it really is, nobody has said. */
   held(r: Run) { return this.holdOf(r) > 0; }
-  private holdOf(r: Run) { const sec = this.app.clock.sec + (r.date === this.app.clock.date ? 0 : 86400), live = this.active() && this.owns(r) ? this.target(r) : 0; return Math.max(this.noticesOn() ? this.incidents.hold(r, sec, live) : 0, this.frozen(r, sec, live)); }
+  private holdOf(r: Run) { const sec = this.secOf(r), live = this.active() && this.owns(r) ? this.target(r) : 0; return Math.max(this.noticesOn() ? this.incidents.hold(r, sec, live) : 0, this.frozen(r, sec, live)); }
   /**
    * Minutes since TRA's board last updated this train while it goes on updating the others (it updates stopped trains every
    * minute too), 0 if it is not silent. A silent train has stopped somewhere it cannot report from; why, the board does not say.
    */
-  silent(r: Run): number {
-    if (!this.active() || !this.owns(r)) return 0;
+  silent(r: Run): number { return this.quietFor(r, LOST) || (this.stalls().some((g) => g.runs.some((x) => x.run.key === r.key)) ? this.quietFor(r, LOST_TOGETHER) : 0); }
+  /** No report for a while, not long enough to call it lost: minutes, 0 if there is news. It is drawn waiting, so that it need not be put back if it turns out to have stopped. */
+  unsure(r: Run): number { return this.quietFor(r, WAIT); }
+  private pause(r: Run, sec: number, live: number) {
+    if (!this.unsure(r)) return 0;
+    const { calls } = r.train, next = calls[this.nextReport(r, calls.findIndex((c) => c.c === this.app.liveState!.trains[r.train.no].station))];
+    return Math.max(0, sec - live - next.arr - WAIT * 60);
+  }
+  /** Minutes late to tell people: TRA's own number wherever there is one. What the drawn train is behind differs for a while, as it stops or catches up to get there. */
+  lateMinutes(r: Run): number { return this.reportedMinutes(r) ?? Math.round(this.delayOf(r) / 60); }
+  /**
+   * Why nobody can say when this train gets to call `i` (or, with `beyond`, to a point after it): '' when its time stands.
+   * A delay is a number TRA gives; a closed line or a train that went quiet is not, and no countdown should be shown for it.
+   */
+  openAt(r: Run, i: number, beyond = false): string {
+    if (this.cancelled(r)) return ''; const m = this.incidents.meet(r);
+    if (this.silent(r) > 0) return '沒有更新'; if (this.held(r)) return '受阻'; if (this.unsure(r) > 0) return '等待回報';
+    return this.noticesOn() && m?.s.blocked && (beyond ? i >= m.i0 : i > m.i0) ? '前方不通' : '';
+  }
+  private quietFor(r: Run, overdue: number): number {
+    if (!this.active() || !this.owns(r) || this.cutShort(r) > 0) return 0; // cancelled on the way: that is why it is quiet
     const s = this.app.liveState!, x = s.trains[r.train.no], m = x?.seen ? (s.at - x.seen) / 60_000 : 0;
     if (m < 10 || m > 360) return 0;
     // the board stops following some trains a few stations short of their end (七堵 for 基隆): those have arrived
-    const { calls } = r.train, i = calls.findIndex((c) => c.c === x.station), next = calls[i + 1];
-    if (i < 0 || !next || calls.length - 1 - i <= 2 || calls.at(-1)!.arr - calls[i].dep <= 15 * 60) return 0;
-    // and does not follow trains onto lines it has no eyes on (平溪線 trains are last seen at 三貂嶺, every day)
-    if (!this.follows(next.c)) return 0;
-    // silent is not enough: an express on a long run can go quiet too. It must be ten minutes overdue at the next station.
-    return s.at - (msOf(r.date, next.arr) + x.delay * 60_000) >= 10 * 60_000 ? Math.floor(m) : 0;
+    const { calls } = r.train, i = calls.findIndex((c) => c.c === x.station);
+    if (i < 0 || i === calls.length - 1 || calls.length - 1 - i <= 2 || calls.at(-1)!.arr - calls[i].dep <= 15 * 60) return 0;
+    // many stations never report a train, 基隆 to 七堵 among them, and nor do most branch lines: what counts is the next one that does
+    const next = calls[this.nextReport(r, i)]; if (!next) return 0;
+    // silent is not enough: an express on a long run can go quiet too. It must be well overdue at the next station.
+    return s.at - (msOf(r.date, next.arr) + x.delay * 60_000) >= overdue * 60_000 ? Math.floor(m) : 0;
   }
-  /** Stations the board has reported a train at, in any board this session. */
+  /** Stations the board has reported a train at this session. */
   private tracked = new Set<string>();
-  /**
-   * Whether the board follows trains at this station: it has reported one there, or it reports trains at three or more stations of
-   * a line this station belongs to that no other line shares (all of them, for a line with fewer). Learned from the board, so a
-   * line it starts or stops following is handled without a list of lines.
-   */
-  follows(code: string): boolean {
-    if (this.tracked.has(code)) return true;
-    if (this.followSize !== this.tracked.size) { this.followSize = this.tracked.size; this.followed.clear(); }
-    let v = this.followed.get(code);
-    if (v === undefined) {
-      const lines = this.app.data.net.data.lines, on = (c: string) => lines.filter((l) => l.stops.some(([d]) => d === c)).length;
-      v = lines.some((l) => { if (!l.stops.some(([c]) => c === code)) return false; const own = l.stops.map(([c]) => c).filter((c) => on(c) === 1), seen = own.filter((c) => this.tracked.has(c)).length; return own.length > 0 && seen >= Math.min(3, own.length); });
-      this.followed.set(code, v);
-    }
-    return v;
-  }
-  private followed = new Map<string, boolean>(); private followSize = -1;
+  /** Whether the board reports trains at this station. */
+  follows(code: string): boolean { return REPORTING.has(code) || this.tracked.has(code); }
+  /** The next station after call `i` where the board would report this train, or -1. */
+  private nextReport(r: Run, i: number) { return r.train.calls.findIndex((c, k) => k > i && this.follows(c.c)); }
   /** A silent train waits where it was last seen: at that station, or a minute out of it if it had left. Not at its last stop. */
   private frozen(r: Run, sec: number, live: number) {
+    const cut = this.cutShort(r); if (cut > 0) return this.reported(r) ? Math.max(0, sec - live - this.cutLimit(r, cut)) : 0;
     if (!this.silent(r)) return 0;
     const x = this.app.liveState!.trains[r.train.no], { calls } = r.train, i = calls.findIndex((c) => c.c === x.station);
     if (i < 0 || i >= calls.length - 1) return 0;
@@ -124,8 +167,7 @@ export class LiveControl {
   /** "臺鐵看板 23:02 回報它離開隆田後，已 68 分鐘沒有更新", or ''. */
   silentText(r: Run): string {
     const m = this.silent(r); if (!m) return '';
-    const x = this.app.liveState!.trains[r.train.no], at = new Date(x.seen! + 288e5).toISOString().slice(11, 16), name = this.app.name(x.station);
-    return `臺鐵看板 ${at} 回報它${x.status === 2 ? `離開${name}` : x.status === 1 ? `停在${name}` : `正進入${name}`}後，已 ${m} 分鐘沒有更新`;
+    return `臺鐵看板 ${this.reportText(r)}後，已 ${m} 分鐘沒有更新`;
   }
   /** Seconds the hold adds, for the boards. */
   heldFor(r: Run) { return this.noticesOn() ? this.holdOf(r) : 0; }
@@ -161,17 +203,27 @@ export class LiveControl {
     const { app } = this, now = Date.now();
     if (app.live.kind === 'none' || this.stopped || !app.clock.live) return;
     const quiet = this.quiet(), idle = now - this.lastInput > IDLE && !app.follow, pace = app.liveState?.pace.factor ?? 1, every = this.options().seconds * 1000 * pace * (idle ? 5 : 1);
+    this.fresh = Math.max(FRESH, every * 1.5 + 120_000);
     const next = app.liveState?.next ?? 0, due = Math.max(this.lastBoard + every, Math.min(next + 3000, this.lastBoard + every * 4));
     if (!quiet && !this.busyBoard && now >= due && now >= this.retryBoard) {
       this.busyBoard = true; this.lastBoard = now;
-      app.live.board(every - 5000, this.options().platforms).then((s) => { this.compare(app.liveState, s); for (const x of Object.values(s.trains)) this.tracked.add(x.station); app.liveState = s; this.error = ''; app.data.liveShift = (r) => (this.today(r) ? this.target(r) : 0); app.data.refreshLive(); }, (e) => this.failed(e, false)).finally(() => { this.busyBoard = false; this.onchange(); });
+      app.live.board(every - 5000, this.options().platforms).then((s) => { if (!this.active()) this.drawn.clear(); /* first word on the delays, or the first in a while: to their places at once, not waiting there until the timetable catches up */ this.compare(app.liveState, s); for (const x of Object.values(s.trains)) this.tracked.add(x.station); app.liveState = s; this.error = ''; app.data.liveShift = (r) => (this.today(r) ? this.target(r) : 0); app.data.refreshLive(); }, (e) => this.failed(e, false)).finally(() => { this.busyBoard = false; this.onchange(); });
     }
     // while a line is closed or trains are cancelled, notices change by the minute: ask every two minutes (TDX's own update cycle)
     const urgent = this.current().some((a) => a.impact === 'blocked' || a.impact === 'single' || a.status === 0 || a.cancelled.length > 0) || Object.keys(this.notices?.cancels ?? {}).length > 0 || this.stalls().length > 0;
     const gap = urgent ? NOTICE_URGENT * pace : NOTICE_EVERY * pace * (idle ? 3 : 1) * (quiet ? 3 : 1);
+    this.noticeFresh = Math.max(NOTICE_FRESH, gap * 1.5 + 120_000);
     if (!this.busyNotice && now >= this.lastNotice + gap && now >= this.retryNotice) {
       this.busyNotice = true; this.lastNotice = now;
-      app.live.notices(gap - 10_000).then((n) => { this.notices = n; this.noticeError = ''; app.data.forget(); }, (e) => this.failed(e, true)).finally(() => { this.busyNotice = false; this.onchange(); });
+      app.live.notices(gap - 10_000).then((n) => { this.keepMarks(n); this.notices = n; this.noticeError = ''; app.data.forget(); }, (e) => this.failed(e, true)).finally(() => { this.busyNotice = false; this.onchange(); });
+    }
+  }
+  /** The boards take a cancelled train's marks down one by one once it was due there. While the page is open they are kept, so the train does not come back as a lost one. */
+  private keepMarks(n: Notices) {
+    const { app } = this, old = this.notices?.cancels; if (!old || !n.cancels) return;
+    for (const [no, at] of Object.entries(old)) {
+      const r = app.data.pick(dateOf(Date.now()), app.clock.sec, no, () => 0), gone = at.filter((c) => !n.cancels![no]?.includes(c) && r?.train.calls.some((k) => k.c === c && msOf(r.date, k.arr) < Date.now()));
+      if (gone.length) n.cancels[no] = [...gone, ...(n.cancels[no] ?? [])];
     }
   }
   private failed(e: unknown, notice: boolean) {
@@ -187,7 +239,8 @@ export class LiveControl {
     const s = this.app.liveState, x = s?.trains[r.train.no];
     if (!s || !x || !this.owns(r)) return 0;
     let d = x.delay * 60;
-    const c = r.train.calls.find((k) => k.c === x.station), seen = ((s.at + 288e5) % 864e5) / 1000 + (r.date === dateOf(s.at) ? 0 : 86400);
+    // when this train was seen there, which can be minutes before the board's own time
+    const at = x.seen ?? s.at, c = r.train.calls.find((k) => k.c === x.station), seen = ((at + 288e5) % 864e5) / 1000 + (r.date === dateOf(at) ? 0 : 86400);
     if (c) { const t = seen - d, want = x.status === 2 ? Math.max(t, c.dep) : x.status === 1 ? Math.min(Math.max(t, c.arr), c.dep) : Math.min(t, c.arr); if (Math.abs(want - t) <= 90) d = seen - want; }
     return Math.max(0, d);
   }
@@ -196,38 +249,47 @@ export class LiveControl {
   /** Has the live board heard of this train today? */
   reported(r: Run) { return this.active() && this.owns(r); }
   /**
-   * Where along its timetable a train is drawn, as a delay. Reports come once a minute and a held train's delay grows in steps, so
-   * drawn straight it would run on and then back up. Instead a train never drives backwards: when the delay grows a little it stops
-   * and waits for the timetable to catch up; when it grows by more than ten minutes it is moved there at once; when it shrinks it
-   * catches up at most five times faster than real time. A train the board keeps reporting at the same station with a growing delay
-   * is not moving at all, so it stays put until a report says otherwise.
+   * Where along its timetable a train is drawn, as a delay. It follows the reports at a pace a train could keep (see pace.ts), never
+   * backwards; one far from its reported place is put there, fading out and in. A train the board keeps reporting at the same station
+   * with a growing delay is not moving at all, so it comes to a stand until a report says otherwise.
    */
   delayOf(r: Run): number {
     if (!this.today(r)) return 0;
     const memo = this.drawn.get(r.key), carried = this.carry.get(r.key);
-    if (!this.active() && !this.noticesOn() && carried === undefined) return 0;
+    if (!this.active() && !this.noticesOn() && carried === undefined && !memo) return 0;
     if (memo && memo.frame === this.frameNo) return memo.delay;
     const owned = this.active() && this.owns(r), live = owned ? this.target(r) : 0, sec = this.app.clock.sec + (r.date === this.app.clock.date ? 0 : 86400);
-    const hold = Math.max(this.noticesOn() ? this.incidents.hold(r, sec, live) : 0, this.frozen(r, sec, live));
-    // the line reopens: a train that waited leaves now, as late as it waited, until the board says how late it is
-    if (owned) this.carry.delete(r.key); else if (hold === 0 && memo && memo.hold > 0) this.carry.set(r.key, memo.delay);
+    const hold = Math.max(this.noticesOn() ? this.incidents.hold(r, sec, live) : 0, this.frozen(r, sec, live), this.pause(r, sec, live));
+    // the line reopens: a train that waited leaves now, as late as it waited, until the board says how late it is. The same for one the board leaves out of an answer
+    if (owned) this.carry.delete(r.key); else if (hold === 0 && memo && (memo.hold > 0 || (memo.live > 0 && this.active()))) this.carry.set(r.key, memo.hold > 0 ? memo.delay : memo.live);
     const want = Math.max(live + hold, owned ? 0 : this.carry.get(r.key) ?? 0), aim = sec - want;
-    // a big correction (the first notice, a board that had not caught up) is a move to the right place, not a drive backwards
-    const t = memo === undefined || memo.t - aim > JUMP ? aim : aim < memo.t || this.stuck.has(r.train.no) ? memo.t : Math.min(aim, memo.t + this.step);
-    this.drawn.set(r.key, { frame: this.frameNo, t, delay: sec - t, hold });
-    return sec - t;
+    // by the time since it was last placed, not per frame: the map is only redrawn when something moves. Away for a while (hidden tab): straight to its place
+    const gap = memo ? (this.last - memo.at) / 1000 : 0;
+    let next: Step | null = !memo || gap > 5 ? { t: aim, rate: hold ? 0 : 1 } : step(r.train, memo, aim, gap, hold > 0, this.stuckNow(r)), left = memo?.left ?? 0;
+    if (!next) { // too far to run: fades out where it is, and in where it is reported
+      left ||= this.last; this.fadeUntil = this.last + FADE * 2 + 100;
+      next = this.last - left < FADE ? { t: memo!.t, rate: 0 } : { t: aim, rate: hold ? 0 : 1 }; if (next.t === aim) left = this.last - FADE;
+    } else if (left && this.last - left > FADE * 2) left = 0;
+    this.drawn.set(r.key, { frame: this.frameNo, at: this.last, t: next.t, rate: next.rate, delay: sec - next.t, hold, live, left });
+    return sec - next.t;
   }
+  /** Seconds of timetable this train gets through per second as drawn: below 1 it is easing off, above 1 making up time. */
+  rateOf(r: Run): number { return this.today(r) ? this.drawn.get(r.key)?.rate ?? 1 : 1; }
+  /** How solid to draw it: below 1 while it fades out of one place and into another. */
+  solid(r: Run): number { const left = this.drawn.get(r.key)?.left; if (!left) return 1; return Math.min(1, Math.abs(1 - (this.last - left) / FADE)); }
+  /** Until when something is fading, so that the map keeps redrawing. */
+  fadeUntil = 0;
   /** Delays kept for trains let go from a closed line that the board does not report: they leave late, they do not race. */
   private carry = new Map<string, number>();
-  /** Trains the last two reports put at the same station with a growing delay. */
-  stuckNow(r: Run) { return this.active() && this.owns(r) && this.stuck.has(r.train.no); }
+  /** Trains the board has kept at the same station with a growing delay for two minutes or more. One more minute of delay alone is only a slow run. */
+  stuckNow(r: Run) { return this.active() && this.owns(r) && this.stuck.has(r.train.no) && this.stillFor(r) >= 2; }
   private still = new Map<string, number>();
   /** Minutes the board has shown this train standing at one place with its delay growing; 0 if it is moving. */
   stillFor(r: Run): number { if (!this.active() || !this.owns(r)) return 0; const from = this.still.get(r.train.no); return from === undefined ? 0 : Math.floor((this.app.liveState!.at - from) / 60_000); }
   /**
    * Trouble the board shows before any notice does: trains standing still for five minutes or more and at least ten minutes late,
-   * or silent, grouped by where they stand (within three stations on a line). A group counts if it has two trains, or one silent
-   * one. Trains a current notice already accounts for are left out. Facts from TRA's board; the grouping is ours.
+   * or silent and overdue, grouped by where they stand (within three stations on a line). A group counts if it has two trains, or one
+   * long silent. Trains the boards cancel are not standing still: they are listed as cancelled. Trains a current notice already accounts for are left out. Facts from TRA's board; the grouping is ours.
    */
   stalls(): Stall[] {
     if (!this.active()) return [];
@@ -239,8 +301,8 @@ export class LiveControl {
   private findStalls(): Stall[] {
     const { app } = this, s = app.liveState!, lines = app.data.net.data.lines, today = dateOf(Date.now()), found: { run: Run; min: number; silent: boolean; line: number; k: number; c: string }[] = [];
     for (const d of [shift(today, -1), today]) for (const run of app.data.day(d)) {
-      const x = s.trains[run.train.no]; if (!x || !this.owns(run) || this.cancelled(run) || this.incidents.meet(run)) continue;
-      const quiet = this.silent(run), still = this.stillFor(run);
+      const x = s.trains[run.train.no]; if (!x || !this.owns(run) || this.cutAt(run) >= 0 || this.cancelled(run) || this.incidents.meet(run)) continue; // what the boards cancel is listed as cancelled, not as standing still
+      const quiet = this.quietFor(run, LOST_TOGETHER), still = this.stillFor(run);
       if (!(quiet || (still >= 5 && x.delay >= 10)) || (quiet && run.train.calls.at(-1)!.c === x.station)) continue;
       const line = lines.findIndex((l) => l.stops.some(([c]) => c === x.station)), k = line < 0 ? -1 : lines[line].stops.findIndex(([c]) => c === x.station);
       if (!found.some((f) => f.run.train.no === run.train.no)) found.push({ run, min: quiet || still, silent: !!quiet, line, k, c: x.station });
@@ -248,9 +310,9 @@ export class LiveControl {
     found.sort((a, b) => a.line - b.line || a.k - b.k);
     const groups: (typeof found)[] = [];
     for (const f of found) { const g = groups.at(-1), last = g?.at(-1); if (g && last && f.line >= 0 && last.line === f.line && f.k - last.k <= 3) g.push(f); else groups.push([f]); }
-    return groups.filter((g) => g.length >= 2 || g.some((f) => f.silent)).map((g) => ({ where: [...new Set(g.map((f) => f.c))], runs: g.map(({ run, min, silent }) => ({ run, min, silent })) }));
+    return groups.filter((g) => g.length >= 2 || g.some((f) => f.silent && this.quietFor(f.run, LOST) > 0)).map((g) => ({ where: [...new Set(g.map((f) => f.c))], runs: g.map(({ run, min, silent }) => ({ run, min, silent })) }));
   }
-  private drawn = new Map<string, { frame: number; t: number; delay: number; hold: number }>(); private frameNo = 0; private step = 0; private stuck = new Set<string>();
+  private drawn = new Map<string, { frame: number; at: number; t: number; rate: number; delay: number; hold: number; /** The reported delay it was last aimed at. */ live: number; /** When it began to fade out, 0 if it is not. */ left: number }>(); private frameNo = 0; private stuck = new Set<string>();
   /** Called with each new board: compares it with the one before. */
   private compare(prev: LiveState | null, next: LiveState) {
     if (!prev || prev.at === next.at) return;
@@ -260,7 +322,7 @@ export class LiveControl {
     for (const no of this.still.keys()) if (!next.trains[no]) this.still.delete(no);
   }
   frame(now: number) {
-    this.frameNo++; this.step = Math.min(1, (now - this.last) / 1000) * 6; this.last = now;
+    this.frameNo++; this.last = now;
     if (!this.app.clock.live) this.drawn.clear(); // looking at another time: start afresh when back at now
     this.app.data.liveOn = this.active();
     if (now - this.lastCheck > 1000) { this.lastCheck = now; this.schedule(); }

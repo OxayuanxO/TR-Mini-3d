@@ -5,22 +5,40 @@ import type { Data, Kind, Run } from './data.ts';
 import type { LiveSource, LiveState } from './live.ts';
 import type { Micro } from './micro.ts';
 import type { LiveControl } from './livepanel.ts';
+import type { Sky } from './sky.ts';
 
 export interface App {
   data: Data; clock: Clock; map: MapLibre; live: LiveSource; liveState: LiveState | null;
   micro: Micro | null;
   /** Decides when to ask for live data; knows the current notices and which trains they stop. */
   control: LiveControl;
+  /** Day and night on the map. */
+  sky: Sky;
   /** Old timetable drawn half transparent beside the current one; only valid while the clock shows `date`. */
   ghost: { date: string; runs: Run[] } | null;
   selected: string | null; follow: boolean; hidden: Set<Kind>;
-  selectRun(r: Run | null, opts?: { fly?: boolean; panel?: boolean }): void;
+  /** `near` follows the train from close by, at its front. */
+  selectRun(r: Run | null, opts?: { fly?: boolean; near?: boolean; panel?: boolean }): void;
   selectStation(code: string, opts?: { fly?: boolean }): void;
   open(title: string, body: HTMLElement, opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void }): void;
   close(): void;
+  /** While a station is being chosen in a form, a tap on the map answers it. */
+  pick: ((code: string) => void) | null;
+  /** While 拍車助手 is open, a tap on the map away from trains moves its place; false when no line is near. */
+  spot: ((at: [number, number], station?: string) => boolean) | null;
+  /** Draws a journey on the national map; null clears it. `fit` also brings it into view. */
+  route(legs: { run: Run; i: number; j: number }[] | null, fit?: boolean): void;
+  /** Rides in the cab of a train. */
+  ride(r: Run): void;
+  /** Brings the whole way of the selected train into view. */
+  showCourse(): void;
+  /** On a phone: how much of the screen the panel takes. 0 low, 1 half, 2 nearly all. */
+  sheet(level: 0 | 1 | 2): void;
+  /** Opens the vehicle gallery, which is loaded on demand. */
+  gallery(id?: string): void;
   toast(text: string): void;
   /** Moves the camera and lets it arrive before anything else steers it. */
-  fly(to: { center: [number, number]; zoom: number; pitch?: number }): void;
+  fly(to: { center: [number, number]; zoom: number; pitch?: number; bearing?: number }): void;
   /** Seconds a train is running late right now; 0 whenever live data does not apply. */
   delayOf(r: Run): number;
   name(code: string): string;

@@ -1,9 +1,11 @@
 // The national view: train icons, train numbers and station names drawn on one canvas, with shared overlap avoidance.
-import { pal } from './theme.ts';
+import { scene } from './theme.ts';
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { Net } from '../../shared/engine.ts';
 import { kindInfo, type Active, type Kind } from './data.ts';
 import { place } from './place.ts';
+import type { StopMark } from './course.ts';
+import type { Mark } from './special.ts';
 
 /** Icon outline pointing up, inside a 24 × 24 box. Shape alone is enough to tell the types apart. */
 export const SHAPES: Record<Kind, string> = {
@@ -32,6 +34,7 @@ class Grid {
   add(b: Box) { for (const k of this.keys(b)) { const c = this.cells.get(k); if (c) c.push(b); else this.cells.set(k, [b]); } }
 }
 
+export const GOLD = '#f2bd3b', INK = '#2b1d00', STAR = 'M12 1.8 15.1 8.6 22.5 9.4 17 14.4 18.6 21.7 12 18 5.4 21.7 7 14.4 1.5 9.4 8.9 8.6Z';
 /** Names most people can place on the map, in the order they claim room. */
 const LANDMARKS = ['臺北', '高雄', '臺中', '花蓮', '臺東', '臺南', '嘉義', '彰化', '新竹', '宜蘭', '基隆', '屏東', '枋寮', '玉里', '蘇澳新', '竹南', '斗六', '通霄'];
 export interface Drawn { a: Active; x: number; y: number }
@@ -45,7 +48,14 @@ export class MacroView {
   private w = 0; private h = 0; private dpr = 1;
   private landmark = new Set<string>();
   drawn: Drawn[] = [];
+  /** Tourist, chartered and extra trains get a mark of their own. */
+  mark: (r: Active['run']) => Mark | null = () => null;
+  /** From a cab only the close-up labels are drawn. */
+  cabin = false;
+  /** Stops of the selected train, each with when it is expected, and the colour of its line. */
+  course: { marks: Map<string, StopMark>; color: string } | null = null;
   stationsDrawn: { c: string; x: number; y: number }[] = [];
+  private names: (Box & { c: string })[] = [];
   constructor(private canvas: HTMLCanvasElement, private map: MapLibre, private net: Net, busy: Map<string, number>) {
     this.ctx = canvas.getContext('2d')!;
     this.order = net.data.stations.filter((s) => !s.signal).map((s) => ({ c: s.c, n: s.n, p: s.p, rank: busy.get(s.c) ?? 0 })).sort((a, b) => b.rank - a.rank);
@@ -60,12 +70,12 @@ export class MacroView {
     this.canvas.width = this.w * this.dpr; this.canvas.height = this.h * this.dpr;
   }
   private sprite(k: Kind, size: number, on: boolean) {
-    const key = `${k}${size}${on}${pal.paper}`, hit = this.sprites.get(key);
+    const key = `${k}${size}${on}${scene.paper}`, hit = this.sprites.get(key);
     if (hit) return hit;
     const c = document.createElement('canvas'), n = Math.ceil((size + 6) * this.dpr), g = c.getContext('2d')!, s = (size * this.dpr) / 24;
     c.width = c.height = n; g.translate(n / 2 - 12 * s, n / 2 - 12 * s); g.scale(s, s);
     const p = new Path2D(SHAPES[k]);
-    g.lineJoin = 'round'; g.strokeStyle = on ? pal.ink : pal.spriteEdge; g.lineWidth = on ? 5 : 3; g.stroke(p); g.fillStyle = kindInfo.get(k)!.color; g.fill(p);
+    g.lineJoin = 'round'; g.strokeStyle = on ? scene.ink : scene.spriteEdge; g.lineWidth = on ? 5 : 3; g.stroke(p); g.fillStyle = scene.kinds[k]; g.fill(p);
     this.sprites.set(key, c);
     return c;
   }
@@ -75,57 +85,75 @@ export class MacroView {
   draw(trains: Active[], selected: string | null, hidden: Set<Kind>, alpha: number, solid?: Set<string>, ghosts: Active[] = []) {
     const { ctx, map, grid } = this, z = map.getZoom(), size = Math.round(Math.max(11, Math.min(26, 11 + (z - 7) * 2.6)));
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); ctx.clearRect(0, 0, this.w, this.h);
-    grid.clear(); this.drawn = []; this.stationsDrawn = [];
+    grid.clear(); this.drawn = []; this.stationsDrawn = []; this.names = []; if (this.cabin) return;
     const turn = map.getBearing() * Math.PI / 180, pitch = Math.cos(map.getPitch() * Math.PI / 180), gap = Math.max(0, Math.min(size * 0.42, (z - 7) * 1.6));
+    // when the map is tilted, whatever lies far beyond the foreground would pile up along the horizon
+    const mid = map.getCenter(), flat = Math.cos((mid.lat * Math.PI) / 180), reach = map.getPitch() < 35 ? Infinity : (Math.hypot(this.w, this.h) * 360 * 5) / (512 * 2 ** z), far = (p: [number, number]) => Math.hypot(p[0] - mid.lng, (p[1] - mid.lat) / flat) > reach;
     const items: { a: Active; x: number; y: number; ang: number; rank: number }[] = [];
     if (alpha > 0.02) for (const a of trains) {
       if ((hidden.has(a.run.kind) && a.run.key !== selected) || solid?.has(a.run.key)) continue;
-      const g = place(this.net, a.run.train, a.where), s = map.project(g.p);
+      const g = place(this.net, a.run.train, a.where); if (far(g.p)) continue; const s = map.project(g.p);
       if (s.x < -40 || s.y < -40 || s.x > this.w + 40 || s.y > this.h + 40) continue;
       const east = g.q[0] * 0.916, north = g.q[1], dx = east * Math.cos(turn) - north * Math.sin(turn), dy = -(east * Math.sin(turn) + north * Math.cos(turn)) * pitch, l = Math.hypot(dx, dy) || 1;
       // Trains keep to the left, so opposite directions sit on either side of the line.
-      items.push({ a, x: s.x + (dy / l) * gap, y: s.y - (dx / l) * gap, ang: Math.atan2(dx, -dy), rank: a.run.key === selected ? 99 : kindInfo.get(a.run.kind)!.rank });
+      items.push({ a, x: s.x + (dy / l) * gap, y: s.y - (dx / l) * gap, ang: Math.atan2(dx, -dy), rank: a.run.key === selected ? 99 : kindInfo.get(a.run.kind)!.rank + ({ tour: 60, charter: 50, extra: 0.5 }[this.mark(a.run)?.kind as 'tour'] ?? 0) });
     }
     items.sort((p, q) => q.rank - p.rank || (p.a.run.key < q.a.run.key ? -1 : 1));
     // Station dots first (underneath), then icons, then all text.
     const dots: typeof this.order = [];
-    for (const st of this.order) { const s = map.project(st.p); if (s.x < 0 || s.y < 0 || s.x > this.w || s.y > this.h) continue; this.stationsDrawn.push({ c: st.c, x: s.x, y: s.y }); dots.push(st); }
+    for (const st of this.order) { if (far(st.p)) continue; const s = map.project(st.p); if (s.x < 0 || s.y < 0 || s.x > this.w || s.y > this.h) continue; this.stationsDrawn.push({ c: st.c, x: s.x, y: s.y }); dots.push(st); }
     const r = Math.max(1.3, Math.min(5, (z - 5.5) * 0.75));
-    ctx.globalAlpha = Math.max(alpha, 0.0); ctx.fillStyle = pal.dot; ctx.strokeStyle = pal.dotRing; ctx.lineWidth = Math.min(1.8, r * 0.5);
+    ctx.globalAlpha = Math.max(alpha, 0.0); ctx.fillStyle = scene.dot; ctx.strokeStyle = scene.dotRing; ctx.lineWidth = Math.min(1.8, r * 0.5);
     for (const s of this.stationsDrawn) { ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 7); ctx.fill(); ctx.stroke(); }
+    const { course } = this;
+    if (course) { ctx.lineWidth = 2; for (const s of this.stationsDrawn) { const m = course.marks.get(s.c); if (!m) continue; ctx.strokeStyle = m.off ? scene.off : course.color; ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(2.6, r) + (m.end ? 2.5 : 0.6), 0, 7); ctx.fill(); ctx.stroke(); } }
     // The old timetable runs along as pale, unlabelled shapes.
     ctx.globalAlpha = 0.38;
-    for (const a of ghosts) { if (hidden.has(a.run.kind)) continue; const s = map.project(place(this.net, a.run.train, a.where).p), c = this.sprite(a.run.kind, size, false), n = c.width / this.dpr; if (s.x < -20 || s.y < -20 || s.x > this.w + 20 || s.y > this.h + 20) continue; ctx.drawImage(c, s.x - n / 2, s.y - n / 2, n, n); if (z >= 8.5) { ctx.font = '500 11px "Barlow Semi Condensed", "Noto Sans TC", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#14242c'; ctx.fillText(`舊 ${a.run.train.no}`, s.x, s.y - size * 0.9); } }
+    for (const a of ghosts) { if (hidden.has(a.run.kind)) continue; const s = map.project(place(this.net, a.run.train, a.where).p), c = this.sprite(a.run.kind, size, false), n = c.width / this.dpr; if (s.x < -20 || s.y < -20 || s.x > this.w + 20 || s.y > this.h + 20) continue; ctx.drawImage(c, s.x - n / 2, s.y - n / 2, n, n); if (z >= 8.5) { ctx.font = '500 11px "Barlow Semi Condensed", "Noto Sans TC", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = scene.ink; ctx.fillText(`舊 ${a.run.train.no}`, s.x, s.y - size * 0.9); } }
     ctx.globalAlpha = alpha;
     for (const it of [...items].reverse()) {
       const c = this.sprite(it.a.run.kind, size, it.a.run.key === selected), n = c.width / this.dpr;
-      ctx.globalAlpha = it.a.dim && it.rank !== 99 ? alpha * 0.45 : alpha; // held back from a closed line: where it is, nobody has said
+      ctx.globalAlpha = (it.a.solid ?? 1) * alpha * (it.rank === 99 ? 1 : (it.a.dim ? 0.45 : 1) * (course && z < 13 ? 0.5 : 1)); // with a route on show the other trains step back; held back from a closed line: where it is, nobody has said
+      const m = this.mark(it.a.run), theme = m && m.kind !== 'extra'; if (theme) { ctx.beginPath(); ctx.arc(it.x, it.y, size * 0.72, 0, 7); ctx.fillStyle = 'rgba(242,189,59,.30)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = GOLD; ctx.stroke(); }
       ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.ang); ctx.drawImage(c, -n / 2, -n / 2, n, n); ctx.restore();
+      if (m) this.badge(it.x + size * 0.5, it.y - size * 0.5, Math.max(theme ? 13 : 10, size * (theme ? 0.66 : 0.5)), m);
     }
     for (const it of items) { const b = size * 0.36; grid.add({ x0: it.x - b, y0: it.y - b, x1: it.x + b, y1: it.y + b }); this.drawn.push({ a: it.a, x: it.x, y: it.y }); }
+    // the gold mark alone tells a special train apart; which one it is, is said once it is picked. A dashed frame means the set is an estimate
+    const told = new Set<string>(), tf = z < 9 ? 12 : 13.5, tfont = `600 ${tf}px "Barlow Semi Condensed","Noto Sans TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif`;
+    for (const it of items) { if (it.a.run.key !== selected) continue; const m = this.mark(it.a.run); if (!m || m.kind === 'extra') continue; const text = `${it.a.run.train.no} ${m.name}`, w = this.text(text, tfont) / 2 + 5, o = size * 0.8 + tf * 0.75; for (const [x, y] of [[it.x, it.y + o], [it.x + size * 0.85 + w, it.y], [it.x - size * 0.85 - w, it.y], [it.x, it.y - o - 3], [it.x + size + w, it.y + o], [it.x - size - w, it.y + o]]) if (this.label(text, x, y, { font: tfont, size: tf, color: INK, plate: GOLD, ring: INK, dash: !m.sure })) { told.add(it.a.run.key); break; } }
     // Landmark stations get their names first so the map is readable at a glance; the rest fill leftover room after the trains.
     const sf = z < 9 ? 12 : z < 13 ? 12.5 : 14, sfont = `500 ${sf}px "Noto Sans TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif`, landmarks = z < 8 ? 18 : z < 10 ? 18 : 24, max = z < 7.5 ? 26 : z < 9 ? 60 : 400;
     const named = new Set<string>();
     const name = (st: typeof dots[number], far: boolean) => {
-      const s = map.project(st.p), w = this.text(st.n, sfont), steps = far ? [r + 5, r + 20, r + 36, r + 52] : [r + 4];
+      const m = course?.marks.get(st.c), text = m?.text ? `${st.n} ${m.text}` : st.n, s = map.project(st.p), w = this.text(text, sfont), steps = far ? [r + 5, r + 20, r + 36, r + 52] : [r + 4];
       for (const d of steps) for (const [x, y] of [[s.x + d + w / 2, s.y], [s.x - d - w / 2, s.y], [s.x, s.y - d - sf / 2], [s.x, s.y + d + sf / 2]]) {
         const b = { x0: x - w / 2 - 2, y0: y - sf * 0.6, x1: x + w / 2 + 2, y1: y + sf * 0.6 };
         if (!grid.free(b)) continue;
-        grid.add(b); named.add(st.c);
-        if (d > r + 12 && Math.abs(y - s.y) < 1) { ctx.strokeStyle = pal.off; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(s.x + Math.sign(x - s.x) * r, s.y); ctx.lineTo(x - Math.sign(x - s.x) * (w / 2 + 1), s.y); ctx.stroke(); }
-        ctx.font = sfont; ctx.strokeStyle = pal.halo; ctx.lineWidth = 3.5; ctx.strokeText(st.n, x, y); ctx.fillStyle = far ? pal.ink : pal.label; ctx.fillText(st.n, x, y);
+        grid.add(b); named.add(st.c); this.names.push({ c: st.c, ...b });
+        if (d > r + 12 && Math.abs(y - s.y) < 1) { ctx.strokeStyle = scene.off; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(s.x + Math.sign(x - s.x) * r, s.y); ctx.lineTo(x - Math.sign(x - s.x) * (w / 2 + 1), s.y); ctx.stroke(); }
+        ctx.font = sfont; ctx.strokeStyle = scene.halo; ctx.lineWidth = 3.5; ctx.strokeText(text, x, y); ctx.fillStyle = m?.off ? scene.off : far || m ? scene.ink : scene.label; ctx.fillText(text, x, y);
         return;
       }
     };
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.globalAlpha = 1;
     ctx.globalAlpha = alpha;
-    for (const st of dots.slice(0, landmarks)) if (this.landmark.has(st.c) || z >= 9) name(st, z < 11);
+    // the selected train's last stop first, then its other stops: while it is selected they matter more than the landmarks
+    if (course) {
+      const end = dots.find((st) => course.marks.get(st.c)?.end);
+      if (end) {
+        const s = map.project(end.p), m = course.marks.get(end.c)!, text = `終點 ${end.n}${m.text ? ` ${m.text}` : ''}`, font = `600 ${sf + 1}px "Barlow Semi Condensed","Noto Sans TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif`, w = this.text(text, font) / 2 + 12;
+        for (const [x, y] of [[s.x + w, s.y], [s.x - w, s.y], [s.x, s.y + 20], [s.x, s.y - 20]]) if (x - w > 0 && x + w < this.w && this.label(text, x, y, { font, size: sf + 1, color: scene.onKind, plate: course.color })) { named.add(end.c); break; }
+      }
+      let n = 0; for (const st of dots) if (n < 40 && !named.has(st.c) && course.marks.has(st.c)) { name(st, z < 11); n++; }
+    }
+    for (const st of dots.slice(0, landmarks)) if (!named.has(st.c)) if (this.landmark.has(st.c) || z >= 9) name(st, z < 11);
     ctx.globalAlpha = alpha;
     // Train numbers: below the icon if free, otherwise beside or above it; unreadable overlaps are left out until you zoom in.
     const fs = z < 9 ? 11 : z < 12 ? 12 : 14, font = `600 ${fs}px "Barlow Semi Condensed", sans-serif`, hh = fs * 0.86;
     const seen = new Set<string>();
     for (const it of items) {
-      const no = it.a.run.train.no, w = this.text(no, font) / 2 + 1.5, o = size * 0.5 + hh * 0.5 + 1, sx = size * 0.5 + w + 1, key = it.a.run.key, prev = this.slot.get(key) ?? 0;
+      if (told.has(it.a.run.key)) continue; const no = it.a.run.train.no, w = this.text(no, font) / 2 + 1.5, o = size * 0.5 + hh * 0.5 + 1, sx = size * 0.5 + w + 1, key = it.a.run.key, prev = this.slot.get(key) ?? 0;
       const spots: [number, number][] = [[0, o], [sx, o * 0.6], [-sx, o * 0.6], [sx, 0], [-sx, 0], [0, -o], [sx, -o * 0.6], [-sx, -o * 0.6]];
       let best = -1;
       for (let i = 0; i < spots.length && best < 0; i++) { const k = (i === 0 ? prev : i <= prev ? i - 1 : i), [dx, dy] = spots[k]; if (grid.free({ x0: it.x + dx - w, y0: it.y + dy - hh / 2, x1: it.x + dx + w, y1: it.y + dy + hh / 2 })) best = k; }
@@ -133,13 +161,20 @@ export class MacroView {
       seen.add(key); this.slot.set(key, best);
       const x = it.x + spots[best][0], y = it.y + spots[best][1];
       grid.add({ x0: x - w, y0: y - hh / 2, x1: x + w, y1: y + hh / 2 });
-      ctx.globalAlpha = it.a.dim && it.rank !== 99 ? alpha * 0.55 : alpha;
-      ctx.font = font; ctx.strokeStyle = pal.numHalo; ctx.lineWidth = 3; ctx.strokeText(no, x, y);
-      ctx.fillStyle = kindInfo.get(it.a.run.kind)!.color; ctx.fillText(no, x, y);
+      ctx.globalAlpha = (it.a.solid ?? 1) * alpha * (it.rank === 99 ? 1 : (it.a.dim ? 0.55 : 1) * (course && z < 13 ? 0.6 : 1));
+      ctx.font = font; ctx.strokeStyle = scene.numHalo; ctx.lineWidth = 3; ctx.strokeText(no, x, y);
+      ctx.fillStyle = scene.kinds[it.a.run.kind]; ctx.fillText(no, x, y);
     }
     for (const k of this.slot.keys()) if (!seen.has(k)) this.slot.delete(k);
     ctx.globalAlpha = 1;
     for (const st of dots) { if (named.size >= max) break; if (!named.has(st.c)) name(st, false); }
+  }
+  /** A gold star for tourist and chartered trains, a plus for extra ones. */
+  badge(x: number, y: number, d: number, m: Mark) {
+    const { ctx } = this; ctx.save(); ctx.translate(x, y); ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.fillStyle = GOLD;
+    if (m.kind === 'extra') { ctx.beginPath(); ctx.arc(0, 0, d / 2, 0, 7); ctx.fill(); ctx.lineWidth = 1; ctx.stroke(); ctx.lineWidth = Math.max(1.4, d * 0.16); ctx.beginPath(); ctx.moveTo(-d * 0.26, 0); ctx.lineTo(d * 0.26, 0); ctx.moveTo(0, -d * 0.26); ctx.lineTo(0, d * 0.26); ctx.stroke(); }
+    else { const s = d / 24; ctx.scale(s, s); ctx.translate(-12, -12); const p = new Path2D(STAR); ctx.lineWidth = 2.6; ctx.stroke(p); ctx.fill(p); }
+    ctx.restore();
   }
   /** A label on the shared canvas, kept clear of everything drawn so far. Returns false when there is no room. */
   label(text: string, x: number, y: number, o: { font: string; size: number; color: string; plate?: string; ring?: string; force?: boolean; dash?: boolean }): boolean {
@@ -147,16 +182,19 @@ export class MacroView {
     if (x < -60 || y < -20 || x > this.w + 60 || y > this.h + 20 || (!o.force && !this.grid.free(b))) return false;
     this.grid.add(b);
     ctx.font = o.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if (o.plate) { ctx.fillStyle = o.plate; ctx.fillRect(b.x0, b.y0, w * 2, hh * 2); if (o.ring) { ctx.strokeStyle = o.ring; ctx.lineWidth = 1.2; if (o.dash) ctx.setLineDash([3, 2]); ctx.strokeRect(b.x0, b.y0, w * 2, hh * 2); ctx.setLineDash([]); } } else { ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = 3.5; ctx.strokeText(text, x, y); }
+    if (o.plate) { ctx.fillStyle = o.plate; ctx.fillRect(b.x0, b.y0, w * 2, hh * 2); if (o.ring) { ctx.strokeStyle = o.ring; ctx.lineWidth = 1.2; if (o.dash) ctx.setLineDash([3, 2]); ctx.strokeRect(b.x0, b.y0, w * 2, hh * 2); ctx.setLineDash([]); } } else { ctx.lineJoin = 'round'; ctx.strokeStyle = scene.numHalo; ctx.lineWidth = 3.5; ctx.strokeText(text, x, y); }
     ctx.fillStyle = o.color; ctx.fillText(text, x, y + (o.plate ? 0.5 : 0));
     return true;
   }
-  hit(x: number, y: number): { train?: Active; station?: string } {
-    let best = 18, train: Active | undefined;
-    for (const d of this.drawn) { const v = Math.hypot(d.x - x, d.y - y); if (v < best) { best = v; train = d.a; } }
+  /** What is under the pointer. Fingers get a wider catch; `stations` looks for stations only. */
+  hit(x: number, y: number, finger = false, stations = false): { train?: Active; station?: string } {
+    let best = finger ? 26 : 18, train: Active | undefined;
+    if (!stations) for (const d of this.drawn) { const v = Math.hypot(d.x - x, d.y - y); if (v < best) { best = v; train = d.a; } }
     if (train) return { train };
-    let near = 16, station: string | undefined;
-    for (const d of this.stationsDrawn) { const v = Math.hypot(d.x - x, d.y - y); if (v < near) { near = v; station = d.c; } }
+    // a station's name counts as the station; where dots crowd together the well-known one wins
+    const room = finger ? 8 : 3, name = this.names.find((b) => x > b.x0 - room && x < b.x1 + room && y > b.y0 - room && y < b.y1 + room); if (name) return { station: name.c };
+    let near = stations ? 40 : finger ? 24 : 16, station: string | undefined; const crowd = this.map.getZoom() < 10 ? 14 : 0;
+    for (const d of this.stationsDrawn) { const v = Math.hypot(d.x - x, d.y - y) + (this.landmark.has(d.c) ? 0 : crowd); if (v < near) { near = v; station = d.c; } }
     return { station };
   }
 }

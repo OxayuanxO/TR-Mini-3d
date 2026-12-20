@@ -1,11 +1,11 @@
 // Works out what the timetable leaves open: passing times (and second lines) that make every overtake and meet physically possible.
 // Official arrival and departure times are never changed; only estimated passing times move.
-import { bend, timeAt, type Knot, type Net, type Train } from './engine.ts';
+import { bend, shape, timeAt, type Knot, type Net, type Train } from './engine.ts';
 import { candidates, type Yard } from './yard.ts';
 
 const GAP = 45; // seconds aimed for between one train clearing and the other passing
 const HEADWAY = 30; // closest two trains may follow each other where at least one time is an estimate
-const VMAX = 150 / 3.6;
+const VMAX = 132 / 3.6; // the fastest trains run 130
 export interface Conflict { kind: 'overtake' | 'meet' | 'yard'; p: number; pi: number; q: number; qi: number }
 /** Adjustments for one day: [train index, call index, arrive, depart] and [train index, call index] for second lines. */
 export interface Plan { k: [number, number, number, number][]; l: [number, number][] }
@@ -91,8 +91,9 @@ export function settle(net: Net, yards: Record<string, Yard>, source: Train[]): 
     list.sort((a, b) => a.m - b.m);
     let prevT = l.t0, prevM = l.m0;
     for (const k of [...list, { m: l.m1, ta: l.t1, td: l.t1 }]) { if (k.ta <= prevT || (k.m - prevM) / (k.ta - prevT) > VMAX) return false; prevT = k.td; prevM = k.m; }
+    const run = list.length ? shape(l, list) : null; if (run && run.top > Math.max(VMAX, l.v * 1.08)) return false; // a train asked to make up time still keeps to the speed limit
     knots.set(key, list);
-    if (list.length) bend(t, l, list); else { delete l.k; for (let i = l.from + 1; i < l.to; i++) { const c = t.calls[i]; delete c.hold; c.arr = c.dep = Math.round(timeAt(l, c.m - l.m0)); } }
+    if (run) bend(t, l, list, run.k); else { delete l.k; for (let i = l.from + 1; i < l.to; i++) { const c = t.calls[i]; delete c.hold; c.arr = c.dep = Math.round(timeAt(l, c.m - l.m0)); } }
     return true;
   };
   function setAlt(ti: number, ci: number, on: boolean) { if (ci < 1 || ci >= trains[ti].calls.length) return false; if (!on && !trains[ti].calls[ci].alt) return true; if (!owned.has(ti)) { owned.add(ti); trains[ti] = copy(trains[ti]); } const c = trains[ti].calls[ci]; if (on) c.alt = true; else delete c.alt; codes[ti][ci] = codes[ti][ci - 1] = -1; return tracksAt(ti, ci).length > 0 && tracksAt(ti, ci - 1).length > 0; }

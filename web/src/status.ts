@@ -1,0 +1,21 @@
+// How a train is doing right now, in a few words: the same words in every list.
+import type { App } from './app.ts';
+import type { Run } from './data.ts';
+import { h } from './dom.ts';
+import { shift, shortDate } from './clock.ts';
+import { hms, locate } from '../../shared/engine.ts';
+
+/** What to say when control.openAt() gives a reason not to promise a time. */
+export const OPEN: Record<string, string> = { 受阻: '受阻停車', 前方不通: '前方路線不通', 沒有更新: '臺鐵看板沒有它的新回報', 等待回報: '等臺鐵看板回報' };
+export interface RunState { phase: 'off' | 'before' | 'on' | 'done' | 'other'; text: string; tone: 'ok' | 'late' | 'off' | 'muted' | 'plain' }
+export function stateOf(app: App, run: Run): RunState {
+  const c = app.control, { calls, start, end } = run.train, { clock } = app, cut = c.cutAt(run), name = (i: number) => app.name(calls[i].c);
+  if (c.cancelled(run)) return { phase: 'off', text: '停駛', tone: 'off' };
+  if (c.ended(run)) return { phase: 'done', text: `${name(cut)}起取消，已提前結束`, tone: 'off' };
+  const short = cut > 0 ? `${name(cut)}起取消` : '', day = run.date === clock.date ? 0 : run.date === shift(clock.date, -1) ? 86400 : NaN; if (Number.isNaN(day)) return { phase: 'other', text: shortDate(run.date), tone: 'muted' };
+  const sec = clock.sec + day - app.delayOf(run), w = locate(run.train, sec), min = c.lateMinutes(run), stood = c.silent(run) > 0 ? '失去回報' : c.held(run) ? '受阻停車' : c.unsure(run) ? '等待回報' : c.stuckNow(run) ? '停車中' : '', late = min > 0 ? `晚 ${min} 分` : c.reported(run) && !stood ? '準點' : '';
+  if (!w) return sec < start ? { phase: 'before', text: `${hms(calls[0].dep)} 開${short ? `，${short}` : ''}`, tone: short ? 'off' : 'plain' } : { phase: 'done', text: sec > end ? '已抵達終點' : '', tone: 'muted' };
+  const where = w.kind === 'stop' ? `停在${name(w.at)}` : `${name(w.from)}與${name(w.from + 1)}之間`;
+  return { phase: 'on', text: [where, stood, late, short].filter(Boolean).join('，'), tone: short ? 'off' : stood || min > 0 ? 'late' : c.reported(run) ? 'ok' : 'plain' };
+}
+export const stateTag = (s: RunState) => h(`span.run-state.${s.tone}`, {}, s.text);

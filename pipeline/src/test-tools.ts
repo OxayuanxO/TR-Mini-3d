@@ -5,7 +5,10 @@ import { loadDays, loadPatterns } from './archive.ts';
 import { trainsOf } from './plan.ts';
 import { changeDates, datesIn, diff, plain, special, weekdays, type Days } from '../../shared/compare.ts';
 import { CHANGE, trips, type Timed } from '../../shared/trip.ts';
-import { hms } from '../../shared/engine.ts';
+import { hms, locate } from '../../shared/engine.ts';
+import { passes } from '../../shared/spotting.ts';
+import { lit, riseSet, sun } from '../../shared/sun.ts';
+import { FAR, JUMP, step, type Step } from '../../web/src/pace.ts';
 const patterns = loadPatterns() as never, list = loadDays(), days = Object.fromEntries(list.map((d) => [d.date, d.versions])) as unknown as Days;
 const shift = (d: string, n: number) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6) + n)).toISOString().slice(0, 10).replaceAll('-', '');
 const all = list.map((d) => d.date), verbose = process.argv.includes('-v');
@@ -34,5 +37,37 @@ for (let q = 0; q < 300; q++) {
 }
 assert.ok(longer <= 9, `${longer} of 300 searches miss the earliest arrival`);
 const t0 = performance.now(), sample = trips(timed, '3300', '7335', 28800); console.log(`trips: ${same} searches agree, ${longer} need more changes; 臺中→平溪 ${(performance.now() - t0).toFixed(0)} ms`, sample.slice(0, 2).map((g) => `${g.rides.map((r) => trains[r.x].no).join('+')} ${hms(g.dep)}–${hms(g.arr)}`));
+// spotting: at the time given for a point, the train is at that point, and every train over the section is listed once
+{
+  let points = 0, stops = 0; for (const [a, b] of [['7320', '7310'], ['7310', '7290'], ['3360', '3350'], ['4220', '4210']]) for (const f of [0, 0.2, 0.5, 0.9]) {
+    const l = passes(trains, { a, b, f }), over = trains.filter((t) => t.calls.some((c, i) => { const n = t.calls[i + 1]; return n && ((c.c === a && n.c === b) || (c.c === b && n.c === a)); })); assert.equal(new Set(l.map((p) => p.x)).size, over.length, `${a}-${b}`); assert.ok(l.every((p, i) => !i || l[i - 1].t <= p.t));
+    if (f > 0) for (const p of l) { const w = locate(trains[p.x], p.t)!; assert.ok(w.kind === 'run' && w.from === p.i && Math.abs(w.frac - (trains[p.x].calls[p.i].c === a ? f : 1 - f)) < 0.02, `${trains[p.x].no} ${f}`); assert.ok(p.v > 0 && p.v < 42); points++; }
+  }
+  for (const c of codes.slice(0, 60)) for (const p of passes(trains, { a: c })) { const x = trains[p.x].calls[p.i]; assert.ok(x.c === c && p.t <= p.out && (p.how === 'pass') === !!x.pass); stops++; } assert.ok(points > 300 && stops > 3000); console.log(`spotting: ${points} points on the line and ${stops} at stations agree with the trains`);
+}
+// sun: Taipei, against published times (to a minute)
+{
+  const at = (d: string) => riseSet(Date.parse(`${d}T00:00:00+08:00`), 25.047, 121.517), near = (s: number, t: string) => { const [x, y] = t.split(':').map(Number); assert.ok(Math.abs(s - x * 3600 - y * 60) < 90, `${hms(s)} ${t}`); }; const w = at('2026-12-20'), j = at('2026-06-21'); near(w.rise, '06:35'); near(w.set, '17:08'); near(j.rise, '05:04'); near(j.set, '18:47');
+  const noon = sun(Date.parse('2026-12-20T11:52:00+08:00'), 25.047, 121.517); assert.ok(Math.abs(noon.alt - 41.5) < 0.5 && Math.abs(noon.az - 180) < 2); assert.equal(lit(noon, 180).facing, 'front'); assert.equal(lit(noon, 0).facing, 'back'); assert.equal(lit(noon, 90).facing, 'side'); assert.equal(lit(noon, 90).side, 'right'); assert.equal(lit(sun(Date.parse('2026-12-20T22:00:00+08:00'), 25.047, 121.517), 180).facing, 'low');
+}
+// Trains on the live map: the reported delay wobbles by up to two minutes every minute, and the drawn train must neither stop dead between
+// stations, nor race, nor run backwards, and must come to agree with the reports once they settle.
+{
+  const day = trainsOf(list.at(-1)!.versions.at(-1)!).filter((t) => t.end - t.start > 5400), at = (t: (typeof day)[number], x: number) => { const w = locate(t, x)!, c = t.calls; return w.kind === 'run' ? c[w.from].m + (c[w.from + 1].m - c[w.from].m) * w.frac : c[w.at].m; };
+  let seed = 7, n = 0, top = 0; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const t of day.filter((_, i) => i % 9 === 0)) for (const gap of [0.5, 1]) {
+    let delay = 0, s: Step = { t: t.start + 600, rate: 1 }, still = 0; const t0 = t.start + 600;
+    for (let x = gap; x < 2400; x += gap) {
+      if (x % 60 < gap && x < 1500) delay = Math.max(0, delay + Math.round((rnd() - 0.5) * 4) * 60); const aim = t0 + x - delay; if (aim - s.t > FAR - 5 || s.t - aim > JUMP - 5) { s = { t: aim, rate: 1 }; continue; }
+      const next = step(t, s, aim, gap, false, false)!; assert.ok(next.t >= s.t - 1e-9, `${t.no} runs backwards`);
+      const v = ((at(t, next.t) - at(t, s.t)) / gap) * 3.6, w = locate(t, s.t)!, plan = w.kind === 'run' ? w.speed * 3.6 : 0; top = Math.max(top, v); assert.ok(v < Math.max(146, plan + 4), `${t.no} races at ${v}`);
+      still = plan > 25 && v < 5 ? still + gap : 0; assert.ok(still < 3, `${t.no} stands between stations`); s = next; n++;
+    }
+    assert.ok(Math.abs(t0 + 2400 - delay - s.t) < 45, `${t.no} does not come back to the reports: ${t0 + 2400 - delay - s.t}`);
+  }
+  const t = day[0], mid = t.legs.find((l) => l.t1 - l.t0 > 300)!, go = mid.t0 + 120; assert.equal(step(t, { t: go, rate: 1 }, go + FAR + 5, 1, false, false), null);
+  let s: Step = { t: go, rate: 1 }; for (let i = 0; i < 40; i++) s = step(t, s, go - 30, 1, true, false)!; const stood = s.t; s = step(t, s, go - 30, 1, true, false)!; assert.equal(s.t, stood); assert.ok(stood - go < 16); // told to stop: does so as a train would
+  console.log(`pace: ${n} steps, at most ${Math.round(top)} km/h`);
+}
 const fare = JSON.parse(readFileSync(new URL('../../data/fares/1000.json', import.meta.url), 'utf8')); assert.deepEqual(fare['3300'].slice(5), [164.6, 500, 386, 322, 174]); assert.deepEqual(fare['7000'].slice(0, 5), [194.3, 583, 450, 376, 206]);
 console.log(`tools: ok (${all.length} days, ${ch.length} change dates)`);

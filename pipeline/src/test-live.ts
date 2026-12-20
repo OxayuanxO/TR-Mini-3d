@@ -1,6 +1,7 @@
 // The rules for live data, without any network: usage budget, sign-in, expired tokens, platform habits, notices, pacing, shared tabs.
 import { createServer } from 'node:http';
 import { strict as assert } from 'node:assert';
+import { cutFrom, lastStop } from '../../shared/cancel.ts';
 import { impactOf, monthNow, pace, parseAlerts, parseCancels, points, readNotice, sinceOf, Tdx, usual, type Store } from '../../shared/tdx.ts';
 let token = 0, reject = false, hits = 0, lastUrl = '';
 const srv = createServer((q, r) => { const j = (c: number, o: unknown) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); }; let b = ''; q.on('data', (d) => (b += d)).on('end', () => { if (q.url!.endsWith('/token')) { const ok = new URLSearchParams(b).get('client_secret') === 'good'; if (ok) token++; return j(ok ? 200 : 401, { access_token: `t${token}`, expires_in: 86400 }); } hits++; lastUrl = q.url!; if (q.url!.includes('Alert')) return j(200, { UpdateTime: '2026-12-16T10:00:00+08:00', UpdateInterval: 120, Alerts: [{ AlertID: 'a1', Title: '颱風停駛', Description: '第 105 次停駛。', Status: 2, Level: 1, Scope: null }] }); if (reject) { reject = false; return j(401, {}); } j(200, q.url!.includes('TrainLiveBoard') ? { SrcUpdateTime: '2026-12-12T15:00:00+08:00', UpdateTime: '2026-12-12T15:00:30+08:00', UpdateInterval: 60, TrainLiveBoards: [{ TrainNo: '1', StationID: '1000', TrainStationStatus: 1, DelayTime: 3 }, { TrainNo: '149', StationID: '4150', TrainStationStatus: 2, DelayTime: 0, UpdateTime: '2026-12-16T23:02:20+08:00' }] } : { StationLiveBoards: [{ TrainNo: '1', StationID: '1000', Platform: ' 4 ' }, { TrainNo: '2', StationID: '1000', Platform: '' }] }); }); });
@@ -75,6 +76,20 @@ assert.equal(one('颱風影響，東部幹線全線停駛。', { Scope: { Lines:
 assert.equal(sinceOf('自0:45起不通', Date.parse('2026-12-17T01:10:00+08:00')), Date.parse('2026-12-17T00:45:00+08:00'));
 assert.equal(sinceOf('自23:50起不通', Date.parse('2026-12-17T00:10:00+08:00')), Date.parse('2026-12-16T23:50:00+08:00'), 'the night before');
 assert.deepEqual(parseCancels({ StationLiveBoards: [{ StationID: '4150', TrainNo: '0149', RunningStatus: 2 }, { StationID: '4170', TrainNo: '149', RunningStatus: 2 }, { StationID: '4170', TrainNo: '3282', RunningStatus: 1 }] }), { 149: ['4150', '4170'] });
+// a run the boards end early. 2138 on 2026-12-20: left 嘉義, then 民雄 to 三義 (its last stop) marked cancelled
+{
+  const calls = ['新營', '嘉義', '溪口', '嘉北', '民雄', '大林', '三義'].map((c, i) => ({ c, arr: i * 600, pass: c === '溪口' })), left = (quiet: number, station = '嘉義', status = 2) => ({ station, status, quiet });
+  assert.equal(cutFrom(calls, ['民雄', '三義'], left(0), 700), 4, 'last stop cancelled: ends at once');
+  assert.equal(cutFrom(calls, ['民雄'], left(154), 9000), 4, 'one mark left and silent: still ends there');
+  assert.equal(cutFrom(calls, ['民雄'], left(2), 700), -1, 'one mark and still reporting: a skipped stop');
+  assert.equal(cutFrom(calls, ['民雄'], left(1, '大林'), 3100), -1, 'reported beyond the mark: it runs');
+  assert.equal(cutFrom(calls, ['新營', '嘉義', '民雄', '三義'], left(0, '嘉義', 1), 700), 1, 'standing at a station that is cancelled');
+  assert.equal(cutFrom(calls, ['新營', '三義'], null, 0), 0, 'cancelled where it starts: off altogether');
+  assert.equal(cutFrom(calls, ['民雄', '三義'], null, 2000), 0, 'never seen and cancelled at the next stop: off altogether');
+  assert.equal(cutFrom(calls, ['民雄', '三義'], null, 700), 4, 'never seen, cancelled further on'); assert.equal(cutFrom(calls, ['民雄'], null, null), 4, 'no live board');
+  assert.equal(cutFrom(calls, [], left(99), 700), -1); assert.equal(cutFrom(calls, ['花蓮'], left(99), 700), -1, 'a station it does not serve');
+  assert.equal(lastStop(calls, 4), 3); assert.equal(lastStop(calls, 3), 1, 'passed stations are no stops'); assert.equal(lastStop(calls, 1), 0);
+}
 assert.deepEqual(parseCancels({ StationLiveBoards: [] }), {}); assert.deepEqual(parseCancels(null), {});
 
 // Pacing: spending in step with the calendar keeps the chosen interval; running ahead slows it.

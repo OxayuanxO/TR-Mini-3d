@@ -64,7 +64,10 @@ export class Diagram {
   toggle(on = !this.open) {
     if (on === this.open) return;
     this.open = on; this.el.hidden = !on; document.body.classList.toggle('has-dock', on); this.dirty = true; this.following = true;
-    if (on) this.near();
+    if (on) {
+      this.near(); const { app } = this, a = app.data.active(app.clock.date, app.clock.sec, app.delayOf).find((x) => x.run.key === app.selected); // the picked train's line, where the train is
+      if (a) { this.axisFor(a.run); this.show(a.run.train.calls[a.where.kind === 'run' ? a.where.from : a.where.at].c); }
+    }
     this.onchange();
   }
   setAxis(id: string) { const a = this.axes.find((x) => x.id === id); if (!a) return; this.axis = a; this.select.value = id; this.date = ''; this.fit(); this.onchange(); }
@@ -74,6 +77,10 @@ export class Diagram {
     if (d(this.axis) > 0.25) { const a = [...this.axes].sort((x, y) => d(x) - d(y))[0]; this.axis = a; this.select.value = a.id; this.date = ''; }
     const l = this.len(), span = Math.min(l * 1.05, Math.max(20, (innerHeight * 0.46 - 70) * 0.28)), s = [...this.axis.stops].sort((x, y) => dist(x) - dist(y))[0];
     this.v.k0 = s.km - span / 2; this.v.k1 = s.km + span / 2; this.clamp(); this.dirty = true;
+  }
+  /** Moves to the line that shows the most of these journeys, unless the present one already shows a fair share. */
+  busiest(ways: string[][]) {
+    const n = (a: Axis) => { const on = new Set(a.stops.map((s) => s.c)); return ways.filter((w) => w.filter((c) => on.has(c)).length > 1).length; }, a = [...this.axes].sort((x, y) => n(y) - n(x))[0]; if (a && n(this.axis) < n(a) / 3) this.setAxis(a.id);
   }
   private len() { return this.axis.stops.at(-1)!.km; }
   fit() { const l = this.len(), pad = l * 0.025; this.v.k0 = -pad; this.v.k1 = l + pad; this.dirty = true; }
@@ -166,22 +173,24 @@ export class Diagram {
       g.globalAlpha = st.blocked ? 0.16 : 0.1; g.fillStyle = st.blocked ? pal.now : pal.est; g.fillRect(x0, Math.min(y0, y1), w - x0, Math.max(3, Math.abs(y1 - y0)));
       g.globalAlpha = 0.9; g.fillRect(x0, Math.min(y0, y1), 2, Math.max(3, Math.abs(y1 - y0))); g.globalAlpha = 1;
     }
-    const visible = (p: Piece) => p.t1 >= v.t0 && p.t0 <= v.t1 && p.k1 >= v.k0 && p.k0 <= v.k1, trace = (p: Piece) => { g.beginPath(); for (let j = 0; j < p.p.length; j += 2) { const x = this.x(p.p[j]), y = this.y(p.p[j + 1]); if (j) g.lineTo(x, y); else g.moveTo(x, y); } };
+    const visible = (p: Piece) => p.t1 >= v.t0 && p.t0 <= v.t1 && p.k1 >= v.k0 && p.k0 <= v.k1, trace = (p: Piece, a = 0, b = p.p.length / 2) => { g.beginPath(); for (let j = a * 2; j < b * 2; j += 2) { const x = this.x(p.p[j]), y = this.y(p.p[j + 1]); if (j > a * 2) g.lineTo(x, y); else g.moveTo(x, y); } };
     g.lineJoin = 'round';
     for (const p of this.ghosts) if (visible(p) && !app.hidden.has(p.run.kind)) { const ch = this.overlay!.changed.has(p.run.train.no); if (!ch) continue; g.globalAlpha = 0.9; g.strokeStyle = pal.ghost; g.lineWidth = 1.4; g.setLineDash([5, 4]); trace(p); g.stroke(); }
     const list = this.pieces.filter((p) => visible(p) && !app.hidden.has(p.run.kind)), on = (p: Piece) => p.run.key === app.selected || this.highlight.has(p.run.key), gap = perKm * 4;
     list.sort((a, b) => Number(on(a)) - Number(on(b)));
     const dots = perMin >= 3 && gap >= 8;
     for (const p of list) {
-      const k = kindInfo.get(p.run.kind)!, strong = on(p), off = app.control.cancelled(p.run);
+      const k = kindInfo.get(p.run.kind)!, strong = on(p), off = app.control.cancelled(p.run), cut = off ? 0 : app.control.cutAt(p.run), n = cut > 0 ? p.i.findIndex((i) => i >= cut) : -1; // n: where in this piece the cancelled part starts
       g.globalAlpha = this.alpha(p.run) * (off ? 0.75 : 1); g.setLineDash(off ? [2, 5] : DASH[p.run.kind] ?? []);
       if (strong) { g.strokeStyle = pal.sheet; g.lineWidth = 7; trace(p); g.stroke(); }
       // a train a notice stops keeps its timetabled line, drawn as a thin grey dotted trace
-      g.strokeStyle = off ? pal.off : k.color; g.lineWidth = strong ? 3.2 : off ? 1.2 : k.rank >= 5 ? 1.9 : 1.3; trace(p); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = off ? pal.off : k.color; g.lineWidth = strong ? 3.2 : off ? 1.2 : k.rank >= 5 ? 1.9 : 1.3; trace(p, 0, n < 0 ? undefined : n * 2); g.stroke();
+      if (n >= 0) { g.setLineDash([2, 5]); g.strokeStyle = pal.off; g.lineWidth = strong ? 2 : 1.2; trace(p, Math.max(0, n * 2 - 1)); g.stroke(); }
+      g.setLineDash([]);
       if (dots) for (let j = 0; j < p.i.length; j++) { // official times get a solid dot, estimated operational stops an open one
         const c = p.run.train.calls[p.i[j]]; if (c.pass && !c.hold) continue;
         const y = this.y(p.p[j * 4 + 1]); if (y < HEAD || y > hh) continue;
-        for (const t of p.p[j * 4] === p.p[j * 4 + 2] ? [p.p[j * 4]] : [p.p[j * 4], p.p[j * 4 + 2]]) { const x = this.x(t); if (x < GUT - 4 || x > w + 4) continue; g.beginPath(); g.arc(x, y, strong ? 3.6 : 2.3, 0, 7); if (c.hold) { g.fillStyle = pal.sheet; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#a06c00'; g.stroke(); } else { g.fillStyle = k.color; g.fill(); } }
+        for (const t of p.p[j * 4] === p.p[j * 4 + 2] ? [p.p[j * 4]] : [p.p[j * 4], p.p[j * 4 + 2]]) { const x = this.x(t); if (x < GUT - 4 || x > w + 4) continue; g.beginPath(); g.arc(x, y, strong ? 3.6 : 2.3, 0, 7); if (c.hold) { g.fillStyle = pal.sheet; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#a06c00'; g.stroke(); } else { g.fillStyle = n >= 0 && j >= n ? pal.off : k.color; g.fill(); } }
       }
     }
     g.globalAlpha = 1; g.setLineDash([]);

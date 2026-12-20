@@ -2,10 +2,10 @@ import { Map as MapLibre, AttributionControl, NavigationControl, setWorkerUrl, t
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Net } from '../../shared/engine.ts';
-import { onTheme, pal } from './theme.ts';
+import { ground, mixColor, pal, scene } from './theme.ts';
 
 setWorkerUrl(new URL(workerUrl, location.href).href);
-const omt = (id: string, type: 'fill' | 'line', layer: string, paint: object, extra: object = {}) => ({ id, type, source: 'omt', 'source-layer': layer, paint, ...extra }) as never;
+const omt = (id: string, type: 'fill' | 'line' | 'fill-extrusion', layer: string, paint: object, extra: object = {}) => ({ id, type, source: 'omt', 'source-layer': layer, paint, ...extra }) as never;
 /** A deliberately faint base map: land, water, and roads only when close. Tiles need no key. */
 const style = (PAPER = pal.map.paper, WATER = pal.map.water): StyleSpecification => ({
   version: 8,
@@ -18,12 +18,14 @@ const style = (PAPER = pal.map.paper, WATER = pal.map.water): StyleSpecification
     omt('road-minor', 'line', 'transportation', { 'line-color': pal.map.road, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 0.6, 18, 10] }, { minzoom: 13, filter: ['in', ['get', 'class'], ['literal', ['minor', 'service', 'tertiary', 'track']]] }),
     omt('road-major', 'line', 'transportation', { 'line-color': pal.map.road, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 9, 0.5, 18, 18] }, { minzoom: 9, filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]] }),
     omt('building', 'fill', 'building', { 'fill-color': pal.map.building, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, 0.9] }, { minzoom: 14 }),
+    // only from a cab (cab.ts): elsewhere buildings would stand in front of the trains
+    omt('building-3d', 'fill-extrusion', 'building', { 'fill-extrusion-color': pal.map.building, 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 1 }, { minzoom: 14, layout: { visibility: 'none' } }),
     omt('county', 'line', 'boundary', { 'line-color': pal.map.county, 'line-width': 0.7, 'line-dasharray': [3, 3] }, { minzoom: 7, filter: ['==', ['get', 'admin_level'], 4] }),
   ],
 });
 
 export function createMap(net: Net, camera?: { center: [number, number]; zoom: number; bearing: number; pitch: number }): MapLibre {
-  const map = new MapLibre({ container: 'map', style: style(), attributionControl: false, maxPitch: 75, minZoom: 5.5, maxZoom: 20.5, canvasContextAttributes: { antialias: true }, ...(camera ?? { bounds: [[119.6, 21.85], [122.2, 25.35]], fitBoundsOptions: { padding: { top: 34, bottom: 62, left: 12, right: 12 } } }) });
+  const map = new MapLibre({ container: 'map', style: style(), attributionControl: false, maxPitch: 75, minZoom: 5.5, maxZoom: 21.5, pixelRatio: Math.min(devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true }, ...(camera ?? { bounds: [[119.6, 21.85], [122.2, 25.35]], fitBoundsOptions: { padding: { top: innerWidth <= 760 ? 116 : 34, bottom: innerWidth <= 760 ? 96 : 62, left: 12, right: 12 } } }) });
   map.addControl(new AttributionControl({ compact: true, customAttribution: '臺鐵開放資料' }), 'top-right');
   map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
   map.on('load', () => {
@@ -35,17 +37,32 @@ export function createMap(net: Net, camera?: { center: [number, number]; zoom: n
     // Double track is drawn as two lines, single track as one: the same convention as a working diagram.
     map.addLayer({ id: 'double', type: 'line', source: 'double', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.rail, 'line-width': wide(2.6, 6), 'line-opacity': fade(0.9) } });
     map.addLayer({ id: 'double-core', type: 'line', source: 'double', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.paper, 'line-width': wide(0.8, 2.8), 'line-opacity': fade(1) } });
-    repaint();
     map.addLayer({ id: 'single', type: 'line', source: 'single', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.rail, 'line-width': wide(1.2, 2.4), 'line-opacity': fade(0.9) } });
+    // the journey picked in 乘車查詢
+    map.addSource('trip', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'trip-edge', type: 'line', source: 'trip', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.paper, 'line-width': wide(8, 18), 'line-opacity': fade(0.95) } }, 'double');
+    map.addLayer({ id: 'trip-line', type: 'line', source: 'trip', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(5, 13), 'line-opacity': fade(0.6) } }, 'double');
+    // the way of the selected train (filled from course.ts): what it has done, what lies ahead, and what is cancelled
+    map.addSource('course', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    const part = (k: string) => ['==', ['get', 'kind'], k] as never, gone = (v: number) => ['interpolate', ['linear'], ['zoom'], 14.6, v, 15.6, 0] as never, round = { 'line-cap': 'round', 'line-join': 'round' } as const;
+    map.addLayer({ id: 'course-done', type: 'line', source: 'course', filter: part('done'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': wide(2.6, 6), 'line-opacity': gone(0.32) } });
+    map.addLayer({ id: 'course-edge', type: 'line', source: 'course', filter: part('ahead'), layout: round, paint: { 'line-color': pal.map.paper, 'line-width': wide(7, 13), 'line-opacity': gone(1) } });
+    map.addLayer({ id: 'course-ahead', type: 'line', source: 'course', filter: part('ahead'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': wide(4, 8), 'line-opacity': gone(1) } });
+    map.addLayer({ id: 'course-off', type: 'line', source: 'course', filter: part('off'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': pal.off, 'line-width': wide(4, 8), 'line-dasharray': [1.2, 1], 'line-opacity': gone(1) } });
     // stretches a current notice closes or disrupts (filled from notices.ts): a wide pale band and a dashed line over the rails
     map.addSource('incident', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'incident-band', type: 'line', source: 'incident', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(9, 22), 'line-opacity': 0.28 } });
     map.addLayer({ id: 'incident-line', type: 'line', source: 'incident', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(3, 6), 'line-dasharray': [1.2, 1] } });
+    // the place picked in 拍車助手
+    map.addSource('spot', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'spot-ring', type: 'circle', source: 'spot', paint: { 'circle-radius': 15, 'circle-color': '#f2bd3b', 'circle-opacity': 0.28, 'circle-stroke-color': '#b4122f', 'circle-stroke-width': 2.5 } });
+    map.addLayer({ id: 'spot-dot', type: 'circle', source: 'spot', paint: { 'circle-radius': 4, 'circle-color': '#b4122f', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } });
   });
-  // the base map follows the theme without reloading tiles
-  const repaint = () => { const m = pal.map, set = (id: string, k: string, v: string) => { if (map.getLayer(id)) map.setPaintProperty(id, k as never, v as never); };
-    set('paper', 'background-color', m.paper); set('wood', 'fill-color', m.wood); set('water', 'fill-color', m.water); set('river', 'line-color', m.water); set('road-minor', 'line-color', m.road); set('road-major', 'line-color', m.road);
-    set('building', 'fill-color', m.building); set('county', 'line-color', m.county); set('double', 'line-color', m.rail); set('double-core', 'line-color', m.paper); set('single', 'line-color', m.rail); };
-  onTheme(() => { if (map.isStyleLoaded()) repaint(); else map.once('idle', repaint); });
   return map;
+}
+/** Paints the base map for a given darkness, 0 day to 1 night, without reloading tiles; a low sun warms it a little. */
+export function paintGround(map: MapLibre, dark: number, low = 0) {
+  const m = ground(dark, low), set = (id: string, k: string, v: string) => { if (map.getLayer(id)) map.setPaintProperty(id, k as never, v as never); };
+  set('paper', 'background-color', m.paper); set('wood', 'fill-color', m.wood); set('water', 'fill-color', m.water); set('river', 'line-color', m.water); set('road-minor', 'line-color', m.road); set('road-major', 'line-color', m.road);
+  set('building', 'fill-color', m.building); set('building-3d', 'fill-extrusion-color', mixColor(m.building, dark > 0.5 ? '#31474f' : '#b9c4c2', 0.45)); set('county', 'line-color', m.county); set('trip-edge', 'line-color', m.paper); set('course-edge', 'line-color', m.paper); set('course-off', 'line-color', scene.off); set('double', 'line-color', m.rail); set('double-core', 'line-color', m.paper); set('single', 'line-color', m.rail);
 }

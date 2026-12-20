@@ -3,27 +3,36 @@ import '@fontsource/barlow-semi-condensed/latin-600.css';
 import './style.css';
 import { $, h } from './dom.ts';
 import { Clock, dateOf, msOf, shift, shortDate } from './clock.ts';
-import { Data, getJson, KINDS, type Run } from './data.ts';
+import { Data, KINDS, type Run } from './data.ts';
 import { createMap } from './map.ts';
 import { MacroView } from './macro.ts';
 import { place } from './place.ts';
+import { CourseLine } from './course.ts';
 import { TimeBar } from './timebar.ts';
 import { legend, searchBox, stationPanel, trainPanel } from './panels.ts';
+import { makeSheet } from './sheet.ts';
+import { kindInfo } from './data.ts';
 import { NoLive } from './live.ts';
 import { install as installCorrections } from './correct.ts';
 import { LiveControl } from './livepanel.ts';
 import { Diagram } from './diagram.ts';
 import { install as installYields, yieldPanel } from './yields.ts';
-import { comparePanel, specialPanel } from './compare.ts';
-import { tripPanel } from './trip.ts';
+import { compareHash, comparePanel } from './compare.ts';
+import { markOf, specialPanel } from './special.ts';
+import { tripHash, tripPanel } from './trip.ts';
+import { pin, spotHash, spotPanel } from './spot.ts';
 import { aboutPanel } from './about.ts';
 import { noticeBar } from './notices.ts';
 import { firstVisit, welcome } from './welcome.ts';
-import { applyTheme, dark, onTheme, setTheme } from './theme.ts';
+import { applyTheme, dark, scene as colours } from './theme.ts';
+import { Sky } from './sky.ts';
+import { Cab } from './cab.ts';
+import { lookMenu } from './look.ts';
 
 applyTheme();
-import type { Formation, Micro } from './micro.ts';
+import type { Micro } from './micro.ts';
 import type { App } from './app.ts';
+import type { GeoJSONSource } from 'maplibre-gl';
 
 const ui = $('#ui'), data = new Data(), clock = new Clock(), params = new URLSearchParams(location.hash.slice(1));
 async function boot() {
@@ -34,54 +43,80 @@ async function boot() {
   const cam = params.get('v')?.split(',').map(Number), camera = cam?.length === 5 && cam.every(Number.isFinite) ? { center: [cam[0], cam[1]] as [number, number], zoom: cam[2], bearing: cam[3], pitch: cam[4] } : undefined;
   const d = params.get('d'), t = params.get('t');
   if (d && data.has(d)) { const [hh, mm, ss] = (t ?? '8:00').split(':').map(Number); clock.set(msOf(d, hh * 3600 + (mm || 0) * 60 + (ss || 0))); }
-  const map = createMap(data.net, camera), busy = new Map<string, number>();
+  let map: ReturnType<typeof createMap>;
+  try { map = createMap(data.net, camera); } catch { ui.append(h('div.loading.error', { role: 'alert' }, h('p', {}, '這個瀏覽器沒有開啟 WebGL 2，畫不出地圖。', h('br'), '請開啟瀏覽器設定裡的「硬體加速」，或改用最新版的 Chrome、Edge、Firefox、Safari。'))); return; }
+  const busy = new Map<string, number>();
   for (const r of data.day(data.dates.at(-1)!).concat(data.day(data.dates[0]))) if (r.kind !== 'local') for (const c of r.train.calls) if (!c.pass) busy.set(c.c, (busy.get(c.c) ?? 0) + 1);
   const macro = new MacroView($('#overlay'), map, data.net, busy);
-  let panelTick: (() => void) | undefined, panelClose: (() => void) | undefined, panelId = '';
+  let panelTick: (() => void) | undefined, panelClose: (() => void) | undefined, panelId = ''; /** The list a train or station was opened from, to go back to. */ let back: { text: string; go: () => void } | null = null;
   const panel = h('aside.panel', { hidden: true }), toastEl = h('p.toast', { role: 'status', hidden: true });
 
+  const isPhone = () => matchMedia('(max-width: 760px)').matches;
   /** Where the camera should look: the 3D train when it is shown, otherwise its place on the national line. */
-  const centreOf = (a: ReturnType<Data['active']>[number]): [number, number] => { const s = app.micro?.shown.find((x) => x.a.run.key === a.run.key); return s ? [s.mid[0] * 360 - 180, (Math.atan(Math.exp((0.5 - s.mid[1]) * 2 * Math.PI)) * 360) / Math.PI - 90] : place(data.net, a.run.train, a.where).p; };
+  const centreOf = (a: ReturnType<Data['active']>[number]): [number, number] => {
+    const s = app.micro?.shown.find((x) => x.a.run.key === a.run.key); if (!s) return place(data.net, a.run.train, a.where).p;
+    // further out the middle of the train, close by its front; on a viaduct the aim is raised to the height of the train
+    const f = 0.5 - 0.44 * Math.max(0, Math.min(1, (map.getZoom() - 16) / 2)), at = (k: 0 | 1 | 2) => s.head[k] + (s.tail[k] - s.head[k]) * f, lat = (Math.atan(Math.exp((0.5 - at(1)) * 2 * Math.PI)) * 360) / Math.PI - 90;
+    const lift = ((at(2) + 2) * Math.tan((map.getPitch() * Math.PI) / 180)) / 111320, b = (map.getBearing() * Math.PI) / 180; return [at(0) * 360 - 180 + (lift * Math.sin(b)) / Math.cos((lat * Math.PI) / 180), lat + lift * Math.cos(b)];
+  };
   /** Keeps what we follow in the part of the map that no panel covers. */
-  const padding = () => { const small = innerWidth <= 760, open = !panel.hidden; return { top: 0, right: 0, left: open && !small ? 362 : 0, bottom: open && small && !diagram.open ? innerHeight * 0.46 : 0 }; };
+  const padding = () => { const small = isPhone(), open = !panel.hidden; return { top: 0, right: 0, left: open && !small ? 362 : 0, bottom: open && small && !diagram.open ? Math.min(panel.offsetHeight, innerHeight * 0.5) : 0 }; };
+  const fitTo = (pts: [number, number][]) => {
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), pad = padding(), now = map.getPadding(); app.follow = false; flyUntil = performance.now() + 900;
+    map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: header.offsetHeight + 40, bottom: pad.bottom + (isPhone() ? 24 : 72) - now.bottom!, left: pad.left + 40 - now.left!, right: 60 }, maxZoom: 13.5, pitch: 0, bearing: 0, duration: 850 });
+  };
   const app: App = {
-    data, clock, map, live: new NoLive(), liveState: null, micro: null, control: null as unknown as LiveControl, ghost: null, selected: null, follow: false, hidden: new Set(),
+    data, clock, map, live: new NoLive(), liveState: null, micro: null, control: null as unknown as LiveControl, sky: null as unknown as Sky, ghost: null, pick: null, spot: null, selected: null, follow: false, hidden: new Set(),
     name: (c) => data.net.stations.get(c)?.n ?? c,
     delayOf: (r) => control.delayOf(r),
     selectRun(r, opts = {}) {
-      app.selected = r?.key ?? null; if (r === null || opts.fly) diagram.highlight.clear();
+      if (opts.near) opts.fly = true; app.selected = r?.key ?? null; if (r === null || opts.fly) diagram.highlight.clear();
       if (!r) return;
       const sec = clock.sec + (r.date === clock.date ? 0 : 86400), on = sec >= r.train.start - 60 && sec <= r.train.end + 60;
       if (!on && opts.fly) { const t0 = r.train.calls[0].dep; clock.set(msOf(shift(r.date, t0 >= 86400 ? 1 : 0), (t0 % 86400) - 20)); app.toast(`已跳到 ${r.train.no} 次發車前`); }
       if (opts.panel !== false) trainPanel(app, r);
-      if (opts.fly) { app.follow = true; const a = data.active(clock.date, clock.sec, app.delayOf).find((x) => x.run.key === r.key); if (a) { flyUntil = performance.now() + 750; map.easeTo({ padding: padding(), center: centreOf(a), zoom: Math.max(map.getZoom(), 11), duration: 700 }); } }
+      if (opts.fly) { app.follow = true; const a = data.active(clock.date, clock.sec, app.delayOf).find((x) => x.run.key === r.key); if (a && opts.near) { const { q } = place(data.net, r.train, a.where), head = (Math.atan2(q[0] * Math.cos((map.getCenter().lat * Math.PI) / 180), q[1]) * 180) / Math.PI, ms = map.getZoom() > 15 ? 900 : 2200; flyUntil = performance.now() + ms + 50; map.flyTo({ padding: padding(), center: centreOf(a), zoom: isPhone() ? 19.2 : 19.8, pitch: 66, bearing: head + 180 + 32, duration: ms }); } else if (a) { flyUntil = performance.now() + 750; map.easeTo({ padding: padding(), center: centreOf(a), zoom: Math.max(map.getZoom(), 11), duration: 700 }); } }
     },
     selectStation(c, opts = {}) { app.follow = false; app.selected = null; stationPanel(app, c); if (opts.fly) map.flyTo({ padding: padding(), center: data.net.stations.get(c)!.p, zoom: Math.max(map.getZoom(), 14), duration: 900 }); },
     open(title, body, opts = {}) {
-      const same = panelId !== '' && panelId === opts.id;
+      const same = panelId !== '' && panelId === opts.id, inner = /^(train|station):/.test(opts.id ?? '');
+      // a train or station opened from a search keeps a way back to it, and its route on the map
+      back = !inner ? null : panelId === 'trip' ? { text: '查詢結果', go: () => tripPanel(app) } : panelId === 'spot' ? { text: '拍車助手', go: () => spotPanel(app) } : panelId === 'special' ? { text: '特殊車', go: () => specialPanel(app, diagram) } : panelId === 'compare' ? { text: '改點比較', go: () => comparePanel(app, diagram) } : back; app.pick = app.spot = null; if (!inner && opts.id !== 'spot') pin(app, null); if (!inner && opts.id !== 'trip') app.route(null);
       if (!same) { const f = panelClose; panelClose = undefined; if (f && !opts.id?.startsWith('train:')) f(); }
       panelId = opts.id ?? ''; panelTick = opts.tick; panelClose = opts.onclose;
       panel.classList.toggle('wide', !!opts.wide);
-      panel.replaceChildren(h('header', {}, h('h2', {}, title), h('button.close', { type: 'button', 'aria-label': '關閉', onclick: () => app.close() }, '×')), h('div.body', {}, body));
-      panel.hidden = false; document.body.classList.add('has-panel');
+      panel.replaceChildren(h('header', {}, back ? h('button.back', { type: 'button', onclick: back.go }, `‹ ${back.text}`) : '', h('h2', {}, title), h('button.close', { type: 'button', 'aria-label': '關閉', onclick: () => app.close() }, '×')), h('div.body', {}, body));
+      sheet.fresh(!same); panel.hidden = false; document.body.classList.add('has-panel');
     },
-    close() { const f = panelClose; panelClose = panelTick = undefined; panelId = ''; panel.hidden = true; document.body.classList.remove('has-panel'); f?.(); },
+    close() { const f = panelClose; panelClose = panelTick = undefined; panelId = ''; back = null; app.pick = app.spot = null; pin(app, null); app.route(null); panel.hidden = true; document.body.classList.remove('has-panel'); f?.(); },
+    route(legs, fit) {
+      const src = map.getSource('trip') as GeoJSONSource | undefined, lines = (legs ?? []).map(({ run, i, j }) => ({ type: 'Feature' as const, properties: { color: kindInfo.get(run.kind)!.color }, geometry: { type: 'MultiLineString' as const, coordinates: run.train.calls.slice(i, j).map((c, k) => data.net.section.get(`${c.c}>${run.train.calls[i + k + 1].c}`)!.s.p) } }));
+      if (!src) { if (legs) map.once('idle', () => app.route(legs, fit)); return; } src.setData({ type: 'FeatureCollection', features: lines });
+      if (fit && lines.length) fitTo(lines.flatMap((f) => f.geometry.coordinates.flat() as [number, number][]));
+    },
+    ride: (r) => cab.enter(r),
+    showCourse() { course.update(trains); const pts = course.points(); if (pts.length) fitTo(pts); },
+    sheet: (level) => sheet.set(level),
+    gallery(id) { import('./gallery.ts').then((m) => m.openGallery(app, id)).catch((e: Error) => app.toast(`車輛圖鑑載入失敗：${e.message}`)); },
     fly(to) { flyUntil = performance.now() + 1100; map.flyTo({ padding: padding(), ...to, duration: 1000 }); },
     toast(text) { toastEl.textContent = text; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3500); },
   };
-  const control = new LiveControl(app), diagram = new Diagram(app), notices = noticeBar(app);
-  app.control = control;
+  const sheet = makeSheet(panel), course = new CourseLine(app), control = new LiveControl(app), diagram = new Diagram(app), notices = noticeBar(app);
+  app.control = control; const sky = (app.sky = new Sky(app)), cab = new Cab(app);
   installCorrections(); installYields(app, diagram);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const bar = new TimeBar(clock, data), leg = legend(app, KINDS);
+  const bar = new TimeBar(clock, data); bar.daylight = () => sky.today(); const leg = legend(app, KINDS, () => specialPanel(app, diagram, 'tour')); macro.mark = (r) => markOf(app, r);
   const stale = dateOf(Date.now()) > shift(dateOf(Date.parse(data.status.lastFetch)), 1);
   const modeText = h('span.mode-live', {}, app.live.label), mode = h('div.mode', {}, h('button', { type: 'button', title: '即時資料設定', onclick: () => control.panel() }, modeText),
     h('button', { type: 'button', title: '資料來源與標示說明', onclick: () => aboutPanel(app) }, h(stale ? 'span.stale' : 'span', {}, `時刻表資料 ${data.status.published.slice(0, 10)}`), '，非臺鐵官方'));
   const showMode = () => { const x = control.status(); if (modeText.textContent !== x.text) modeText.textContent = x.text; modeText.classList.toggle('stale', x.warn); };
   control.onchange = showMode;
-  const diagramBtn = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => diagram.toggle() }, '運行圖');
+  const diagramBtn = h('button.rest', { type: 'button', 'aria-pressed': 'false', onclick: () => { nav.classList.remove('open'); moreBtn.setAttribute('aria-expanded', 'false'); diagram.toggle(); } }, '運行圖');
   diagram.onchange = () => diagramBtn.setAttribute('aria-pressed', String(diagram.open));
-  const nav = h('nav.tools', { 'aria-label': '時刻表工具' }, diagramBtn, h('button', { type: 'button', onclick: () => yieldPanel(app, diagram) }, '待避與交會'), h('button', { type: 'button', onclick: () => specialPanel(app, diagram) }, '今日異動'), h('button', { type: 'button', onclick: () => comparePanel(app, diagram) }, '改點比較'), h('button', { type: 'button', onclick: () => tripPanel(app) }, '乘車查詢'));
+  // on a phone four of them are folded away behind 更多
+  const tool = (spec: 'button' | 'button.rest', text: string, f: () => void) => h(spec, { type: 'button', onclick: () => { nav.classList.remove('open'); moreBtn.setAttribute('aria-expanded', 'false'); f(); } }, text);
+  const moreBtn = h('button.more-tools', { type: 'button', 'aria-expanded': 'false', onclick: () => moreBtn.setAttribute('aria-expanded', String(nav.classList.toggle('open'))) }, '更多');
+  const nav: HTMLElement = h('nav.tools', { 'aria-label': '時刻表工具' }, tool('button', '乘車查詢', () => tripPanel(app)), diagramBtn, tool('button', '今日特殊車', () => specialPanel(app, diagram)), tool('button', '拍車助手', () => spotPanel(app)), tool('button.rest', '車輛圖鑑', () => app.gallery()), moreBtn, tool('button.rest', '待避與交會', () => yieldPanel(app, diagram)), tool('button.rest', '改點比較', () => comparePanel(app, diagram)));
   const glass = h('button.glass', { type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { glassAuto = false; setGlass(!app.micro!.glass); } }, '地面透視');
   let glassAuto = true, microLoading = false, labels: typeof import('./microlabels.ts') | null = null;
   const setGlass = (on: boolean) => {
@@ -94,62 +129,80 @@ async function boot() {
     if (microLoading || map.getZoom() < 13 || !map.isStyleLoaded()) return;
     microLoading = true;
     try {
-      const [m, l, forms] = await Promise.all([import('./micro.ts'), import('./microlabels.ts'), getJson<{ byKind: Record<string, Formation> }>('formations.json')]);
-      labels = l; const layer: Micro = new m.Micro(data, forms as never);
-      map.addLayer(layer as never); app.micro = layer;
+      const [m, l] = await Promise.all([import('./micro.ts'), import('./microlabels.ts')]);
+      labels = l; const layer: Micro = new m.Micro(data, data.rolling);
+      map.addLayer(layer as never); app.micro = layer; sky.onchange((l) => layer.light(l));
     } catch (e) { microLoading = false; app.toast(`3D 畫面載入失敗：${(e as Error).message}`); }
   };
-    const themeBtn = h('button.theme', { type: 'button', title: '深色模式', 'aria-label': '深色模式', 'aria-pressed': String(dark()), onclick: () => setTheme(dark() ? 'light' : 'dark') }, '◐');
-  onTheme((d) => { themeBtn.setAttribute('aria-pressed', String(d)); });
   // the header wraps on narrower screens; what sits below it follows its real height
-  const header = h('header.top', {}, h('h1', {}, '台鐵 Mini 3D'), searchBox(app), nav, themeBtn);
+  const header = h('header.top', {}, h('h1', {}, '台鐵 Mini 3D'), searchBox(app), nav, lookMenu(app));
   new ResizeObserver(() => document.body.style.setProperty('--head', `${Math.round(header.getBoundingClientRect().bottom)}px`)).observe(header);
-  ui.append(glass, header, notices.el, mode, leg.el, diagram.el, panel, bar.el, toastEl);
+  ui.append(glass, header, notices.el, mode, leg.el, diagram.el, panel, cab.el, bar.el, toastEl);
   if (!data.has(clock.date)) { clock.set(msOf(data.dates.at(-1)!, 8 * 3600)); app.toast(`今天的時刻表還沒有資料，先顯示 ${shortDate(data.dates.at(-1)!)}`); }
 
   map.on('dragstart', () => { app.follow = false; });
   map.on('click', (e) => {
-    const hit = macro.hit(e.point.x, e.point.y);
-    if (hit.train) app.selectRun(hit.train.run); else if (hit.station) app.selectStation(hit.station); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
+    if (cab.run) return;
+    const finger = (e.originalEvent as PointerEvent).pointerType === 'touch';
+    if (app.pick) { const { station } = macro.hit(e.point.x, e.point.y, finger, true); if (station) app.pick(station); return; }
+    const hit = macro.hit(e.point.x, e.point.y, finger);
+    if (hit.train) app.selectRun(hit.train.run); else if (app.spot?.([e.lngLat.lng, e.lngLat.lat], hit.station)) return; else if (hit.station) app.selectStation(hit.station); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
   });
-  map.on('mousemove', (e) => { const hit = macro.hit(e.point.x, e.point.y); map.getCanvas().style.cursor = hit.train || hit.station ? 'pointer' : ''; });
+  map.on('mousemove', (e) => { if (cab.run) return; const hit = macro.hit(e.point.x, e.point.y, false, !!app.pick); map.getCanvas().style.cursor = hit.train || hit.station ? 'pointer' : ''; });
 
   let repaintUntil = 0;
   map.on('sourcedata', () => { repaintUntil = performance.now() + 1500; }); // make sure late tiles appear even if the map thinks it is idle
-  let lastUi = 0, lastHash = 0, flyUntil = 0, lastSim = 0;
+  let lastSky = 0, lastUi = 0, lastHash = 0, flyUntil = 0, lastSim = 0;
+  // Only redraw when something can be seen to move: the camera, a setting, or a train by at least a quarter of a pixel.
+  let dirty = true, lastDraw = 0, lastSig = '', trains: ReturnType<Data['active']> = [];
+  map.on('move', () => { dirty = true; }); map.on('resize', () => { dirty = true; }); void document.fonts.ready.then(() => { dirty = true; });
+  const rest = () => { const mpp = (40075016.686 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom()); return clock.ms === lastSim ? 1000 : Math.min(500, (250 * mpp) / (33 * clock.speed)); };
   const frame = (now: number) => {
-    clock.tick(now); control.frame(now);
-    const trains = data.active(clock.date, clock.sec, app.delayOf);
-    if (app.follow && app.selected && now > flyUntil) { const a = trains.find((x) => x.run.key === app.selected); if (a) map.jumpTo({ center: centreOf(a), padding: padding() }); else app.follow = false; }
+    clock.tick(now); control.frame(now); app.micro?.watch(now); if (now - lastSky > 120) { lastSky = now; if (sky.update()) dirty = true; }
+    const sig = `${app.selected}|${app.follow}|${[...app.hidden]}|${dark()}|${app.ghost?.date}${app.ghost?.runs.length}|${data.rolling.version}|${diagram.open}|${cab.run?.key}`;
+    if (dirty || sig !== lastSig || app.micro?.stale || app.micro?.busy || now < flyUntil || now < control.fadeUntil || now - lastDraw >= rest()) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
+    if (diagram.open) diagram.frame(trains);
+    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
+    if (now - lastHash > 1500) { lastHash = now; saveHash(); }
+    requestAnimationFrame(frame);
+  };
+  const scene = (now: number, forced: boolean) => {
+    trains = data.active(clock.date, clock.sec, app.delayOf); const moved = clock.ms !== lastSim, dt = Math.min(60, Math.abs(clock.ms - lastSim) / 1000); lastSim = clock.ms;
+    if (cab.run) cab.steer(trains.find((x) => x.run.key === cab.run!.key), now);
+    else if (app.follow && app.selected && now > flyUntil) { const a = trains.find((x) => x.run.key === app.selected); if (a) map.jumpTo({ center: centreOf(a), padding: padding() }); else app.follow = false; }
     const zoom = map.getZoom(), { micro } = app, ghosts = app.ghost?.date === clock.date ? data.moving(app.ghost.runs, clock.sec) : [];
-    void loadMicro();
+    void loadMicro(); macro.cabin = !!cab.run;
+    course.update(trains); macro.course = course.now && course.marks ? { marks: course.marks, color: colours.kinds[course.now.run.kind] } : null;
     if (micro) {
-      const moved = clock.ms !== lastSim, dt = Math.min(60, Math.abs(clock.ms - lastSim) / 1000); lastSim = clock.ms;
+      micro.course = course.now;
       micro.update(trains, (r) => data.tracks(r).k, app.selected, app.hidden, dt, ghosts);
       const deep = (micro.zones.get(micro.nearest)?.f.platforms ?? []).some((p) => p.z < -3) && micro.nearestKm < 1.5;
       glass.hidden = zoom < 14; if (glassAuto && zoom >= 14 && deep !== micro.glass) setGlass(deep);
       macro.draw(trains, app.selected, app.hidden, 1, zoom >= 14 ? new Set(micro.shown.map((x) => x.a.run.key)) : undefined, zoom >= 14 ? [] : ghosts);
-      if (zoom >= 14) { labels!.microLabels(app, micro, macro); if (moved || micro.busy || app.follow) map.triggerRepaint(); }
+      if (zoom >= 14) { labels!.microLabels(app, micro, macro); if (moved || forced || micro.busy || app.follow) map.triggerRepaint(); }
     } else macro.draw(trains, app.selected, app.hidden, 1, undefined, ghosts);
-    if (diagram.open) diagram.frame(trains);
-    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); const c = new Map<string, number>(); for (const a of trains) c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); leg.update(c); }
-    if (now - lastHash > 1500) { lastHash = now; saveHash(); }
-    requestAnimationFrame(frame);
   };
   const saveHash = () => {
     const c = map.getCenter(), q = new URLSearchParams();
     if (!clock.live) { q.set('d', clock.date); q.set('t', new Date(clock.ms + 288e5).toISOString().slice(11, 19)); }
-    q.set('v', [c.lng.toFixed(5), c.lat.toFixed(5), map.getZoom().toFixed(2), map.getBearing().toFixed(0), map.getPitch().toFixed(0)].join(','));
-    if (app.selected && !app.selected.includes('#')) q.set('train', app.selected.split('/')[1]);
+    if (!cab.run) q.set('v', [c.lng.toFixed(5), c.lat.toFixed(5), map.getZoom().toFixed(2), map.getBearing().toFixed(0), map.getPitch().toFixed(0)].join(','));
+    if (app.selected && !app.selected.includes('#') && panelId !== 'spot' && panelId !== 'compare') q.set('train', app.selected.split('/')[1]);
     else if (panelId.startsWith('station:')) q.set('station', panelId.slice(8));
-    if (diagram.open) q.set('g', diagram.axis.id);
+    const way = panelId === 'trip' ? tripHash() : ''; if (way) q.set('trip', way); if (panelId === 'spot' && spotHash()) q.set('spot', spotHash()); if (panelId === 'compare' && compareHash()) q.set('diff', compareHash());
+    if (diagram.open) q.set('g', diagram.axis.id); if (cab.run) q.set('cab', '1');
     history.replaceState(null, '', `#${q.toString().replaceAll('%2C', ',').replaceAll('%3A', ':')}`);
   };
   addEventListener('hashchange', () => location.reload()); // only fires for links typed or pasted; our own updates use replaceState
   const tr = params.get('train'), st = params.get('station');
-  if (tr) { const r: Run | undefined = data.pick(clock.date, clock.sec, tr, app.delayOf); if (r) app.selectRun(r); } else if (st && data.net.stations.has(st)) app.selectStation(st);
+  if (tr) { const r: Run | undefined = data.pick(clock.date, clock.sec, tr, app.delayOf); if (r && params.get('cab')) map.once('load', () => cab.enter(r)); else if (r) app.selectRun(r); } else if (st && data.net.stations.has(st)) app.selectStation(st); else if (params.get('trip')) tripPanel(app, params.get('trip')!); else if (params.get('spot')) { spotPanel(app, params.get('spot')!); map.once('load', () => spotPanel(app)); } else if (params.get('diff')) { const [x, y] = params.get('diff')!.split('-'); comparePanel(app, diagram, x, y); }
   if (!panel.hidden) map.jumpTo({ center: map.getCenter(), padding: padding() }); // a shared link keeps its subject in the part no panel covers
   const g = params.get('g'); if (g) { diagram.setAxis(g); diagram.toggle(true); }
+  addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement; if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (e.key === 'Escape') { if (cab.run) cab.leave(); else if (nav.classList.contains('open')) nav.classList.remove('open'); else if (!panel.hidden) app.close(); return; }
+    if (t.matches('input, select, textarea')) return;
+    if (e.key === '/') { e.preventDefault(); header.querySelector('input')!.focus(); } else if (e.key === ' ' && !t.matches('button, summary, a')) { e.preventDefault(); clock.toggle(); }
+  });
   Object.assign(window, { __app: app, __macro: macro, __diagram: diagram });
   void control.init().then(() => { if (firstVisit()) welcome(app, control); });
   requestAnimationFrame(frame);

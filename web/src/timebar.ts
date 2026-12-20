@@ -43,6 +43,8 @@ export class TimeBar {
     if (document.activeElement !== this.range || !this.range.matches(':active')) this.range.value = String(Math.floor(sec));
     this.paint(date, sec);
   }
+  /** Sunrise and sunset of the day shown, for the dark bands. */
+  daylight: (() => { rise: number; set: number }) | null = null;
   private count(date: string) {
     if (this.countDate === date) return;
     this.countDate = date; this.counts = Array.from({ length: 289 }, () => 0);
@@ -52,13 +54,17 @@ export class TimeBar {
   private base = document.createElement('canvas');
   private paint(date: string, sec: number) {
     this.count(date);
-    const w = this.canvas.clientWidth, hh = this.canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), key = `${date}${w}x${hh}${pal.paper}`;
+    const w = this.canvas.clientWidth, hh = this.canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), sky = this.daylight?.(), key = `${date}${w}x${hh}${pal.paper}${sky ? Math.round(sky.rise / 120) : ''}`;
     if (!w) return;
     if (this.size !== key) {
       this.size = key;
       for (const c of [this.canvas, this.base]) { c.width = w * dpr; c.height = hh * dpr; }
       const g = this.base.getContext('2d')!, floor = hh - 16, top = 6, max = Math.max(1, ...this.counts);
       g.scale(dpr, dpr); g.clearRect(0, 0, w, hh);
+      if (sky) { // the hours of darkness, with half an hour of twilight
+        const at = (s: number) => (s / 86400) * w, half = 1800; for (const [a, b, c, d] of [[0, sky.rise - half, sky.rise, 0], [sky.set, sky.set + half, 86400, 1]] as const) { const f = g.createLinearGradient(at(a), 0, at(c), 0), full = pal.night, none = 'rgba(0,0,0,0)', mid = (b - a) / (c - a); if (d) { f.addColorStop(0, none); f.addColorStop(mid, full); f.addColorStop(1, full); } else { f.addColorStop(0, full); f.addColorStop(mid, full); f.addColorStop(1, none); } g.fillStyle = f; g.fillRect(at(a), 0, at(c) - at(a), floor); }
+        this.range.title = `日出 ${hms(sky.rise)}，日落 ${hms(sky.set)}`;
+      }
       for (let m = 0; m <= 1440; m += 10) { // 10-minute rules, heavier every half hour and hour, as printed on diagram paper
         const x = Math.round((m / 1440) * (w - 1)) + 0.5, hour = m % 60 === 0;
         if (w < 700 && !hour) continue;
