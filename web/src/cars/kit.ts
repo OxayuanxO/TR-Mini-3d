@@ -7,7 +7,11 @@ export type V2 = [number, number];
 /** Colour (linear), how much sky it mirrors (0 to 1), and how much it shines by itself: up to 1 = lit at night, above 1 = always on. */
 export interface Paint { r: number; g: number; b: number; shine: number; glow: number; /** Lamps: 1 = white at the front of a train, 2 = red at its tail, 3 = white in front and red at the tail; 4 to 6 = the same on the rear end of a car. */ lamp?: number }
 /** A flat convex face. Faces of the shell can be cut by liveries; the others are parts. */
-interface Face { p: V3[]; n: V3[]; m: Paint; uv?: V2[]; shell?: boolean; /** Centre to triangulate from, when neighbours added corners to the edges. */ fan?: Spot }
+interface Face { p: V3[]; n: V3[]; m: Paint; uv?: V2[]; shell?: boolean; /** Centre to triangulate from, when neighbours added corners to the edges. */ fan?: Spot; /** Part of a door that opens. */ leaf?: Leaf }
+/** A door leaf: on which side of the car, how it opens, which way it goes along the car (or which way it points from its hinge), and how far (or where the hinge is). */
+export interface Leaf { side: 1 | -1; how: 'plug' | 'pocket' | 'swing'; dir: 1 | -1; far: number }
+/** A doorway on both sides of the body. */
+export interface Way { x: number; w: number; z0: number; z1: number; two: boolean; how: Leaf['how'] }
 /** Left side, right side, both sides, front, back, top. Sides are drawn in (x, z), ends in (y, z), the top in (x, y). W wraps a side drawing around the nose, U is the underside. */
 export type View = 'L' | 'R' | 'S' | 'F' | 'B' | 'T' | 'W' | 'U';
 type When = (c: V3, n: V3) => boolean;
@@ -83,6 +87,12 @@ const middle = (p: V3[]): V3 => { const s: V3 = [0, 0, 0]; for (const q of p) { 
 
 export class Kit {
   tris: Face[] = [];
+  /** Doorways passengers use. Their leaves are cut out of the finished shell, with whatever livery runs across them. */
+  ways: Way[] = [];
+  /** What the inside of a door looks like. */
+  lining: Paint = tint('#aeb5b6', 0.2, 1.2);
+  /** Cross-section of the last body built. */
+  sec: Sec | null = null;
   readonly lod: 0 | 1 | 2;
   constructor(lod: 0 | 1 | 2) { this.lod = lod; }
   get fine() { return this.lod === 0; }
@@ -104,7 +114,7 @@ export class Kit {
    * `nose` replaces the front by a streamlined one: rows of [distance from the tip, half width, sill, shoulder, roof top, roundness, width at the sill, height of the tuck].
    */
   body(o: { back: number; front: number; sec: Sec; cuts?: number[]; m: Paint; roof?: Paint; floor?: Paint; end?: Paint; face?: (y: number, z: number) => number; rear?: (y: number, z: number) => number; nose?: number[][]; chin?: number; crease?: number }) {
-    const seg = [7, 4, 2][this.lod], cols = [10, 6, 3][this.lod], list: Face[] = [], floor = o.floor ?? M.dark, roof = o.roof ?? o.m, cuts = this.lod === 2 ? [0.45] : o.cuts ?? [0.3, 0.55, 0.8], end = o.end ?? M.dark;
+    this.sec = o.sec; const seg = [7, 4, 2][this.lod], cols = [10, 6, 3][this.lod], list: Face[] = [], floor = o.floor ?? M.dark, roof = o.roof ?? o.m, cuts = this.lod === 2 ? [0.45] : o.cuts ?? [0.3, 0.55, 0.8], end = o.end ?? M.dark;
     const base = outline(o.sec, cuts, seg), full = (h: V2[], x: (y: number, z: number) => number): V3[] => [...h.map(([y, z]): V3 => [x(-y, z), -y, z]), ...h.slice(0, -1).reverse().map(([y, z]): V3 => [x(y, z), y, z])];
     const rings: V3[][] = [full(base, (y, z) => o.back - (o.rear?.(y, z) ?? 0))];
     let tip = base, tipX = (y: number, z: number) => o.front + (o.face?.(y, z) ?? 0);
@@ -130,7 +140,7 @@ export class Kit {
   }
   private static sees(v: View, n: V3) { return v === 'L' ? n[1] > 0.12 : v === 'R' ? n[1] < -0.12 : v === 'S' ? Math.abs(n[1]) > 0.12 : v === 'F' ? n[0] > 0.14 : v === 'B' ? n[0] < -0.14 : v === 'W' ? n[2] > -0.6 : v === 'U' ? n[2] < -0.55 : n[2] > 0.25; }
   /** Paints a convex patch onto the shell. The shell is cut along the patch, so nothing floats and nothing flickers. `when` limits it to parts of the shell. */
-  paint(v: View, poly: V2[], m: Paint, when?: When) {
+  paint(v: View, poly: V2[], m: Paint | Leaf, when?: When) {
     const iu = v === 'F' || v === 'B' ? 1 : 0, iv = v === 'T' || v === 'U' ? 1 : 2; let area = 0, u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
     poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; area += p[0] * q[1] - q[0] * p[1]; u0 = Math.min(u0, p[0]); u1 = Math.max(u1, p[0]); v0 = Math.min(v0, p[1]); v1 = Math.max(v1, p[1]); });
     const pts = area < 0 ? [...poly].reverse() : poly, edges = pts.map((p, i) => [p, pts[(i + 1) % pts.length]] as const).filter(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-5).sort((a, b) => Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1]) - Math.hypot(a[1][0] - a[0][0], a[1][1] - a[0][1])), next: Face[] = [];
@@ -146,7 +156,7 @@ export class Kit {
         inside = side.some((d) => d > 0) ? keep : []; if (inside.length < 3) break;
       }
       if (inside.length < 3) { next.push(t); continue; }
-      next.push(...cut); Kit.piece(inside, m, next);
+      next.push(...cut); if ('how' in m) { const from = next.length; Kit.piece(inside, t.m, next); for (let i = from; i < next.length; i++) next[i].leaf = m; } else Kit.piece(inside, m, next);
     }
     this.tris = next;
   }
@@ -226,9 +236,29 @@ export class Kit {
   /** Moves everything built since `from` to the other end of the car. */
   copyOnly(from: number) { const n = this.tris.length; this.copy(from, 'turn'); this.tris.splice(from, n - from); }
   /** Turns everything built so far by 180 degrees, so the other end can be worked on. */
-  turn() { const f = (p: V3): V3 => [-p[0], -p[1], p[2]]; for (const t of this.tris) { t.p = t.p.map(f); t.n = t.n.map(f); if (t.m.lamp) t.m = { ...t.m, lamp: ((t.m.lamp + 2) % 6) + 1 }; } }
+  turn() { const f = (p: V3): V3 => [-p[0], -p[1], p[2]]; for (const w of this.ways) w.x = -w.x; for (const t of this.tris) { if (t.leaf) t.leaf = { ...t.leaf, side: -t.leaf.side as 1 | -1, dir: -t.leaf.dir as 1 | -1, far: t.leaf.how === 'swing' ? -t.leaf.far : t.leaf.far }; t.p = t.p.map(f); t.n = t.n.map(f); if (t.m.lamp) t.m = { ...t.m, lamp: ((t.m.lamp + 2) % 6) + 1 }; } }
   shift(from: number, d: V3) { for (const t of this.tris.slice(from)) t.p = t.p.map((p): V3 => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
 
+  /** Half width of the body at a height. */
+  wide(z: number): number { const s = this.sec!, zb = s.zb ?? s.z0, n = s.n ?? 3.2, ws = s.ws ?? s.w; if (z < zb) return ws + (s.w - ws) * Math.sin(Math.acos(Math.min(1, Math.max(0, (zb - z) / (zb - s.z0 || 1))))); if (z <= s.zs) return s.w; return s.w * (1 - Math.min(1, (z - s.zs) / (s.zt - s.zs)) ** n) ** (1 / n); }
+  /** Cuts the door leaves out of the shell and gives each its way of moving. */
+  private hang() {
+    for (const w of this.ways) for (const side of [1, -1] as const) {
+      const half = w.two ? w.w / 2 : w.w;
+      for (const dir of w.two ? ([1, -1] as const) : ([w.x >= 0 ? -1 : 1] as const)) {
+        const a = w.two ? (dir > 0 ? w.x : w.x - half) : w.x - half / 2, b = a + half, how = w.how;
+        const leaf: Leaf = { side, how, dir, far: how === 'swing' ? (dir > 0 ? b : a) : half * (how === 'pocket' ? 0.95 : 1) };
+        this.paint(side > 0 ? 'L' : 'R', [[a, w.z0], [b, w.z0], [b, w.z1], [a, w.z1]], leaf);
+        // the edge that meets the other leaf, or the frame
+        const x = dir > 0 ? a : b, mid = Math.min(w.z1 - 0.1, Math.max(w.z0 + 0.1, this.sec!.zb ?? w.z0 + 0.5)), from = this.tris.length, y = (z: number, d: number) => side * (this.wide(z) - d);
+        for (const [c, d] of [[w.z0, mid], [mid, w.z1]]) this.quad([x, y(c, 0.006), c], [x, y(c, 0.04), c], [x, y(d, 0.04), d], [x, y(d, 0.006), d], M.rubber);
+        // its inner face, with the window
+        const zs = [w.z0 + 0.01, mid, w.z1 - 0.01], g = half * 0.24, pane = tint('#93a8b3', 0.5); for (let i = 0; i < 2; i++) this.quad([a, y(zs[i], 0.034), zs[i]], [b, y(zs[i], 0.034), zs[i]], [b, y(zs[i + 1], 0.034), zs[i + 1]], [a, y(zs[i + 1], 0.034), zs[i + 1]], this.lining);
+        const v0 = w.z0 + 0.95, v1 = w.z1 - 0.2; this.quad([a + g, y(v0, 0.042), v0], [b - g, y(v0, 0.042), v0], [b - g, y(v1, 0.042), v1], [a + g, y(v1, 0.042), v1], pane);
+        for (const t of this.tris.slice(from)) t.leaf = leaf;
+      }
+    }
+  }
   /** Puts the corners of neighbouring faces onto every shell edge they touch, so no hairline gaps show between painted patches. */
   private weld() {
     const shell = this.tris.filter((t) => t.shell), seen = new Map<string, V3>(); for (const t of shell) for (const p of t.p) seen.set(`${Math.round(p[0] * 5e3)},${Math.round(p[1] * 5e3)},${Math.round(p[2] * 5e3)}`, p);
@@ -245,12 +275,14 @@ export class Kit {
     }
   }
   raw(): Raw {
-    if (this.fine) this.weld();
+    if (this.lod < 2) this.hang(); if (this.fine) this.weld();
     const n = this.tris.reduce((s, t) => s + (t.fan ? t.p.length : t.p.length - 2) * 3, 0), nv = this.tris.reduce((s, t) => s + t.p.length + (t.fan ? 1 : 0), 0), pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), col = new Uint16Array(nv * 4), fx = new Uint8Array(nv * 4), uv = new Uint16Array(nv * 2), index = new Uint32Array(n), seen = new Map<string, number>(); let used = 0, k = 0;
     for (const t of this.tris) {
-      const put = (p: V3, q: V3, w: V2) => {
-        const nx = Math.round(q[0] * 127), ny = Math.round(q[1] * 127), nz = Math.round(q[2] * 127), key = `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)},${Math.round(p[2] * 1e4)},${nx},${ny},${nz},${t.m.r},${t.m.g},${t.m.shine},${t.m.glow},${t.m.lamp ?? 0},${w[0]},${w[1]}`; let at = seen.get(key);
-        if (at === undefined) { at = used++; seen.set(key, at); pos.set(p, at * 3); nor.set([nx, ny, nz, 0], at * 4); col.set([t.m.r * 65535, t.m.g * 65535, t.m.b * 65535, 65535], at * 4); fx.set([t.m.shine * 255, Math.min(1, t.m.glow / 2) * 255, (t.m.lamp ?? 0) * 40, 0], at * 4); uv.set([w[0] * 65535, w[1] * 65535], at * 2); }
+      const l = t.leaf, hang = l ? (({ plug: 1, pocket: 2, swing: 3 })[l.how] + (l.side < 0 ? 3 : 0)) * 40 : 0;
+      const put = (p: V3, q: V3, uv0: V2) => {
+        const w: V2 = l ? [l.how === 'swing' ? Math.min(1, Math.abs(p[0] - l.far) / 2) : l.far / 2, l.dir > 0 ? 1 : 0] : uv0;
+        const nx = Math.round(q[0] * 127), ny = Math.round(q[1] * 127), nz = Math.round(q[2] * 127), key = `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)},${Math.round(p[2] * 1e4)},${nx},${ny},${nz},${t.m.r},${t.m.g},${t.m.shine},${t.m.glow},${t.m.lamp ?? 0},${hang},${w[0]},${w[1]}`; let at = seen.get(key);
+        if (at === undefined) { at = used++; seen.set(key, at); pos.set(p, at * 3); nor.set([nx, ny, nz, 0], at * 4); col.set([t.m.r * 65535, t.m.g * 65535, t.m.b * 65535, 65535], at * 4); fx.set([t.m.shine * 255, Math.min(1, t.m.glow / 2) * 255, (t.m.lamp ?? 0) * 40, hang], at * 4); uv.set([w[0] * 65535, w[1] * 65535], at * 2); }
         return at;
       }, ids = t.p.map((p, i) => put(p, t.n[i], t.uv?.[i] ?? [0.001, 0.001]));
       if (t.fan) { const c = put(t.fan.p, t.fan.n, [0.001, 0.001]); ids.forEach((a, i) => { index[k++] = c; index[k++] = a; index[k++] = ids[(i + 1) % ids.length]; }); continue; }

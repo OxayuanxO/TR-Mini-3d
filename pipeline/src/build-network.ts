@@ -2,6 +2,8 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as G from './track-graph.ts';
 import type { V, Source, Hit, Path } from './track-graph.ts';
+import { fitPlatform, type Seed } from './fit-platform.ts';
+import { backs, space, type Deck } from './tunnels.ts';
 
 const root = new URL('../../', import.meta.url).pathname, out = `${root}data/rail/`;
 const stationsRaw = G.readRaw('stations.json') as { stationCode: string; stationName: string; stationEName: string; gps: string }[];
@@ -23,7 +25,7 @@ for (const l of lines) for (let i = 1; i < l.stops.length; i++) {
 
 // --- station tracks and platforms
 interface Track { id: number; e: number; x: number; cls: string; plats: { i: number; side: string }[]; y: number }
-interface Platform { ref: string | null; src: 'osm' | 'synthetic'; pts: V[]; z: number; c: V; len: number }
+interface Platform { ref: string | null; src: 'osm' | 'synthetic'; /** More than one where the same platform is drawn in pieces. */ rings: V[][]; z: number; c: V; len: number; /** Direction along which it was measured, and the tracks found beside it. */ u: V; seeds: Seed[] }
 interface Station { code: string; tracks: Track[]; platforms: Platform[]; axis: V; base: V; warn: string[] }
 const axisOf = (pts: V[]): { u: V; c: V; len: number } => {
   let best: [number, V, V] = [0, pts[0], pts[1]];
@@ -43,6 +45,31 @@ G.platforms.forEach((p, i) => {
   if (best) owner.set(i, best);
 });
 
+/** Tracks on both sides of a platform that is drawn as one line between them, when that line is too far from either to be its edge. */
+function halfway(pts: V[], u: V, n: V, c: V): [Hit, Hit] | null {
+  let o = c; for (let i = 1; i < pts.length; i++) { const al = (p: V) => (p[0] - c[0]) * u[0] + (p[1] - c[1]) * u[1], a = al(pts[i - 1]), b = al(pts[i]); if (a <= 0 !== b <= 0) o = G.lerp(pts[i - 1], pts[i], a / (a - b)); }
+  const hits = G.crossSection(o, u, 12), up = hits.find((h) => h.y > 0), down = hits.filter((h) => h.y < 0).at(-1);
+  return up && down && up.y > 3 && -down.y > 3 && up.y - down.y < 14 && up.y - down.y > 6 ? [up, down] : null;
+}
+
+/** Gaps between a platform's outline and the tracks of one kind, at five places along it. */
+const gapsTo = (pts: V[], cross: (o: V, u: V) => number[]) => {
+  const { u, c, len } = axisOf(pts), n: V = [-u[1], u[0]];
+  return [-0.4, -0.2, 0, 0.2, 0.4].map((k) => { const o: V = [c[0] + u[0] * k * len, c[1] + u[1] * k * len], ys = across([pts], o, u, n); if (!ys.length) return Infinity; const lo = Math.min(...ys), hi = Math.max(...ys); return Math.min(Infinity, ...cross(o, u).map((y) => Math.max(lo - y, y - hi))); });
+};
+/** Where outlines cross the line through `o`, measured along `n`. */
+const across = (rings: V[][], o: V, u: V, n: V) => rings.flatMap((l) => l.slice(1).flatMap((q, i) => { const p = l[i], da = (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], db = (q[0] - o[0]) * u[0] + (q[1] - o[1]) * u[1]; if ((da <= 0) === (db <= 0)) return []; const w = G.lerp(p, q, da / (da - db)); return [(w[0] - o[0]) * n[0] + (w[1] - o[1]) * n[1]]; }));
+/** A platform of the high-speed line or another railway: its own rails run closer beside it than TRA's do. */
+const foreign = (pts: V[]) => { const theirs = gapsTo(pts, (o, u) => across(G.otherRail, o, u, [-u[1], u[0]]).filter((y) => Math.abs(y) < 30)), ours = gapsTo(pts, (o, u) => G.crossSection(o, u, 30).map((h) => h.y)); return theirs.filter((d, i) => d < 4 && d < ours[i] - 0.5).length >= 3; };
+/** The same platform drawn twice or in pieces: outlines that lie over each other, at one height, without different numbers. */
+const same = (a: Platform, pts: V[], ref: string | null, z: number) => {
+  if ((a.ref && ref && a.ref !== ref) || Math.abs(a.z - z) > 3) return false;
+  const b = axisOf(pts), [x, y] = a.len < b.len ? [{ u: a.u, c: a.c, len: a.len, r: a.rings }, [pts]] : [{ ...b, r: [pts] }, a.rings]; let on = 0;
+  for (let k = -0.45; k < 0.46; k += 0.1) { const o: V = [x.c[0] + x.u[0] * k * x.len, x.c[1] + x.u[1] * k * x.len], n: V = [-x.u[1], x.u[0]], p = across(x.r, o, x.u, n), q = across(y, o, x.u, n); if (p.length && q.length && Math.min(Math.max(...p), Math.max(...q)) - Math.max(Math.min(...p), Math.min(...q)) > 0.8) on++; }
+  return on >= 3;
+};
+const others: string[] = [];
+
 function buildStation(s: typeof stations[number]): Station {
   const tracks: Track[] = [], platforms: Platform[] = [], warn: string[] = [];
   const add = (h: Hit, i: number, side: string) => {
@@ -50,11 +77,12 @@ function buildStation(s: typeof stations[number]): Station {
     if (same) { if (!same.plats.some((p) => p.i === i)) same.plats.push({ i, side }); const best = same.plats.map((p) => platforms[p.i]).sort((a, b) => b.len - a.len)[0]; if (best === platforms[i]) same.x = h.s; return; }
     tracks.push({ id: 0, e: h.e, x: h.s, cls: e.cls, plats: [{ i, side }], y: 0 });
   };
-  const own = [...owner].filter(([, c]) => c === s.code).map(([i]) => G.platforms[i]);
+  const own = [...owner].filter(([, c]) => c === s.code).map(([i]) => G.platforms[i]).map((p) => ({ p, scrap: axisOf(p.pts).len < 40 })).sort((a, b) => Number(a.scrap) - Number(b.scrap)).map((x) => x.p); // scraps last, so that they join the platform they belong to
   for (const p of own) {
     const { u, c, len } = axisOf(p.pts), n: V = [-u[1], u[0]];
     if (len < 15) continue;
-    const found: { h: Hit; side: string }[] = [];
+    if (!/[臺台]灣?鐵路?/.test(p.tags.operator ?? '') && foreign(p.pts)) { others.push(`${s.name} ${Math.round(len)} m`); continue; }
+    const found: { h: Hit; side: string }[] = [], seeds: Seed[] = [];
     for (const tol of [4.5, 8]) {
       if (found.length) break;
       for (const off of [0, 0.2, -0.2, 0.35, -0.35]) {
@@ -71,19 +99,24 @@ function buildStation(s: typeof stations[number]): Station {
         const left = hits.filter((h) => h.y > mid && h.y < hi + tol)[0], right = hits.filter((h) => h.y < mid && h.y > lo - tol).at(-1);
         for (const [h, side] of [[left, compass(n)], [right, compass([-n[0], -n[1]])]] as [Hit | undefined, string][]) if (h && !found.some((f) => f.side === side)) {
           const e = G.edges[h.e], at = e.len > 60 ? Math.max(Math.min(h.s - (h.along ? 1 : -1) * off * len, e.len - 5), 5) : h.s; // back to the platform centre
-          found.push({ h: { ...h, s: at }, side });
+          found.push({ h: { ...h, s: at }, side }); seeds.push({ p: [o[0] + n[0] * h.y, o[1] + n[1] * h.y], to: h === left ? n : [-n[0], -n[1]] });
         }
       }
     }
     if (!found.length) continue;
     let pts = p.pts;
-    if (G.dist(pts[0], pts.at(-1)!) > 1) { // drawn as a line: give it a 3 m width on the side away from the track
+    const open = G.dist(pts[0], pts.at(-1)!) > 1, mid = open ? halfway(p.pts, u, n, c) : null;
+    if (mid) { // the line runs down the middle of an island: the platform reaches both tracks
+      found.length = 0; found.push({ h: mid[0], side: compass(n) }, { h: mid[1], side: compass([-n[0], -n[1]]) });
+      const up = mid[0].y - 1.7, down = mid[1].y + 1.7; pts = [...pts.map((q): V => [q[0] + n[0] * up, q[1] + n[1] * up]), ...[...pts].reverse().map((q): V => [q[0] + n[0] * down, q[1] + n[1] * down])]; pts.push(pts[0]); seeds.length = 0; for (const h of mid) seeds.push({ p: G.pointAt(G.edges[h.e], h.s).p, to: h.y > 0 ? n : [-n[0], -n[1]] });
+    } else if (open) { // drawn as a line: give it a 3 m width on the side away from the track
       const t = G.pointAt(G.edges[found[0].h.e], found[0].h.s).p, away = Math.sign((c[0] - t[0]) * n[0] + (c[1] - t[1]) * n[1]) || 1;
       pts = [...pts, ...[...pts].reverse().map((q): V => [q[0] + n[0] * 3 * away, q[1] + n[1] * 3 * away]), pts[0]];
     }
-    const i = platforms.push({ ref: G.platformNo(p.tags), src: 'osm', pts, z: 0, c, len }) - 1;
+    const ref = G.platformNo(p.tags), z = G.heightAt(G.edges[found[0].h.e], found[0].h.s), twin = platforms.findIndex((q) => same(q, pts, ref, z));
+    if (twin >= 0) { const q = platforms[twin], rings = [...q.rings, pts]; Object.assign(q, { ref: q.ref ?? ref, rings, seeds: [...q.seeds, ...seeds], ...axisOf(rings.flat()) }); for (const f of found) add(f.h, twin, f.side); continue; }
+    const i = platforms.push({ ref, src: 'osm', rings: [pts], z, c, len, u, seeds }) - 1;
     for (const f of found) add(f.h, i, f.side);
-    platforms[i].z = G.heightAt(G.edges[found[0].h.e], found[0].h.s);
   }
   // Nearest running line gives the station axis (and stands in when OSM has no platform).
   const base: V = platforms.length ? [platforms.reduce((t, p) => t + p.c[0], 0) / platforms.length, platforms.reduce((t, p) => t + p.c[1], 0) / platforms.length] : s.p;
@@ -96,11 +129,11 @@ function buildStation(s: typeof stations[number]): Station {
     const main = cross.filter((h) => G.edges[h.e].cls === 'm').filter((h, _, all) => Math.abs(h.y - all.reduce((m, q) => (Math.abs(q.y) < Math.abs(m.y) ? q : m)).y) < 25);
     const make = (lo: number, hi: number): number => {
       const L = 75, P = (x: number, y: number): V => [base[0] + axis[0] * x + n[0] * y, base[1] + axis[1] * x + n[1] * y], pts = [P(-L, lo), P(L, lo), P(L, hi), P(-L, hi), P(-L, lo)];
-      return platforms.push({ ref: null, src: 'synthetic', pts, z: G.heightAt(G.edges[main[0].e], main[0].s), c: P(0, (lo + hi) / 2), len: 2 * L }) - 1;
+      return platforms.push({ ref: null, src: 'synthetic', rings: [pts], z: G.heightAt(G.edges[main[0].e], main[0].s), c: P(0, (lo + hi) / 2), len: 2 * L, u: axis, seeds: [] }) - 1;
     };
-    const lo = main[0], hi = main.at(-1)!;
-    if (main.length >= 2 && main[1].y - main[0].y > 6.5) { const i = make(main[0].y + 1.7, main[1].y - 1.7); add(main[0], i, compass([-n[0], -n[1]])); add(main[1], i, compass(n)); }
-    else if (main.length) { add(lo, make(lo.y - 5.2, lo.y - 1.7), compass(n)); if (hi !== lo) add(hi, make(hi.y + 1.7, hi.y + 5.2), compass([-n[0], -n[1]])); }
+    const lo = main[0], hi = main.at(-1)!, beside = (i: number, ...l: Hit[]): Seed[] => { const { c } = platforms[i], m = (c[0] - base[0]) * n[0] + (c[1] - base[1]) * n[1]; return l.map((h) => ({ p: G.pointAt(G.edges[h.e], h.s).p, to: h.y > m ? n : [-n[0], -n[1]] })); };
+    if (main.length >= 2 && main[1].y - main[0].y > 6.5) { const i = make(main[0].y + 1.7, main[1].y - 1.7); platforms[i].seeds = beside(i, main[0], main[1]); add(main[0], i, compass([-n[0], -n[1]])); add(main[1], i, compass(n)); }
+    else if (main.length) { const i = make(lo.y - 5.2, lo.y - 1.7); platforms[i].seeds = beside(i, lo); add(lo, i, compass(n)); if (hi !== lo) { const j = make(hi.y + 1.7, hi.y + 5.2); platforms[j].seeds = beside(j, hi); add(hi, j, compass([-n[0], -n[1]])); } }
   }
   // Tracks between or beside the platforms that trains can pass through.
   const lat = (p: V) => (p[0] - base[0]) * n[0] + (p[1] - base[1]) * n[1], known = tracks.map((t) => lat(G.pointAt(G.edges[t.e], t.x).p)), lo = Math.min(0, ...known) - 14, hi = Math.max(0, ...known) + 14;
@@ -114,11 +147,13 @@ const built = new Map(stations.map((s) => [s.code, buildStation(s)]));
 
 // --- platforms are level, so the tracks along them are too: at the height nearest the ground that they have anywhere along the platform
 {
+  const crossings = [...G.nodeTag].filter(([, t]) => t === 'level_crossing' || t === 'crossing').map(([n]) => G.nodePos(n)).filter(Boolean), stops = [...built.values()].flatMap((st) => st.tracks.filter((t) => t.plats.length)), halt = new Map(stops.map((t) => [t.e, t.x]));
+  console.log('tunnel mouths, length of the ramp:', G.dig(stops.map((t) => t.e), (e, s) => { const p = G.pointAt(e, s).p; return (halt.has(e.id) && Math.abs(halt.get(e.id)! - s) < 170) || crossings.some((c) => G.dist(c, p) < 4); }).join('；'));
   const flats: G.Flat[] = [];
   for (const st of built.values()) G.align(st.tracks.filter((t) => t.plats.length).map((t) => t.e));
   for (const st of built.values()) {
     const beside = st.platforms.map((p, i) => {
-      const { u, c, len } = axisOf(p.pts), al = (q: V) => (q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1], off = (q: V) => Math.min(...p.pts.slice(1).map((b, k) => segDist(q, p.pts[k], b)));
+      const { u, c, len } = p, al = (q: V) => (q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1], off = (q: V) => Math.min(...p.rings.flatMap((l) => l.slice(1).map((b, k) => segDist(q, l[k], b))));
       const out: { e: number; s0: number; s1: number }[] = [];
       for (const t of st.tracks) if (t.plats.some((x) => x.i === i)) {
         const wide = Math.max(4, off(G.pointAt(G.edges[t.e], t.x).p) + 1.5), from = new Map<number, number>([[G.edges[t.e].a, t.x], [G.edges[t.e].b, G.edges[t.e].len - t.x]]), seen = new Set([t.e]), q = [...from.keys()];
@@ -134,6 +169,18 @@ const built = new Map(stations.map((s) => [s.code, buildStation(s)]));
   }
   G.settle(flats);
   for (const st of built.values()) st.platforms.forEach((p, i) => { const t = st.tracks.find((x) => x.plats.some((y) => y.i === i)); if (t) p.z = G.heightAt(G.edges[t.e], t.x); });
+}
+
+// --- edges to the normal distance from the rails
+{
+  const far: string[] = [], lost: string[] = []; let n = 0;
+  for (const st of built.values()) for (const p of st.platforms) {
+    const fit = fitPlatform(p.rings, p.c, p.u, p.len, p.z, p.seeds), nm = `${byCode.get(st.code)!.name}${p.ref ?? ''}`;
+    if (!fit) { lost.push(`${nm} 放不下`); continue; }
+    n++; p.rings = [fit.pts]; if (fit.moved > 3) far.push(`${nm} ${fit.moved.toFixed(1)}`); if (fit.lost > 12) lost.push(`${nm} 短 ${Math.round(fit.lost)}/${Math.round(p.len)}`);
+  }
+  console.log(`platforms of other railways left out: ${others.join('、') || 'none'}`);
+  console.log(`platforms laid against their tracks: ${n}; moved over 3 m: ${far.join('、') || 'none'}; shortened: ${lost.join('、') || 'none'}`);
 }
 
 // --- best running path between neighbours, and the hand-over point ("port") in its longest switch-free stretch
@@ -211,9 +258,16 @@ for (const st of built.values()) {
   zones.set(st.code, z);
 }
 
+// --- the main line is the way through a station that does not turn off at any switch; how often a route does
+const heading = (s: number) => { const e = G.edges[s >> 1], n = Math.min(35, e.len), p = G.pointAt(e, s & 1 ? e.len : 0).p, q = G.pointAt(e, s & 1 ? e.len - n : n).p; return Math.atan2(q[1] - p[1], q[0] - p[0]); };
+const bendAt = (s: number, t: number) => { const a = heading(t) - heading(G.rev(s)) - Math.PI; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
+const turnsOff = (s: number, t: number) => { const l = G.next[s]; return l.length > 1 && bendAt(s, t) > Math.min(...l.map((x) => bendAt(s, x))) + 0.02; };
+const diverging = (r: Route) => r.s.reduce((n, s, i) => (i ? n + Number(turnsOff(r.s[i - 1], s)) + Number(turnsOff(G.rev(s), G.rev(r.s[i - 1]))) : 0), 0);
+const DIVERGE = 400; // what one such switch counts for when tracks are handed out
+
 // --- write
 const r6 = (v: number) => Math.round(v * 1e6) / 1e6, r1 = (v: number) => Math.round(v * 10) / 10;
-const ll = (p: V) => { const [lon, lat] = G.unproj(p); return [r6(lon), r6(lat)]; };
+const ll = (p: V) => { const [lon, lat] = G.unproj(p); return [r6(lon), r6(lat)]; }, ll7 = (p: V) => G.unproj(p).map((v) => Math.round(v * 1e7) / 1e7); // a platform edge needs more than the 10 cm of six decimals
 function simplify(pts: V[], tol: number): V[] {
   if (pts.length < 3) return pts;
   const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
@@ -230,10 +284,13 @@ export const pathPoints = (p: { states: number[]; from: number; to: number }): V
   });
   return pts;
 };
-const edgeOut = (e: G.Edge) => {
+const decks: Deck[] = [...built.values()].flatMap((st) => st.platforms.filter((p) => p.z < -1).map((p) => ({ z: p.z, ring: p.rings[0] })));
+const edgeDone = new Map<number, unknown>(), edgeOut = (e: G.Edge) => edgeDone.get(e.id) ?? edgeDone.set(e.id, edgeMade(e)).get(e.id);
+const edgeMade = (e: G.Edge) => {
   const s = new Set(e.cum);
-  if (e.st !== 'g') { for (let x = 60; x < e.len; x += 60) s.add(x); for (const x of G.bends(e)) s.add(x); } // extra points so slopes are visible on long straight spans
-  return { c: e.cls, t: e.st, ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
+  if (e.st !== 'g' || G.isRamp(e)) { for (let x = 60; x < e.len; x += 60) s.add(x); for (const x of G.bends(e)) s.add(x); } // extra points so slopes are visible on long straight spans
+  const w = space(e, decks);
+  return { c: e.cls, t: e.st, ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
 };
 
 rmSync(out, { recursive: true, force: true });
@@ -255,10 +312,11 @@ for (const s of stations) {
   const file = JSON.stringify({
     code: s.code, level: levelOf(s.code), issues: audit.get(s.code)?.issues ?? [], axis: st.axis.map((v) => +v.toFixed(5)), base: ll(st.base),
     tracks: st.tracks.map((t) => ({ id: t.id, e: t.e, x: r1(t.x), c: t.cls, y: r1(t.y), z: r1(G.heightAt(G.edges[t.e], t.x)), plats: t.plats.map((p) => [p.i, p.side]) })),
-    platforms: st.platforms.map((p) => ({ ref: p.ref, src: p.src, z: r1(p.z), len: Math.round(p.len), p: p.pts.map(ll) })),
+    platforms: st.platforms.map((p) => ({ ref: p.ref, src: p.src, z: r1(p.z), len: Math.round(p.len), p: p.rings[0].map(ll7), ...(p.z < -5 ? { b: backs({ z: p.z, ring: p.rings[0] }, decks).map((l) => l.map(ll7)) } : {}) })),
     in: tabs('in'), out: tabs('out'), switches: sw, edges: Object.fromEntries([...used].map((id) => [id, edgeOut(G.edges[id])])),
   });
-  const slim = (w: 'in' | 'out') => Object.fromEntries(Object.entries(z[w]).map(([nb, tab]) => [nb, Object.fromEntries(Object.entries(tab).map(([k, r]) => [k, [r.d, Math.round(r.cost - Math.min(...Object.values(tab).map((q) => q.cost)))]]))]));
+  const price = (r: Route) => r.cost + DIVERGE * diverging(r);
+  const slim = (w: 'in' | 'out') => Object.fromEntries(Object.entries(z[w]).map(([nb, tab]) => [nb, Object.fromEntries(Object.entries(tab).map(([k, r]) => [k, [r.d, Math.round(price(r) - Math.min(...Object.values(tab).map(price)))]]))]));
   // two "tracks" that are pieces of the same rail cannot hold two trains: a route to one runs over the other
   const clash = st.tracks.flatMap((t) => st.tracks.filter((o) => o.id > t.id && [...Object.values(z.in), ...Object.values(z.out)].some((tab) => (tab[t.id] && tab[t.id].s.some((q) => q >> 1 === o.e)) || (tab[o.id] && tab[o.id].s.some((q) => q >> 1 === t.e))) && G.dist(G.pointAt(G.edges[t.e], t.x).p, G.pointAt(G.edges[o.e], o.x).p) < 260).map((o) => [t.id, o.id]));
   yard[s.code] = { t: st.tracks.map((t) => [t.cls, ...t.plats.map((p) => st.platforms[p.i].ref ?? (st.platforms[p.i].src === 'synthetic' ? '*' : '?'))]), in: slim('in'), out: slim('out'), ...(clash.length ? { x: clash } : {}), p: st.tracks.map((t) => ll(G.pointAt(G.edges[t.e], t.x).p)) };

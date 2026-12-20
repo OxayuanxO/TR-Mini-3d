@@ -55,7 +55,7 @@ export class Cab {
     if (app.micro) app.micro.cabin = a.run.key; if (!look.held && now - look.at > 2500) { const k = Math.exp(-dt * 2.2); look.yaw *= k; look.tilt *= k; }
     const sight = app.micro?.ahead(a, app.data.tracks(a.run).k, FAR) ?? null, flat = sight ? null : place(app.data.net, a.run.train, a.where), eye = sight ? lngLat(sight.eye) : flat!.p, z = sight ? Math.max(0, sight.eye[2]) : 0, cos = Math.cos((eye[1] * Math.PI) / 180);
     const to = sight ? lngLat(sight.aim) : [eye[0] + flat!.q[0], eye[1] + flat!.q[1]], slope = sight ? Math.atan2(sight.aim[2] - sight.eye[2], FAR) : 0, heading = Math.atan2((to[0] - eye[0]) * cos, to[1] - eye[1]) + (look.yaw * Math.PI) / 180, down = ((DOWN + look.tilt) * Math.PI) / 180 - slope;
-    this.houses(a, !!sight && sight.eye[2] < -1.5);
+    this.houses(a, !!sight && sight.under > 0.5 && sight.out > 280);
     // aim at the ground ahead, so that the map has a centre to work with
     const reach = Math.max(12, Math.min(90, EYE / Math.tan(Math.max(0.03, down)))), aim = new LngLat(eye[0] + (Math.sin(heading) * reach) / (111320 * cos), eye[1] + (Math.cos(heading) * reach) / 110800), high = EYE + z;
     map.jumpTo({ ...map.calculateCameraOptionsFromTo(new LngLat(eye[0], eye[1]), high, aim, high - Math.tan(Math.max(0.03, down)) * reach), padding: { top: 0, bottom: 0, left: 0, right: 0 } });

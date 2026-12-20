@@ -32,14 +32,17 @@ export type Hinter = (t: Train, i: number) => Hint | null;
 
 interface Event { t: number; i: number; a: number; b: number; stop: boolean; w: number; opts: { k: number; c: number }[]; hint: Hint | null }
 interface State { free: number[]; cost: number; from: State | null; pick: number }
-const FAST = /^11[0-9A-Z]|^1[01]/;
+/** How much a train's straight run matters: limited expresses before 區間快, 區間快 before locals. */
+const rank = (cls: string) => (/^11[01]/.test(cls) ? 1.5 : cls === '1132' ? 1.25 : 1);
+const BARE = 9000; // calling at a track without a platform is the last resort, whoever has to wait
+const SIDING = 900; // a track the map calls a siding is not the main line, however straight it looks
 
 export function candidates(y: Yard, from: string | null, to: string | null, stop: boolean): { k: number; c: number }[] {
   const A = from === null ? null : y.in[from] ?? {}, B = to === null ? null : y.out[to] ?? {}, through: { k: number; c: number }[] = [], back: { k: number; c: number }[] = [];
   y.t.forEach((t, k) => {
     const a = A?.[k], b = B?.[k];
     if ((A && !a) || (B && !b)) return;
-    const c = (a?.[1] ?? 0) + (b?.[1] ?? 0) + (stop && t.length < 2 ? 6000 : 0);
+    const c = (a?.[1] ?? 0) + (b?.[1] ?? 0) + (stop && t.length < 2 ? BARE : 0) + (A && B && t[0] !== 'm' ? SIDING : 0);
     (a && b && a[0] !== b[0] ? back : through).push({ k, c });
   });
   // Changing direction is only possible for a train that stops, and only when no straight way exists.
@@ -56,12 +59,15 @@ export function assign(yards: Record<string, Yard>, trains: Train[], hinter?: Hi
     let opts = memo.get(key);
     if (!opts) memo.set(key, opts = candidates(y, from, to, !c.pass));
     const list = at.get(c.c) ?? at.set(c.c, []).get(c.c)!;
-    list.push({ t: ti, i, a: i === 0 ? Math.min(c.arr, c.dep) - 60 : c.arr - (stop ? 20 : 12), b: last ? Math.max(c.arr, c.dep) + 60 : c.dep + (stop ? 15 : 12), stop, w: !stop ? 2.5 : FAST.test(t.cls) ? 1.5 : 1, opts, hint: hinter?.(t, i) ?? null });
+    list.push({ t: ti, i, a: i === 0 ? Math.min(c.arr, c.dep) - 60 : c.arr - (stop ? 20 : 12), b: last ? Math.max(c.arr, c.dep) + 60 : c.dep + (stop ? 15 : 12), stop, w: !stop ? 3 : rank(t.cls), opts, hint: hinter?.(t, i) ?? null });
   }));
   for (const [code, events] of at) {
     const y = yards[code], n = y.t.length, twin: number[][] = Array.from({ length: n }, () => []);
     for (const [p, q] of y.x ?? []) { twin[p].push(q); twin[q].push(p); }
     events.sort((p, q) => p.a - q.a || p.b - q.b);
+    // A train that stands while another comes and goes, or runs through, makes way: the main line belongs to the one that does not wait.
+    const times = (e: Event) => trains[e.t].calls[e.i];
+    events.forEach((p, x) => { const a = times(p); if (!p.stop) return; for (let y = x + 1; y < events.length && events[y].a < p.b; y++) { const q = events[y], b = times(q); if (b.arr >= a.arr && b.dep <= a.dep && b.dep - b.arr < a.dep - a.arr) { p.w = Math.min(p.w, 0.5); if (q.stop) q.w = Math.max(q.w, 2); } } });
     let beam: State[] = [{ free: new Array(n).fill(-1e9), cost: 0, from: null, pick: -1 }];
     for (const e of events) {
       const next: State[] = [];
@@ -70,7 +76,7 @@ export function assign(yards: Record<string, Yard>, trains: Train[], hinter?: Hi
         for (const { k, c } of e.opts) {
           let busy = s.free[k];
           for (const q of twin[k]) busy = Math.max(busy, s.free[q]);
-          const over = busy - e.a, cost = s.cost + c * e.w + (over > 0 ? 40000 + over * 20 : over > -60 ? (over + 60) * 3 : 0) + (e.hint && !e.hint.tracks.includes(k) ? e.hint.weight : 0), free = s.free.slice();
+          const over = busy - e.a, cost = s.cost + (c >= BARE ? BARE + (c - BARE) * e.w : c * e.w) + (over > 0 ? 40000 + over * 20 : over > -60 ? (over + 60) * 3 : 0) + (e.hint && !e.hint.tracks.includes(k) ? e.hint.weight : 0), free = s.free.slice();
           free[k] = Math.max(free[k], e.b);
           next.push({ free, cost, from: s, pick: k });
         }

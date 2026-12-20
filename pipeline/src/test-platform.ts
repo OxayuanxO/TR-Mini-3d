@@ -1,0 +1,46 @@
+// Platforms: which lights exist, when they show, when doors open, and that the doors of every passenger car can.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { locate, type Call } from '../../shared/engine.ts';
+import { applyPlan } from '../../shared/dispatch.ts';
+import { faces, hasLights, hasStaff, SPACING, standing, warns } from '../../web/src/platform.ts';
+import { mx, my, unit, Zone } from '../../web/src/zone.ts';
+import { isEngine, rawCar, STOCK, type Lod } from '../../web/src/cars/stock.ts';
+import { loadDays } from './archive.ts';
+import { net, planOf, trainsOf } from './plan.ts';
+
+const root = new URL('../../', import.meta.url).pathname, signs = JSON.parse(readFileSync(`${root}data/platform-signs.json`, 'utf8')), code = (n: string) => net.data.stations.find((s) => s.n === n)!.c;
+// the lists name stations that exist; 福隆 has the lights on platform 1 only
+assert.equal(signs.lights.stations.length, 130); for (const c of [...signs.lights.stations, ...signs.staffed.stations, ...Object.keys(signs.lights.only)]) assert(net.stations.has(c), `no station ${c}`);
+assert(hasLights(code('臺北'), '3A')); assert(hasLights(code('福隆'), '1')); assert(hasLights(code('福隆'), '1B')); assert(!hasLights(code('福隆'), '2A')); assert(!hasLights(code('宜蘭'), '1')); assert(hasStaff(code('臺中'))); assert(!hasStaff(code('永靖'))); assert(!hasStaff(code('大慶')));
+
+// every track with a platform finds its edge, on one side, next to the rails
+let edges = 0, lost = 0, spots = 0;
+for (const f of readdirSync(`${root}data/rail/stations`)) {
+  const z = new Zone(JSON.parse(readFileSync(`${root}data/rail/stations/${f}`, 'utf8'))), u = unit(z.f.base[1]), x = mx(z.f.base[0]), y = my(z.f.base[1]), got = faces(z, (p) => [(p[0] - x) / u, -(p[1] - y) / u, p[2]]);
+  for (const t of z.f.tracks) for (const [pi] of t.plats) { edges++; if (!got.some((g) => g.track === t.id && g.plat === pi)) lost++; }
+  for (const g of got) { spots += g.spots.length; for (let i = 1; i < g.spots.length; i++) assert(Math.hypot(g.spots[i][0] - g.spots[i - 1][0], g.spots[i][1] - g.spots[i - 1][1]) >= SPACING * 0.6, `lamps of ${z.code} crowd together`); assert(g.reach[0] + g.reach[1] >= 0); }
+}
+assert(lost <= edges * 0.01, `${lost} of ${edges} platform edges were not found`);
+
+// one stop, second by second
+const run = (arr: number, dep: number): Call => ({ c: '', arr, dep, pass: false, m: 0 }), seen = (c: Call, first = false, last = false) => { const s: string[] = []; for (let t = c.arr - 1; t <= c.dep; t += 0.5) { const v = standing(c, t, first, last), k = v.open ? 'open' : v.go ? 'go' : 'shut'; if (s.at(-1) !== k) s.push(k); } return s.join(); };
+for (const d of [20, 30, 60, 120, 900]) assert.equal(seen(run(1000, 1000 + d)), 'shut,open,shut,go', `a stop of ${d} s`);
+assert.equal(seen(run(1000, 1060), true), 'open,shut,go'); assert.equal(seen(run(1000, 1060), false, true), 'shut,open'); assert.deepEqual(standing({ ...run(1000, 1060), hold: true }, 1030, false, false), { open: false, go: false }); assert.deepEqual(standing(run(1000, 1060), 1058, false, false, true), { open: true, go: false });
+
+// a whole day: the red lights show before every arrival and run-through and never for a train that is leaving; doors are shut whenever it moves
+const v = loadDays().at(-1)!.versions.at(-1)!, trains = applyPlan(trainsOf(v), planOf(v)); let stops = 0, through = 0, short = 0;
+for (const tr of trains) for (let i = 1; i < tr.calls.length - 1; i++) {
+  const c = tr.calls[i], at = (t: number) => { const w = locate(tr, t)!; return warns(tr.calls, w, t, i, 260); };
+  assert(at(c.arr - 20), `${tr.no} comes in to ${c.c} without a warning`); assert(!at(c.arr - 60), `${tr.no} warns too early at ${c.c}`);
+  if (c.pass && !c.hold) { through++; continue; } if (c.hold) continue;
+  stops++; const dwell = c.dep - c.arr; if (dwell < 20) { short++; continue; }
+  assert(!at(c.arr + 4) && !at(c.dep - 1) && !at(c.dep + 5), `${tr.no} warns while it stands or leaves at ${c.c}`); let open = 0; for (let t = c.arr; t <= c.dep; t++) open += +standing(c, t, false, false).open; assert(open >= Math.min(8, dwell * 0.3), `${tr.no} hardly opens its doors at ${c.c}`); assert(!standing(c, c.dep - 4, false, false).open);
+}
+// doors: every car that carries passengers has some on both sides, and they have room to move
+let doors = 0;
+for (const id of Object.keys(STOCK)) for (const lod of [0, 1, 2] as Lod[]) {
+  const r = rawCar(id, lod), side = [0, 0]; for (let i = 3; i < r.fx.length; i += 4) if (r.fx[i]) { side[r.fx[i] > 120 ? 1 : 0]++; assert(r.uv[((i - 3) / 4) * 2] > 0 || r.fx[i] === 120 || r.fx[i] === 240, `${id} has a door that does not move`); }
+  const none = lod === 2 || isEngine(id) || id.startsWith('van-'); assert(none ? !side[0] && !side[1] : side[0] > 0 && side[1] > 0, `${id}/${lod} doors: ${side}`); if (lod === 0 && side[0]) doors++;
+}
+console.log(`platforms: ${edges - lost} of ${edges} edges, ${spots} lamp places; ${stops} stops and ${through} run-throughs light and open in the right order (${short} stops under 20 s); ${doors} car types with doors that open`);

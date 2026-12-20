@@ -7,6 +7,7 @@ import { coach, ppCoach, van } from './coach.ts';
 import { railcar } from './diesel.ts';
 import { e1000, e200, e500, r100, r200 } from './loco.ts';
 import { ck124, ct273 } from './steam.ts';
+import { inside, insideOf } from './inside.ts';
 
 export interface Car { len: number; /** Where the bogies sit, front first. */ at: [number, number]; bogie: BogieKind | null; build: (k: Kit) => void }
 const car = (len: number, pivot: number | [number, number], b: BogieKind | null, build: (k: Kit) => void): Car => ({ len, at: typeof pivot === 'number' ? [pivot, -pivot] : pivot, bogie: b, build });
@@ -38,7 +39,7 @@ const ENGINE = /^(e\d+|r\d+|ct273|ck124)(-|$)/;
 export const numbers = (cars: string[], own?: string[]): string[] => { let n = 0; return own ?? cars.map((c) => { const id = c.replace('!', ''); return ENGINE.test(id) || id.startsWith('van-') ? '' : String(++n); }); };
 export const isEngine = (id: string) => ENGINE.test(id.replace('!', ''));
 export type Lod = 0 | 1 | 2;
-export function rawCar(id: string, lod: Lod): Raw { const k = new Kit(lod); STOCK[id].build(k); return k.raw(); }
+export function rawCar(id: string, lod: Lod): Raw { const k = new Kit(lod), { len, build } = STOCK[id]; build(k); inside(k, insideOf(id), len); return k.raw(); }
 export function rawBogie(kind: BogieKind): Raw { const k = new Kit(0); bogie(k, kind); return k.raw(); }
 /** Everything that can be asked for by name: a car ("e500/0") or a bogie ("bogie:co"). */
 export const raw = (key: string): Raw => (key.startsWith('bogie:') ? rawBogie(key.slice(6) as BogieKind) : rawCar(key.slice(0, -2), +key.slice(-1) as Lod));

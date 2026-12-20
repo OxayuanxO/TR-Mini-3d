@@ -9,9 +9,23 @@ export function carMaterial(look: Look, letters: Texture, ghost = false) {
   const m = new MeshLambertMaterial({ vertexColors: true, map: letters, side: DoubleSide, alphaTest: 0.45, ...(ghost ? { transparent: true, opacity: 0.36, depthWrite: false, alphaTest: 0.1 } : {}) });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, look);
-    s.vertexShader = s.vertexShader.replace('#include <common>', 'attribute vec4 fx;\n#ifdef USE_INSTANCING\nattribute vec3 ends;\n#endif\nvarying vec3 vFx; varying vec3 vAt; varying vec3 vOut; varying float vDeep;\n#include <common>')
+    s.vertexShader = s.vertexShader.replace('#include <common>', 'attribute vec4 fx;\n#ifdef USE_INSTANCING\nattribute vec4 ends;\n#endif\nvarying vec3 vFx; varying vec3 vAt; varying vec3 vOut; varying float vDeep;\n#include <common>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float code = floor(fx.z * 255.0 / 40.0 + 0.5); vec2 both = vec2(1.0, 2.0); vDeep = 0.0; vec4 carAt = vec4(transformed, 1.0); vec3 carN = normal;
+        float code = floor(fx.z * 255.0 / 40.0 + 0.5); vec2 both = vec2(1.0, 2.0); vDeep = 0.0; vec3 carN = normal;
+        #ifdef USE_INSTANCING
+          // door leaves: plug doors move out and along the side, sliding ones go into the wall, hinged ones swing in. ends.w: above 0 the left side is open, below 0 the right
+          int hang = int(fx.w * 255.0 / 40.0 + 0.5);
+          if (hang > 0) {
+            float wall = hang > 3 ? -1.0 : 1.0, open = clamp(ends.w * wall, 0.0, 1.0), way = uv.y > 0.5 ? 1.0 : -1.0, far = uv.x * 2.0; int how = hang > 3 ? hang - 3 : hang;
+            if (how == 1) { transformed.y += wall * 0.075 * smoothstep(0.0, 0.22, open); transformed.x += way * far * smoothstep(0.14, 1.0, open); }
+            else if (how == 2) { transformed.y -= wall * 0.06 * smoothstep(0.0, 0.05, open); transformed.x += way * far * smoothstep(0.0, 1.0, open); }
+            else { float a = 1.5 * smoothstep(0.0, 1.0, open); transformed.x += way * far * (1.0 - cos(a)); transformed.y -= wall * far * sin(a); }
+          }
+        #endif
+        #ifdef USE_MAP
+          if (fx.w > 0.1) vMapUv = vec2(0.001);
+        #endif
+        vec4 carAt = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
           carAt = instanceMatrix * carAt; carN = mat3(instanceMatrix) * carN; both = ends.xy; vDeep = ends.z;
         #endif

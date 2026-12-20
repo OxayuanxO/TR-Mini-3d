@@ -1,16 +1,19 @@
 // The close-up view: tracks, switches, platforms and full-length trains as a three.js layer inside the map.
 import type { Light } from './sky.ts';
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Camera, PerspectiveCamera, RepeatWrapping, Scene, ShapeUtils, SRGBColorSpace, Vector2, WebGLRenderer, type Material } from 'three';
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Camera, PerspectiveCamera, RepeatWrapping, Scene, ShapeUtils, SRGBColorSpace, Vector2, WebGLRenderer, type Material } from 'three';
 import type { CustomLayerInterface, Map as MapLibre } from 'maplibre-gl';
 import type { Call } from '../../shared/engine.ts';
 import type { Active, Data, Kind, Run } from './data.ts';
 import { kindInfo } from './data.ts';
-import { at, mx, my, unit, Zones, type Half, type Leg, type Line, type Zone } from './zone.ts';
+import { at, roofAt, mx, my, unit, Zones, type Half, type Leg, type Line, type Zone } from './zone.ts';
 import { depot } from './cars/depot.ts';
 import { Fleet } from './cars/fleet.ts';
 import { Lamps } from './cars/lamps.ts';
 import { Lineside } from './lineside.ts';
+import { EYE, hall, inTunnel, lay, type Shell } from './tunnel.ts';
 import { setNight } from './cars/material.ts';
+import { Signs } from './signs.ts';
+import { DOOR_TIME, faces, hasStaff, standing, WARN, warns, type Face } from './platform.ts';
 import { STOCK, type Lod } from './cars/stock.ts';
 import type { Rolling } from './rolling.ts';
 import type { Course } from './course.ts';
@@ -23,10 +26,13 @@ export const MICRO_ZOOM = 14;
 const DEPTH = 0.97;
 /** 0 when only icons are shown, 1 when the 3D trains have taken over. */
 export const microMix = (z: number) => Math.max(0, Math.min(1, (z - MICRO_ZOOM) / 0.7));
-export interface Shown { a: Active; head: P3; mid: P3; tail: P3; code: string | null; track: number; len: number; /** Any point of the train, in metres from its rear. */ along: (d: number, o: P3) => P3 }
+export interface Shown { a: Active; head: P3; mid: P3; tail: P3; code: string | null; track: number; len: number; /** How far its doors are open, 0 to 1. */ doors: number; /** Any point of the train, in metres from its rear. */ along: (d: number, o: P3) => P3 }
 
+type Paint = 'bed' | 'rail' | 'plat' | 'wall' | 'lid' | 'tube';
+/** Walls below the ground are seen from the track side only, so the near one never hides the trains. */
+const INNER = FrontSide;
 const BED = { m: '#b9bdb8', s: '#c6c9c2', c: '#b9bdb8', y: '#d2d4cd', p: '#d2d4cd' } as Record<string, string>;
-class Builder {
+export class Builder {
   pos: number[] = []; col: number[] = []; uv: number[] = []; nor: number[] = []; idx: number[] = [];
   private c = new Color();
   /** Flat band along a line. `off` shifts it sideways (left positive). */
@@ -42,10 +48,10 @@ class Builder {
       if (i) { const n = base + i * 2; this.idx.push(n - 2, n - 1, n, n - 1, n + 1, n); }
     });
   }
-  quad(a: number[], b: number[], c: number[], d: number[], hex: string) {
+  quad(a: number[], b: number[], c: number[], d: number[], hex: string, uv?: number[]) {
     const n = this.pos.length / 3, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], k = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...k) || 1;
     this.c.set(hex);
-    for (const p of [a, b, c, d]) { this.pos.push(p[0], p[1], p[2]); this.nor.push(k[0] / l, k[1] / l, k[2] / l); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(0, 0); }
+    for (const [i, p] of [a, b, c, d].entries()) { this.pos.push(p[0], p[1], p[2]); this.nor.push(k[0] / l, k[1] / l, k[2] / l); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(uv?.[i * 2] ?? 0, uv?.[i * 2 + 1] ?? 0); }
     this.idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
   slab(ring: number[][], z: number, h: number, top: string, side: string) {
@@ -65,7 +71,7 @@ class Builder {
   }
 }
 /** Metres east/north/up around a point, so that GPU numbers stay small. */
-class Origin { x: number; y: number; u: number; constructor(lon: number, lat: number) { this.x = mx(lon); this.y = my(lat); this.u = unit(lat); } local(p: P3): P3 { return [(p[0] - this.x) / this.u, -(p[1] - this.y) / this.u, p[2]]; } }
+export class Origin { x: number; y: number; u: number; constructor(lon: number, lat: number) { this.x = mx(lon); this.y = my(lat); this.u = unit(lat); } local(p: P3): P3 { return [(p[0] - this.x) / this.u, -(p[1] - this.y) / this.u, p[2]]; } }
 
 const ballast = () => {
   const c = document.createElement('canvas'); c.width = 64; c.height = 64;
@@ -86,7 +92,7 @@ const ribbonPaint = (opacity: number) => {
 };
 
 interface Tongue { pos: number; want: number; locked: boolean; angles: number[]; p: P3 }
-interface Drawn { zone: Zone; o: Origin; group: Group; under: Group; tongues: Tongue[]; mesh: InstancedMesh | null; dirty: boolean }
+interface Drawn { /** Outline of everything below the ground, in metres: west, south, east, north. */ reach: [number, number, number, number]; zone: Zone; o: Origin; group: Group; under: Group; tongues: Tongue[]; mesh: InstancedMesh | null; dirty: boolean; /** Platform edges, and the unlit lamps standing on them. */ faces: Face[]; posts: Mesh[] }
 interface Span { leg: Leg | null; rev: boolean }
 
 export class Micro implements CustomLayerInterface {
@@ -104,10 +110,10 @@ export class Micro implements CustomLayerInterface {
   /** Above 1, cars switch to simpler models sooner. Rises by itself when frames take too long. */
   thrift = 1; /** Something finished loading, so the picture has to be made again. */ stale = true; private floor = 1; private pace = 0; private last = 0; private held = 0; private drew = false;
   private matrix = new Matrix4(); private origin = new Origin(121, 23.7);
-  private solid!: Record<'bed' | 'rail' | 'plat', Material>; private ghost!: Record<'bed' | 'rail' | 'plat', Material>; private tongueMat!: Material;
+  private solid!: Record<Paint, Material>; private ghost!: Record<Paint, Material>; /** For the inside of a tunnel, seen from the cab. */ private dark!: Record<Paint, Material>; private tongueMat!: Material;
   private data: Data; private rolling: Rolling;
   constructor(data: Data, rolling: Rolling) {
-    this.data = data; this.rolling = rolling; this.zones.onload = () => { this.stale = true; }; this.depot.onready(() => { this.stale = true; });
+    this.data = data; this.rolling = rolling; this.signs = new Signs(this.scene, this.depot.look.eye); this.zones.onload = () => { this.stale = true; }; this.depot.onready(() => { this.stale = true; });
     if (matchMedia('(pointer: coarse)').matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4) this.thrift = this.floor = 1.6;
   }
   /** The set of a train in running order. `back` = the car with the highest number leads. A locomotive goes to the front either way; the coaches behind it keep their places. */
@@ -134,8 +140,8 @@ export class Micro implements CustomLayerInterface {
     this.renderer = new WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
     this.renderer.autoClear = false;
     this.scene.add(this.ambient, this.sun);
-    const tex = ballast(), make = (o: number) => { const x = o < 1 ? { transparent: true, opacity: o, depthWrite: false } : {}; return { bed: new MeshLambertMaterial({ map: tex, vertexColors: true, side: DoubleSide, ...x }), rail: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), plat: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }) }; };
-    this.solid = make(1); this.ghost = make(0.22); this.tongueMat = new MeshBasicMaterial({ color: '#ffffff' });
+    const tex = ballast(), make = (o: number) => { const x = o < 1 ? { transparent: true, opacity: o, depthWrite: false } : {}; return { bed: new MeshLambertMaterial({ map: tex, vertexColors: true, side: DoubleSide, ...x }), rail: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), plat: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), wall: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), lid: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), tube: new MeshBasicMaterial({ vertexColors: true, ...x }) }; };
+    this.solid = make(1); this.ghost = make(0.22); this.dark = { bed: inTunnel(tex), rail: inTunnel(null), plat: inTunnel(null), wall: inTunnel(null, INNER), lid: inTunnel(null, INNER), tube: inTunnel(null, DoubleSide, true) }; this.tongueMat = new MeshBasicMaterial({ color: '#ffffff' });
   }
   private sun = new DirectionalLight('#ffffff', 2.1); private ambient = new AmbientLight('#ffffff', 1.75); private lamps = new Lamps(this.scene); private night = 0; private full = { sun: 2.1, sky: 1.75 };
   /** Lights the scene for a moment of the day: the sun where it stands, its colour when low, a blue half-dark at night with lamps and platforms lit. */
@@ -147,14 +153,18 @@ export class Micro implements CustomLayerInterface {
   }
   private build(z: Zone): Drawn {
     const o = new Origin(z.f.base[0], z.f.base[1]), group = new Group(), under = new Group();
+    const shell: Shell = { walls: new Builder(), lid: new Builder(), lamps: new Builder(), ramp: new Builder(), gate: new Builder(), street: new Builder(), hill: new Builder() }, low = { bed: new Builder(), rail: new Builder() };
     for (const deep of [false, true]) {
       const bed = new Builder(), rail = new Builder(), plat = new Builder();
       for (const [id, l] of z.edges) {
         const e = z.f.edges[id];
         if ((e.t === 't') !== deep || this.owned.has(id) || l.len < 0.1) continue;
-        this.owned.add(id);
-        bed.ribbon(l, o, 1.55, 0.06 + (e.c === 'm' ? 0.03 : 0), e.inf ? '#e8c987' : BED[e.c]);
-        for (const s of [0.5335, -0.5335]) rail.ribbon(l, o, 0.075, 0.3, e.c === 'm' || e.c === 's' || e.c === 'c' ? '#4d5a60' : '#7f8a8d', s);
+        this.owned.add(id); lay(z, id, l, o, shell);
+        const ramp = z.roof.get(id)?.find((x) => x[2] === 3), pieces: [number, number, Builder, Builder][] = ramp ? [[0, ramp[0], bed, rail], [ramp[0], ramp[1], low.bed, low.rail], [ramp[1], l.len, bed, rail]] : [[0, l.len, bed, rail]], slab = e.w?.k === 'box';
+        for (const [from, to, on, steel] of pieces) if (to - from > 0.05) {
+          on.ribbon(l, o, slab ? 1.3 : 1.55, 0.06 + (e.c === 'm' ? 0.03 : 0), e.inf ? '#e8c987' : slab ? '#a3a59f' : BED[e.c], 0, from, to);
+          for (const s of [0.5335, -0.5335]) steel.ribbon(l, o, 0.075, 0.3, e.c === 'm' || e.c === 's' || e.c === 'c' ? '#4d5a60' : '#7f8a8d', s, from, to);
+        }
         if (e.t === 'b') for (let s = 0; s < l.len; s += 12) { // deck edges and piers under elevated track
           const p = o.local(at(l, s, [0, 0, 0])), q = o.local(at(l, Math.min(l.len, s + 12), [0, 0, 0])), dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy) || 1, nx = (-dy / d) * 2.1, ny = (dx / d) * 2.1;
           for (const k of [1, -1]) plat.quad([p[0] + nx * k, p[1] + ny * k, p[2] - 1.3], [q[0] + nx * k, q[1] + ny * k, q[2] - 1.3], [q[0] + nx * k, q[1] + ny * k, q[2] + 0.25], [p[0] + nx * k, p[1] + ny * k, p[2] + 0.25], '#d5dad6');
@@ -168,11 +178,14 @@ export class Micro implements CustomLayerInterface {
         const edge: Line = { p: new Float64Array(p.p.flatMap(([lon, lat]) => [mx(lon), my(lat), p.z])), cum: new Float64Array(p.p.length), len: 0 };
         for (let i = 1; i < p.p.length; i++) edge.cum[i] = edge.cum[i - 1] + Math.hypot(ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]);
         edge.len = edge.cum[edge.cum.length - 1];
-        plat.ribbon(edge, o, 0.16, 1.18, made ? '#c89b3c' : '#f0b91f');
+        plat.ribbon(edge, o, 0.16, 1.18, made ? '#c89b3c' : '#f0b91f'); if (p.b) hall(p, z.f.axis, o, shell);
       }
       const parts: ['bed' | 'rail' | 'plat', Builder][] = [['bed', bed], ['rail', rail], ['plat', plat]];
       for (const [k, b] of parts) { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData.k = k; (deep ? under : group).add(m); } }
     }
+    const add = (b: Builder, k: Paint, to: Group, mark: object = {}) => { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData = { k, ...mark }; to.add(m); } };
+    add(shell.walls, 'wall', under); add(shell.lid, 'lid', under, { inside: true }); add(shell.lamps, 'tube', under); add(shell.ramp, 'wall', group, { keep: true }); add(shell.gate, 'wall', group, { keep: true, inside: true }); add(low.bed, 'bed', group, { keep: true }); add(low.rail, 'rail', group, { keep: true });
+    for (const [b, mark] of [[shell.street, 'street'], [shell.hill, 'hill']] as const) { const m = b.mesh(this.street); if (m) { m.frustumCulled = false; m.renderOrder = -40; m.userData = { [mark]: true }; group.add(m); } }
     // Switch tongues: a pointer that swings to the leg that is set.
     const tongues = z.f.switches.map((s): Tongue => {
       const p = o.local([mx(s.p[0]), my(s.p[1]), s.z]);
@@ -184,10 +197,59 @@ export class Micro implements CustomLayerInterface {
       const b = new Builder(); b.slab([[0, -0.42], [11, -0.16], [11, 0.16], [0, 0.42]], 0.4, 0.14, '#ffffff', '#ffffff');
       mesh = new InstancedMesh(b.mesh(this.tongueMat)!.geometry, this.tongueMat, tongues.length); mesh.frustumCulled = false; group.add(mesh);
     }
-    const d: Drawn = { zone: z, o, group, under, tongues, mesh, dirty: true };
+    // Lamps on the platforms, unlit: red glass in the floor, and a post with the departure light at the end trains leave from.
+    const edges = faces(z, (p) => o.local(p)), posts: Mesh[] = [], disc = (p: P3, r: number): number[][] => Array.from({ length: 6 }, (_, i) => [p[0] + r * Math.cos((i * Math.PI) / 3), p[1] + r * Math.sin((i * Math.PI) / 3)]);
+    for (const deep of [false, true]) {
+      const b = new Builder();
+      for (const f of edges) {
+        if (z.f.platforms[f.plat].z < -1 !== deep) continue; if (f.warned) for (const p of f.spots) { b.slab(disc(p, 0.12), p[2], 0.035, '#9aa2a3', '#7b8485'); b.slab(disc(p, 0.085), p[2] + 0.03, 0.012, '#7d1f1c', '#7d1f1c'); }
+        if (hasStaff(z.code)) for (const e of [0, 1] as const) if (this.leaves(z, f, e)) {
+          const p = f.ends[e], [ux, uy] = f.way[e], k = e ? -1 : 1, q = (a: number, c: number): number[] => [p[0] + ux * a - uy * c, p[1] + uy * a + ux * c], box = (r: number) => [q(-r, -r), q(r, -r), q(r, r), q(-r, r)];
+          b.slab(box(0.045), p[2], 2.05, '#7d878a', '#8d979a'); b.slab(box(0.17), p[2] + 2.0, 0.4, '#23292b', '#23292b'); const lens = (i: number): number[] => [...q(k * 0.18, 0.12 * Math.cos((i * Math.PI) / 4)), p[2] + 2.2 + 0.12 * Math.sin((i * Math.PI) / 4)];
+          for (const [c, g] of [[0, 3], [3, 4], [4, 7]]) b.quad(lens(c), lens(c === 0 ? 1 : c === 3 ? 0 : 5), lens(c === 0 ? 2 : c === 3 ? 7 : 6), lens(g), '#1d4b34');
+        }
+      }
+      const m = b.mesh(this.solid.rail); if (m) { m.frustumCulled = false; m.userData.k = 'rail'; posts.push(m); (deep ? under : group).add(m); }
+    }
+    const reach: Drawn['reach'] = [Infinity, Infinity, -Infinity, -Infinity]; for (const m of under.children) if (m instanceof Mesh) { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox!; reach[0] = Math.min(reach[0], b.min.x); reach[1] = Math.min(reach[1], b.min.y); reach[2] = Math.max(reach[2], b.max.x); reach[3] = Math.max(reach[3], b.max.y); }
+    const d: Drawn = { reach, zone: z, o, group, under, tongues, mesh, dirty: true, faces: edges, posts };
     this.scene.add(group, under);
     this.drawn.set(z.code, d);
     return d;
+  }
+  /** Does anything leave this platform edge towards its rear (0) or front (1) end? */
+  private leaves(z: Zone, f: Face, end: 0 | 1) { return Object.values(z.f.out).some((t) => t[f.track] && (t[f.track][0] === f.dir) === (end === 1)); }
+  private signs: Signs; private swing = new Map<string, number>(); /** No flashing for people who asked for less motion. */ private calm = matchMedia('(prefers-reduced-motion: reduce)');
+  /** Is this train being kept where it is, rather than running to its timetable? */
+  private kept(a: Active) { return (this.data.rate?.(a.run) ?? 1) < 0.2; }
+  /** The platform a train stands at: which side of it, going the way it leaves (or came, at its last station). */
+  private berth(a: Active, i: number, k: Int8Array): { face: Face; side: 1 | -1; same: boolean } | null {
+    const c = a.run.train.calls, d = this.drawn.get(c[i].c), face = d?.faces.find((f) => f.track === k[i]); if (!face) return null; const { f } = d!.zone, r = i < c.length - 1 ? f.out[c[i + 1].c + (c[i + 1].alt ? '~' : '')]?.[k[i]] : f.in[c[i - 1]?.c + (c[i].alt ? '~' : '')]?.[k[i]]; if (!r) return null;
+    const same = r[0] === face.dir; return { face, side: (same ? face.side : -face.side) as 1 | -1, same };
+  }
+  /** Turns on the red edge lights for every train about to come in (until it stands) or run through (until its tail is past), not for leaving; and the departure light for one ready to leave. */
+  private light_(trains: Active[], tracksOf: (r: Run) => Int8Array, selected: string | null, hidden: Set<Kind>, zoom: number, running: boolean, cab: boolean, depth: number) {
+    this.signs.begin(); if (zoom < 15.4) return; const red = new Map<Face, Drawn>(), green = new Map<Face, { d: Drawn; end: 0 | 1 }>(), lit = !running || this.calm.matches || performance.now() % 1000 < 560;
+    for (const a of trains) {
+      if (hidden.has(a.run.kind) && a.run.key !== selected) continue; const { calls } = a.run.train, { where: w, t } = a, i = w.kind === 'run' ? w.from : w.at; let k: Int8Array | null = null;
+      for (let j = i; j < calls.length && (j === i || calls[j].arr - t < WARN); j++) {
+        const d = this.drawn.get(calls[j].c); if (!d?.faces.length) continue; k ??= tracksOf(a.run); const edges = d.faces.filter((f) => f.track === k![j]); if (!edges.length || this.kept(a)) continue;
+        if (warns(calls, w, t, j, this.consist(this.rolling.of(a.run).id, false).len / 2 + Math.max(...edges[0].reach))) for (const f of edges) red.set(f, d);
+        if (j === i && i < calls.length - 1 && hasStaff(d.zone.code) && (w.kind === 'stop' ? standing(calls[i], t, i === 0, false).go : !calls[i].pass && !calls[i].hold && t - calls[i].dep < 6)) this.ready(green, a, i, k, d); // stays on while it pulls away
+      }
+    }
+    const put = (d: Drawn, p: P3, up: number, colour: 'red' | 'green') => { const deep = p[2] < 0.2, u = d.o.u / this.origin.u; if (cab && depth < -2.5 && !deep) return; this.signs.add((d.o.x - this.origin.x) / this.origin.u + p[0] * u, -(d.o.y - this.origin.y) / this.origin.u + p[1] * u, p[2] + up, colour, deep && !this.glass && !cab ? 0.35 : 1); };
+    if (lit) for (const [f, d] of red) if (f.warned) for (const p of f.spots) put(d, p, 0.06, 'red');
+    for (const [f, { d, end }] of green) { const p = f.ends[end], [ux, uy] = f.way[end], k = end ? -0.2 : 0.2; put(d, [p[0] + ux * k, p[1] + uy * k, p[2]], 2.2, 'green'); }
+    this.signs.end(this.centreW * this.scale, this.map.getPixelRatio());
+  }
+  /** Unseen, but hides what lies below the street beside a ramp. */
+  private street = new MeshBasicMaterial({ colorWrite: false, side: INNER });
+  private ready(to: Map<Face, { d: Drawn; end: 0 | 1 }>, a: Active, i: number, k: Int8Array, d: Drawn) { const b = this.berth(a, i, k); if (b) to.set(b.face, { d, end: b.same ? 1 : 0 }); }
+  /** How far the doors of a train are open, moving at the pace of real doors, and on which side: above 0 left, below 0 right. */
+  private doors(a: Active, i: number, k: Int8Array, dt: number): number {
+    const c = a.run.train.calls, b = a.where.kind === 'stop' ? this.berth(a, i, k) : null, want = b && standing(c[i], a.t, i === 0, i === c.length - 1, this.kept(a)).open ? 1 : 0, was = this.swing.get(a.run.key) ?? want, now = a.where.kind === 'run' ? 0 : was + Math.sign(want - was) * Math.min(Math.abs(want - was), dt / DOOR_TIME);
+    if (this.swing.size > 600) this.swing.clear(); this.swing.set(a.run.key, now); return b ? now * b.side : 0;
   }
   /** Which stations to have ready: those in view and everything next to them. */
   private ensure() {
@@ -223,20 +285,22 @@ export class Micro implements CustomLayerInterface {
     const a = z.f.in[c[i - 1].c + (c[i].alt ? '~' : '')]?.[k[i]], b = z.f.out[c[i + 1].c + (c[i + 1].alt ? '~' : '')]?.[k[i]];
     return !!a && !!b && a[0] !== b[0];
   }
-  private sampler(run: Run, a: Active, k: Int8Array): { at: (s: number, o: P3) => P3; s: number; legs: { l: Leg; off: number }[] } | null {
+  private sampler(run: Run, a: Active, k: Int8Array): { at: (s: number, o: P3) => P3; /** What is over the track there, see Roof. */ roof: (s: number) => number; s: number; legs: { l: Leg; off: number }[] } | null {
     const c = run.train.calls, w = a.where, i = w.kind === 'run' ? w.from : Math.min(w.at, c.length - 2), end = w.kind === 'stop' && w.at === c.length - 1, now = this.span(run, i, k).leg;
     if (!now) return null;
     const prev = i > 0 && !this.turns(run, i, k) ? this.span(run, i - 1, k).leg : null, next = i + 2 < c.length && !this.turns(run, i + 1, k) ? this.span(run, i + 1, k).leg : null;
     const on = (l: Leg, s: number, o: P3): P3 => (s < 0 ? at(l.a.ext, l.a.ext.len + s, o) : s <= l.a.len ? at(l.a, s, o) : s <= l.len ? at(l.b, s - l.a.len, o) : at(l.b.ext, s - l.len, o));
     const s = end ? now.len : w.kind === 'run' ? w.frac * now.len : 0;
     const legs = [{ l: now, off: 0 }]; if (next) legs.push({ l: next, off: now.len }); if (prev) legs.push({ l: prev, off: -prev.len });
-    return { s, legs, at: (x, o) => (x < 0 && prev ? on(prev, prev.len + x, o) : x > now.len && next ? on(next, x - now.len, o) : on(now, x, o)) };
+    const over = (l: Leg, s: number) => (s <= l.a.len ? roofAt(l.a, s) : roofAt(l.b, s - l.a.len));
+    return { s, legs, roof: (x) => (x < 0 && prev ? over(prev, prev.len + x) : x > now.len && next ? over(next, x - now.len) : over(now, x)), at: (x, o) => (x < 0 && prev ? on(prev, prev.len + x, o) : x > now.len && next ? on(next, x - now.len, o) : on(now, x, o)) };
   }
 
   /** Where the driver of a train looks from and to: mercator x/y and metres, or null while its tracks are not here yet. */
-  ahead(a: Active, k: Int8Array, far: number): { eye: P3; aim: P3 } | null {
+  ahead(a: Active, k: Int8Array, far: number): { eye: P3; aim: P3; /** How dark it is around: 0 under the sky, 1 well inside a tunnel. */ under: number; /** Metres to the light ahead, when in a tunnel. */ out: number } | null {
     const path = this.sampler(a.run, a, k); if (!path) return null; const i = a.where.kind === 'run' ? a.where.from : a.where.at, front = path.s + this.consist(this.rolling.of(a.run).id, (a.run.train.dir === 1) !== this.turned(a.run, i, k)).len / 2 - 1.4;
-    return { eye: path.at(front, [0, 0, 0]), aim: path.at(front + far, [0, 0, 0]) };
+    const shut = (s: number) => path.roof(s) % 3 !== 0, under = [0, 8, 16, 24, 32].reduce((n, d) => n + (shut(front - d) ? 0.2 : 0), 0); let out = 0; if (shut(front)) while (out < 600 && shut(front + out)) out += 15;
+    return { eye: path.at(front, [0, 0, 0]), aim: path.at(front + far, [0, 0, 0]), under, out };
   }
   /** How far the picture is raised so that a cab in a tunnel stays above the map's ground, which cannot be seen from below. */
   private lift = 0; private side: Lineside | null = null;
@@ -253,8 +317,8 @@ export class Micro implements CustomLayerInterface {
     if (this.main) { const e = this.main.elements; this.centreW = e[3] * this.origin.x + e[7] * this.origin.y + e[15]; this.scale = (512 * 2 ** zoom) / (40075016.686 * Math.cos((c.lat * Math.PI) / 180)); }
     this.fleet.begin(); this.lamps.begin(); const back = this.hull, T0: P3 = [0, 0, 0], T1: P3 = [0, 0, 0];
     const { origin } = this, wants = new Map<string, { d: number; leg: number }>(), m = new Matrix4(), p: P3 = [0, 0, 0], q: P3 = [0, 0, 0], b = this.map.getBounds(), pad = 0.004;
-    const own = this.cabin ? trains.find((x) => x.run.key === this.cabin) : undefined, sight = own ? this.ahead(own, tracksOf(own.run), 10) : null, cab = !!sight, depth = sight ? sight.eye[2] : 0; this.lift = Math.max(0, -depth);
-    { const dim = cab ? Math.max(0, Math.min(1, (-depth - 0.4) / 2.6)) : 0; this.sun.intensity = this.full.sun * (1 - 0.95 * dim); this.ambient.intensity = this.full.sky + (Math.min(this.full.sky, 0.5) - this.full.sky) * dim; } // no daylight in a tunnel
+    const own = this.cabin ? trains.find((x) => x.run.key === this.cabin) : undefined, sight = own ? this.ahead(own, tracksOf(own.run), 10) : null, cab = !!sight, depth = sight ? sight.eye[2] : 0, inside = !!sight && sight.under > 0.5, gloom = sight ? sight.under * (sight.out && sight.out < 420 ? Math.max(0, (sight.out - 300) / 120) : 1) : 0; this.lift = Math.max(0, -depth);
+    { const dim = sight ? sight.under * (0.25 + 0.75 * gloom) : 0; this.sun.intensity = this.full.sun * (1 - 0.95 * dim); this.ambient.intensity = this.full.sky + (Math.min(this.full.sky, 0.5) - this.full.sky) * dim; } // no daylight in a tunnel
     for (const [order, a] of [...trains, ...ghosts].entries()) {
       const old = order >= trains.length;
       if (hidden.has(a.run.kind) && a.run.key !== selected) continue;
@@ -265,38 +329,42 @@ export class Micro implements CustomLayerInterface {
       const set = this.consist(this.rolling.of(a.run).id, (a.run.train.dir === 1) !== this.turned(a.run, i, k)), total = set.len, mid = path.at(path.s, [0, 0, 0]), lon = mid[0] * 360 - 180, lat = (Math.atan(Math.exp((0.5 - mid[1]) * 2 * Math.PI)) * 360) / Math.PI - 90;
       if (lon < b.getWest() - pad || lon > b.getEast() + pad || lat < b.getSouth() - pad || lat > b.getNorth() + pad) continue;
       let front = path.s + total / 2; const mine = !old && a.run.key === this.cabin;
+      const doors = old ? 0 : this.doors(a, i, k, dt);
       if (!old) { // lamps
-        path.at(front, T0); const nose = Math.max(this.night, T0[2] < -2.5 ? 1 : 0); if (nose > 0.03 && this.view(T0, 40).seen) this.lamps.front(this.pose(back, origin.local(T0), origin.local(path.at(front - 8, T1)), 8), nose, !mine);
-        path.at(path.s - total / 2, T1); const end = Math.max(this.night, T1[2] < -2.5 ? 1 : 0); if (end > 0.03 && this.view(T1, 4).seen) this.lamps.tail(this.pose(back, origin.local(path.at(path.s - total / 2 + 8, T0)), origin.local(T1), 0), end);
+        path.at(front, T0); const nose = Math.max(this.night, path.roof(front) % 3 ? 1 : 0); if (nose > 0.03 && this.view(T0, 40).seen) this.lamps.front(this.pose(back, origin.local(T0), origin.local(path.at(front - 8, T1)), 8), mine && inside ? nose * 0.4 : nose, !mine);
+        path.at(path.s - total / 2, T1); const end = Math.max(this.night, path.roof(path.s - total / 2) % 3 ? 1 : 0); if (end > 0.03 && this.view(T1, 4).seen) this.lamps.tail(this.pose(back, origin.local(path.at(path.s - total / 2 + 8, T0)), origin.local(T1), 0), end);
       }
       if (mine) {
         const eye = origin.local(path.at(front - 1.4, T0)); this.side ??= new Lineside(this.scene); const now = path.legs[0].l.len, next = path.legs.find((x) => x.off > 0);
-        this.side.draw({ s: front, at: (x) => origin.local(path.at(x, T1)), zeros: [...path.legs.filter((x) => x.off < 0).map((x) => x.off), 0, ...(next ? [now] : [])], stops: [0, now, ...(next ? [now + next.l.len] : [])], wired: this.wired(a.run, i) }, [eye[0], eye[1], eye[2] + 2.9], Math.max(0, Math.min(1, (-depth - 0.4) / 2.6)), this.night);
+        this.side.draw({ s: front, at: (x) => origin.local(path.at(x, T1)), zeros: [...path.legs.filter((x) => x.off < 0).map((x) => x.off), 0, ...(next ? [now] : [])], stops: [0, now, ...(next ? [now + next.l.len] : [])], roof: path.roof, wired: this.wired(a.run, i) }, [eye[0], eye[1], eye[2] + 2.9], gloom, this.night); EYE.value.set(eye[0], eye[1], eye[2] + 2.9);
       }
       for (const [n, u] of set.units.entries()) {
         const s = front - u.len / 2, way = u.flip ? -1 : 1, [fa, ra] = STOCK[u.id].at; front -= u.len; path.at(s + way * fa, p); path.at(s + way * ra, q);
         const see = this.view([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], u.len / 2); if (!see.seen) continue;
         const size = (see.px * 20) / this.thrift, lod: Lod = old ? (size > 60 ? 1 : 2) : size > 110 ? 0 : size > 30 ? 1 : 2, A = origin.local(p), B = origin.local(q);
         this.pose(m, A, B, -ra);
-        const deep = p[2] < -2.5 ? 1 : 0; if ((mine && n === 0) || (cab && depth < -2.5 && p[2] > depth + 6)) continue; // the driver sits in this one; from a tunnel nothing above can be seen
+        const deep = p[2] < -2.5 && path.roof(s) % 3 ? 1 : 0; if ((mine && n === 0) || (inside && depth < -2.5 && p[2] > depth + 6 && path.roof(s) === 0 && gloom > 0)) continue; // the driver sits in this one; from a tunnel nothing above can be seen
         const lead = n === 0, end = n === set.units.length - 1, f = lead && !u.flip ? 1 : end && u.flip ? 2 : 0, r = lead && u.flip ? 1 : end && !u.flip ? 2 : 0;
-        if (this.fleet.car(u.id, lod, old, m, f, r, deep) !== 0 || !STOCK[u.id].bogie) continue;
+        if (this.fleet.car(u.id, lod, old, m, f, r, deep, doors * way) !== 0 || !STOCK[u.id].bogie) continue;
         for (const x of [fa, ra]) { path.at(s + way * x + 0.8, T0); path.at(s + way * x - 0.8, T1); this.fleet.bogie(u.id, old, this.pose(back, origin.local(T0), origin.local(T1), 0.8)); }
       }
       if (old) { this.ghosts.push({ a, mid }); continue; } // ghosts set no switches
-      const rear = path.s - total / 2; this.shown.push({ a, len: total, along: (d, o) => path.at(rear + d, o), head: path.at(path.s + total / 2, [0, 0, 0]), mid, tail: path.at(path.s - total / 2, [0, 0, 0]), code: a.where.kind === 'stop' ? calls[i].c : null, track: a.where.kind === 'stop' ? k[i] : -1 });
+      const rear = path.s - total / 2; this.shown.push({ a, len: total, doors, along: (d, o) => path.at(rear + d, o), head: path.at(path.s + total / 2, [0, 0, 0]), mid, tail: path.at(path.s - total / 2, [0, 0, 0]), code: a.where.kind === 'stop' ? calls[i].c : null, track: a.where.kind === 'stop' ? k[i] : -1 });
       // Switches: set before the train arrives, held until its tail has cleared. The nearest train decides.
       const v = a.where.kind === 'run' ? a.where.speed : 0, ahead = total / 2 + Math.max(180, v * 45), take = (h: Half, start: number) => { for (const x of h.sw) { const d = start + x.at - path.s; if (d > ahead || d < -total / 2 - 12) continue; const key = `${h.zone.code}/${x.i}`, far = Math.abs(d), old = wants.get(key); if (!old || far < old.d) wants.set(key, { d: far, leg: x.leg }); } };
       const starting = a.where.kind === 'stop' && a.t < calls[i].dep - 40;
       for (const { l, off } of path.legs) { if (starting && off >= 0 && i < calls.length - 1 && path.s === 0) continue; take(l.a, off); take(l.b, off + l.a.len); }
       if (starting && i > 0) { const l = this.span(a.run, i - 1, k).leg; if (l) { take(l.a, -l.len); take(l.b, -l.len + l.a.len); } }
     }
-    this.fleet.end(); this.lamps.end(this.scale); if (!cab) this.side?.hide();
+    this.light_(trains, tracksOf, selected, hidden, zoom, dt > 0, cab, depth); this.fleet.end(); this.lamps.end(this.scale); if (!cab) this.side?.hide();
     const col = new Color();
     for (const d of this.drawn.values()) {
       d.group.position.set((d.o.x - origin.x) / origin.u, -(d.o.y - origin.y) / origin.u, 0); d.group.scale.setScalar(d.o.u / origin.u);
-      d.under.position.copy(d.group.position); d.under.scale.copy(d.group.scale); d.group.visible = !cab || depth > -2.5; d.under.visible = !cab || depth < 1.5;
-      for (const [g, set] of [[d.group, this.glass && !cab ? this.ghost : this.solid], [d.under, this.glass || cab ? this.solid : this.ghost]] as const) for (const o of g.children) if (o instanceof Mesh && o.userData.k) o.material = set[o.userData.k as 'bed'];
+      d.under.position.copy(d.group.position); d.under.scale.copy(d.group.scale); d.group.visible = gloom < 1 || depth > -2.5; { // only what can be in the picture
+        const [x0, y0, x1, y1] = sight ? (([x, y]) => [x - 800, y - 800, x + 800, y + 800])(d.o.local(sight.eye)) : (([p, q]) => [p[0], p[1], q[0], q[1]])([d.o.local([mx(b.getWest()), my(b.getSouth()), 0]), d.o.local([mx(b.getEast()), my(b.getNorth()), 0])]), [u0, v0, u1, v1] = d.reach;
+        d.under.visible = u0 < x1 + 60 && u1 > x0 - 60 && v0 < y1 + 60 && v1 > y0 - 60; }
+      for (const [g, set] of [[d.group, this.glass && !cab ? this.ghost : this.solid], [d.under, cab ? this.dark : this.glass ? this.solid : this.ghost]] as const) for (const o of g.children) if (o instanceof Mesh) { const u = o.userData as { k?: Paint; keep?: boolean; inside?: boolean; street?: boolean; hill?: boolean }; if (u.k) o.material = (u.keep ? this.solid : set)[u.k]; if (u.inside) o.visible = cab; if (u.street) o.visible = cab || !this.glass; if (u.hill) o.visible = cab; }
+      const [lon, lat] = d.zone.f.base, here = zoom > 17 && lon > b.getWest() - 0.005 && lon < b.getEast() + 0.005 && lat > b.getSouth() - 0.005 && lat < b.getNorth() + 0.005; for (const m of d.posts) m.visible = here;
       if (!d.mesh) continue;
       d.mesh.visible = zoom > 16;
       if (!d.mesh.visible) continue;

@@ -9,7 +9,7 @@ interface Side { doors: number[]; w: number; z0: number; z1: number; win: [numbe
 /** Double doors and windows along both sides. */
 function openings(k: Kit, o: Side) {
   for (const [x, w] of o.win) { pane(k, x, w, o.wz[0], o.wz[1], o.r, { frame: o.frame ?? M.rubber, edge: 0.035 }); if (k.fine && o.bar && w > 0.7) k.rect('S', x - w / 2, x + w / 2, o.wz[1] - 0.3, o.wz[1] - 0.27, M.steel); }
-  for (const x of o.doors) { door(k, x, o.w, o.z0, o.z1, { m: o.leaf, two: true, win: [o.w / 2 - 0.26, ...(o.dz ?? [1.95, 2.8])] as [number, number, number], half: o.half, r: 0.03, seam: o.seam ?? M.dark }); if (o.top && k.fine) k.rect('S', x - o.w / 2, x + o.w / 2, o.z1 - 0.12, o.z1 - 0.01, o.top); if (k.fine) k.rect('S', x - o.w / 2 - 0.12, x + o.w / 2 + 0.12, o.z1 + 0.08, o.z1 + 0.095, M.grey); }
+  for (const x of o.doors) { door(k, x, o.w, o.z0, o.z1, { m: o.leaf, two: true, win: [o.w / 2 - 0.26, ...(o.dz ?? [1.95, 2.8])] as [number, number, number], half: o.half, r: 0.03, seam: o.seam ?? M.dark, opens: 'pocket' }); if (o.top && k.fine) k.rect('S', x - o.w / 2, x + o.w / 2, o.z1 - 0.12, o.z1 - 0.01, o.top); if (k.fine) k.rect('S', x - o.w / 2 - 0.12, x + o.w / 2 + 0.12, o.z1 + 0.08, o.z1 + 0.095, M.grey); }
 }
 const beads = (k: Kit, x0: number, x1: number, zs: number[], m: Paint, w = 0.022) => { if (k.fine) for (const z of zs) k.rect('S', x0, x1, z - w / 2, z + w / 2, m); };
 const roof = (k: Kit, h: number, zt: number, m: Paint, x1 = h) => roofRibs(k, -h + 0.1, x1 - 0.1, [-0.85, -0.5, 0.5, 0.85], (y) => zt - 0.035 * y * y * 2, m, 0.04);

@@ -2,11 +2,26 @@
 import { loadDays } from './archive.ts';
 import { net, planOf, trainsOf, yards } from './plan.ts';
 import { applyPlan, settle } from '../../shared/dispatch.ts';
-import { assign } from '../../shared/yard.ts';
+import { assign, candidates, platformOf } from '../../shared/yard.ts';
+import { events } from '../../shared/events.ts';
 import { hms, locate, type Train } from '../../shared/engine.ts';
 const nm = (c: string) => net.stations.get(c)!.n;
 const days = loadDays(), dates = process.argv.slice(2).length ? process.argv.slice(2) : [...new Map(days.map((d) => [d.versions.at(-1)!.trains.join(), d.date])).values()].slice(0, 8);
 let fail = 0;
+// Main lines as published (platform tables of the stations' Chinese Wikipedia articles, read 2026-12-20): a train running through takes this platform's track, or one without a platform.
+const code = (n: string) => net.data.stations.find((s) => s.n === n)!.c, MAIN: [string, string, string, string | null, string | null][] = [['宜蘭', '四城', '二結', '2', '1'], ['瑞芳', '四腳亭', '猴硐', '2', '2'], ['隆田', '林鳳營', '拔林', '1', '1'], ['斗六', '石榴', '斗南', '1', '2'], ['員林', '大村', '永靖', '1', '2'], ['二水', '田中', '林內', null, '1'], ['新市', '南科', '永康', '1', null], ['楠梓', '橋頭', '新左營', '1', '2']];
+for (const [n, a, b, down, up] of MAIN) for (const [from, to, want] of [[a, b, down], [b, a, up]] as const) {
+  const y = yards[code(n)], best = candidates(y, code(from), code(to), false).reduce((p, q) => (q.c < p.c ? q : p)), got = platformOf(y.t[best.k]); if (got !== want || (y.t[best.k][0] !== 'm' && n !== '楠梓')) { // OSM tags 楠梓's northbound main line as a siding
+    console.log(`正線不符：${n} ${from}往${to} 選了 ${got ?? '無月台'}，應為 ${want ?? '無月台'}`); fail++; }
+}
+/** Trains that wait belong on the siding, the one overtaking or running through on the main line. Counts where it came out the other way round. */
+const sides = (trains: Train[], got: ReturnType<typeof assign>) => {
+  const best = (t: Train, i: number, stop: boolean) => { const c = t.calls[i], l = candidates(yards[c.c], i ? t.calls[i - 1].c + (c.alt ? '~' : '') : null, i < t.calls.length - 1 ? t.calls[i + 1].c + (t.calls[i + 1].alt ? '~' : '') : null, stop); return l.length > 1 ? l.reduce((p, q) => (q.c < p.c ? q : p)).k : -1; };
+  let overtakes = 0, wrong = 0, through = 0, off = 0; const list: string[] = [];
+  for (const e of events(net, trains)) if (e.kind === 'overtake') { overtakes++; const g = trains[e.go], b = best(g, e.gi, !g.calls[e.gi].pass); if (b >= 0 && got[e.go].k[e.gi] !== b && got[e.wait].k[e.wi] === b) { wrong++; list.push(`${nm(e.c)} ${trains[e.wait].no} 等 ${g.no}`); } }
+  trains.forEach((t, ti) => t.calls.forEach((c, i) => { if (!c.pass || c.hold || !i || i === t.calls.length - 1) return; const b = best(t, i, false); if (b < 0) return; through++; if (got[ti].k[i] !== b) off++; }));
+  return { overtakes, wrong, through, off, list };
+};
 for (const date of dates) {
   const v = days.find((d) => d.date === date)!.versions.at(-1)!, raw = trainsOf(v), trains = applyPlan(raw, planOf(v)), t0 = performance.now(), got = assign(yards, trains), ms = performance.now() - t0;
   let official = 0, backwards = 0, none = 0, noPlat = 0, reverse = 0, stops = 0; const clash: string[] = [], bare: string[] = [], lost: string[] = [];
@@ -30,6 +45,8 @@ for (const date of dates) {
   }
   const left = settle(net, yards, trains).before;
   console.log(date, { trains: trains.length, assignMs: Math.round(ms), stops, official, backwards, conflicts: left, none, noPlatform: noPlat, reverse, sameTrack: clash.length, close });
+  const s = sides(trains, got); console.log(`  待避：${s.overtakes} 次，其中 ${s.wrong} 次等候的車停在正線；通過 ${s.through} 次，其中 ${s.off} 次不走正線`); if (s.list.length) console.log('  等候的車停在正線：', s.list.slice(0, 8).join('；'));
+  if ((s.overtakes > 100 && s.wrong > s.overtakes * 0.06) || (s.through > 500 && s.off > s.through * 0.02)) fail++;
   if (clash.length) console.log('  同股道：', clash.slice(0, 14).join('；')); if (bare.length) console.log('  無月台：', bare.slice(0, 8).join('；')); if (lost.length) console.log('  無進路：', lost.slice(0, 8).join('；')); if (near.length) console.log('  間距過近：', near.join('；'));
   // A few special excursion trains cannot be fitted; anything beyond that means a regression.
   // Official times must never move and every train needs a way through: those stop a deployment. Leftover clashes between estimated

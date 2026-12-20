@@ -1,5 +1,5 @@
 // Parts that many vehicles share: bogies, roof gear, underfloor boxes, couplers, gangways, doors and windows.
-import { Kit, M, round, tint, type Paint, type V2, type V3 } from './kit.ts';
+import { Kit, M, round, tint, type Leaf, type Paint, type V2, type V3 } from './kit.ts';
 
 export const mirror = (f: (s: 1 | -1) => void) => { f(1); f(-1); };
 /** Outline of the front view moved to the left (1) or right (-1) half. */
@@ -19,15 +19,15 @@ export function panes(k: Kit, x0: number, x1: number, n: number, w: number, z0: 
   for (let i = 0; i < n; i++) pane(k, x0 + w / 2 + step * i, w, z0, z1, r, o);
 }
 /** Passenger door: one leaf or two, with windows, seams and a sill plate. `half` is the body half width. */
-export function door(k: Kit, x: number, w: number, z0: number, z1: number, o: { m?: Paint; two?: boolean; win?: [number, number, number]; r?: number; seam?: Paint; view?: 'L' | 'R' | 'S'; frame?: Paint; half?: number; glass?: Paint; handle?: boolean; wr?: number } = {}) {
-  const v = o.view ?? 'S'; if (k.lod === 2) return;
+export function door(k: Kit, x: number, w: number, z0: number, z1: number, o: { m?: Paint; two?: boolean; win?: [number, number, number]; r?: number; seam?: Paint; view?: 'L' | 'R' | 'S'; frame?: Paint; half?: number; glass?: Paint; handle?: boolean; wr?: number; /** Passengers use it, so it opens at stations. */ opens?: Leaf['how'] } = {}) {
+  const v = o.view ?? 'S'; if (k.lod === 2) return; if (o.opens) k.ways.push({ x, w, z0, z1, two: !!o.two, how: o.opens });
   if (o.frame) k.rect(v, x - w / 2 - 0.07, x + w / 2 + 0.07, z0, z1 + 0.07, o.frame, (o.r ?? 0.06) + 0.05);
   if (k.fine) k.rect(v, x - w / 2 - 0.022, x + w / 2 + 0.022, z0 - 0.01, z1 + 0.022, o.seam ?? M.rubber, o.r ?? 0.06);
   if (o.m) k.rect(v, x - w / 2, x + w / 2, z0, z1, o.m, o.r ?? 0.05);
   else if (k.fine) k.rect(v, x - w / 2, x + w / 2, z0, z1, tint('#e9ecec', 0.2), o.r ?? 0.05);
   const [ww, a, b] = o.win ?? [0.42, 1.9, 2.75];
   if (o.two) { if (k.fine) k.rect(v, x - 0.011, x + 0.011, z0, z1, M.rubber); for (const s of [-1, 1]) pane(k, x + (s * w) / 4, ww, a, b, 0.09, { view: v, glass: o.glass }); } else pane(k, x, ww, a, b, o.wr ?? 0.14, { view: v, glass: o.glass });
-  if (k.fine && o.half) for (const s of v === 'S' ? [1, -1] : v === 'L' ? [1] : [-1]) { k.box(x - w / 2, x + w / 2, s > 0 ? o.half - 0.02 : -o.half - 0.05, s > 0 ? o.half + 0.05 : -o.half + 0.02, z0 - 0.05, z0 - 0.015, M.grey); if (o.handle) k.box(x + w / 2 - 0.13, x + w / 2 - 0.1, s > 0 ? o.half : -o.half - 0.025, s > 0 ? o.half + 0.025 : -o.half, 1.75, 2.0, M.bright); }
+  if (k.fine && o.half) for (const s of v === 'S' ? [1, -1] : v === 'L' ? [1] : [-1]) { k.box(x - w / 2, x + w / 2, s > 0 ? o.half - 0.02 : -o.half - 0.05, s > 0 ? o.half + 0.05 : -o.half + 0.02, z0 - 0.05, z0 - 0.015, M.grey); if (o.handle) { const from = k.tris.length, dir = x >= 0 ? -1 : 1; k.box(x + w / 2 - 0.13, x + w / 2 - 0.1, s > 0 ? o.half : -o.half - 0.025, s > 0 ? o.half + 0.025 : -o.half, 1.75, 2.0, M.bright); if (o.opens) for (const t of k.tris.slice(from)) t.leaf = { side: s as 1 | -1, how: o.opens, dir, far: o.opens === 'swing' ? x + (dir * w) / 2 : o.opens === 'pocket' ? w * 0.95 : w }; } }
 }
 /** Louvres on a vertical side plane at y = ±half. */
 export function louvre(k: Kit, x0: number, x1: number, z0: number, z1: number, half: number, n: number, m: Paint = M.dark, flat = true) {

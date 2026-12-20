@@ -25,7 +25,7 @@ export function ppCoach(k: Kit, kind: 't' | 'h' | 'c' | 'bike' | 'family' = 't')
     pane(k, X(3.5), 0.78, 2.12, 2.82, 0.16); sash(k, X(6.5), 0.86, 2.06, 2.86); pane(k, X(8.85), 2.2, 2.1, 2.84, 0.12); pane(k, X(11.45), 1.95, 2.1, 2.84, 0.12); if (kind === 'family') for (const [x, w] of [[13.75, 1.4], [15.7, 1.2], [17.35, 0.95]] as Win[]) pane(k, X(x), w, 2.1, 2.84, 0.12);
     else if (k.fine) for (const x of [11.0, 13.6, 14.6, 16.1]) k.rect('S', X(x) - 0.14, X(x) + 0.14, 3.06, 3.19, M.dark, 0.02);
   } else { for (const [x, w] of ends) pane(k, x, w, 2.2, 2.82, 0.12); for (const [x, w] of seats) pane(k, x, w, 2.12, 2.84, 0.14); }
-  for (const s of [1, -1]) door(k, s * (h - 1.15), 0.8, 1.06, 3.02, { m: kind === 'family' ? tint('#f4f1e8', 0.2) : tint('#aaa8a3', 0.34), win: [0.42, 2.02, 2.84], half: 1.45, r: 0.04, wr: 0.1, seam: M.dark, handle: true });
+  for (const s of [1, -1]) door(k, s * (h - 1.15), 0.8, 1.06, 3.02, { m: kind === 'family' ? tint('#f4f1e8', 0.2) : tint('#aaa8a3', 0.34), win: [0.42, 2.02, 2.84], half: 1.45, r: 0.04, wr: 0.1, seam: M.dark, handle: true, opens: 'plug' });
   if (k.fine) { k.rect('S', 2.3, 2.95, 2.9, 3.03, M.black, 0.02); k.text('自強', [2.62, 1.462, 2.965], [-1, 0, 0], [0, 0, 1], 0.09, M.led); k.text('自強', [2.62, -1.462, 2.965], [1, 0, 0], [0, 0, 1], 0.09, M.led); k.letters({ t: '35PPT1127', h: '35PPH1322', c: '35PPC1417', bike: '40PPM2523', family: '40PPP2508' }[kind], -2.4, 1.68, 1.45, 0.11, tint('#3f4a52')); for (const z of [1.14, 1.25, 1.36, 1.55, 1.66, 1.77]) if (kind !== 'family') k.rect('S', -h, h, z - 0.006, z + 0.006, tint('#8d8c87', 0.3), 0, (c) => Math.abs(c[0]) < h - 1.6); }
   hoods(k, h, HOOD, 3.6); under(k, [[-5.0, -3.0, 'g'], [-2.6, -0.4, 'b'], [0, 1.4, 'w'], [1.8, 3.4, 'g'], [3.7, 4.9, 'b']], 1.0, tint('#4c4b48', 0.08)); gangway(k, h, 1, 3.05); gangway(k, -h, -1, 3.05); if (k.lod) farBogies(k, [7, -7]);
 }
@@ -43,7 +43,7 @@ export function coach(k: Kit, kind: Coach, no = 0) {
   const wins: Win[] = kind === 'blue' ? Array.from({ length: 13 }, (_, i): Win => [-7.2 + i * 1.2, 0.74]) : kind === 'formosa' ? [[7.1, 0.7], [4.9, 1.75], [2.45, 1.75], [0, 1.75], [-2.45, 1.75], [-4.9, 1.75], [-7.1, 0.7]] : kind === 'future' ? [[7.35, 0.7], [5.75, 1.45], [3.85, 1.45], [1.95, 1.45], [0.05, 1.45], [-1.85, 1.45], [-3.75, 1.45], [-5.65, 1.45], [-7.35, 0.7]] : [[7.3, 0.6], ...Array.from({ length: 8 }, (_, i): Win => [5.75 - i * 1.64, 1.22]), [-7.3, 0.6]], wz: V2 = kind === 'blue' ? [2.06, 2.84] : [2.16, 2.86];
   if (kind === 'formosa') scenery(k, h, no);
   if (kind === 'blue') for (const [x, w] of wins) sash(k, x, w, ...wz); else for (const [x, w] of wins) pane(k, x, w, ...wz, kind === 'formosa' ? 0.06 : 0.1, { frame: kind === 'future' ? M.black : M.rubber });
-  for (const s of [1, -1]) door(k, s * (h - 0.95), 0.74, 1.04, 2.98, { m: { chukuang: ORG, blue: tint('#195890', 0.24), future: INK, formosa: PALE[no][0] }[kind], win: kind === 'blue' ? [0.4, 2.06, 2.8] : [0.36, 1.95, 2.84], half: 1.43, r: 0.03, wr: 0.06, seam: M.dark, handle: true });
+  for (const s of [1, -1]) door(k, s * (h - 0.95), 0.74, 1.04, 2.98, { m: { chukuang: ORG, blue: tint('#195890', 0.24), future: INK, formosa: PALE[no][0] }[kind], win: kind === 'blue' ? [0.4, 2.06, 2.8] : [0.36, 1.95, 2.84], half: 1.43, r: 0.03, wr: 0.06, seam: M.dark, handle: true, opens: kind === 'blue' ? 'swing' : 'plug' });
   if (kind === 'future') for (const s of [1, -1]) k.rect('S', s * (h - 0.95) - 0.37, s * (h - 0.95) + 0.37, 1.04, 1.93, RED);
   brakes(k, h - 1.4);
   if (k.fine) {

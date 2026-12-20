@@ -223,6 +223,30 @@ export function align(ids: number[]): void {
   for (const st of ['b', 't'] as const) { const all = [...new Set(ids.map((id) => structure.get(id)).filter((x) => x?.st === st))] as Structure[]; if (all.length > 1) shape(st, all.flatMap((x) => x.edges)); }
 }
 const GRADE = 0.03;
+// --- cut-and-cover tunnels: the rails are already below the street at the mouth, at the bottom of an open ramp
+const MOUTH = 7.2, RAMP = 330;
+const boxes = new Set<Structure>(), boxed = new Set<number>(), ramps = new Map<number, { da: number; db: number; far: number; grade: number }>(), mouths = new Map<number, number>();
+export const isBox = (e: Edge) => boxed.has(e.id);
+export const isRamp = (e: Edge) => ramps.has(e.id);
+export const structureLength = (e: Edge) => structure.get(e.id)!.edges.reduce((t, x) => Math.max(t, x.len), 0) + structure.get(e.id)!.edges.filter((x) => x.cls === 'm').reduce((t, x) => t + x.len, 0) / 2;
+/** `stops` are underground platform tracks: the tunnels they are in are city tunnels. `level` tells where a track has to be at street level. Returns a line of text for each mouth. */
+export function dig(stops: number[], level: (e: Edge, s: number) => boolean): string[] {
+  for (const id of stops) if (edges[id].st === 't' && structureLength(edges[id]) > 600) boxes.add(structure.get(id)!);
+  for (const x of boxes) for (const e of x.edges) boxed.add(e.id);
+  const ends = [...new Set([...boxes].flatMap((x) => x.edges.flatMap((e) => [e.a, e.b])))].filter((n) => starts.get(n)!.some((x) => edges[x >> 1].st !== 't')), out: string[] = [];
+  while (ends.length) {
+    const group = [ends.pop()!]; for (const g of group) for (let i = ends.length - 1; i >= 0; i--) if (dist(pos.get(g)!, pos.get(ends[i])!) < 150) group.push(...ends.splice(i, 1)); // all tracks of one mouth
+    const from = new Map(group.map((n) => [n, 0])), q = [...group], seen = new Set<number>(); let far = RAMP;
+    for (let i = 0; i < q.length; i++) for (const x of starts.get(q[i])!) {
+      const e = edges[x >> 1], d = from.get(q[i])!, to = endNode(x); if (e.st === 't' || d >= far) continue; if (e.st === 'b') { far = Math.min(far, d); continue; }
+      seen.add(e.id); for (let s = 0; s <= e.len; s += 5) if (level(e, x & 1 ? e.len - s : s)) { far = Math.min(far, d + s); break; }
+      if (d + e.len < (from.get(to) ?? Infinity)) { from.set(to, d + e.len); q.push(to); }
+    }
+    const deep = far < 30 ? 0 : Math.min(MOUTH, far * GRADE); out.push(`${Math.round(far)} m, ${deep.toFixed(1)} m deep`); if (!deep) continue;
+    for (const n of group) mouths.set(n, deep); for (const id of seen) ramps.set(id, { da: from.get(edges[id].a) ?? Infinity, db: from.get(edges[id].b) ?? Infinity, far, grade: deep / far });
+  }
+  return out;
+}
 /** A stretch of track, `s0` to `s1` on edge `e`, that keeps to `h` metres above or below the ground: the track along a platform. */
 export interface Flat { e: number; s0: number; s1: number; h: number }
 let flats = new Map<number, Flat[]>(), most = new Map<number, number>();
@@ -230,7 +254,7 @@ let flats = new Map<number, Flat[]>(), most = new Map<number, number>();
 export function settle(list: Flat[]): void {
   flats = new Map(); most = new Map(); const q: number[] = [], put = (n: number, h: number) => { if (h < (most.get(n) ?? Infinity) - 0.001) { most.set(n, h); q.push(n); } };
   for (const f of list) (flats.get(f.e) ?? flats.set(f.e, []).get(f.e)!).push(f);
-  for (const [n, s] of starts) if (s.some((x) => edges[x >> 1].st !== edges[s[0] >> 1].st)) put(n, 0);
+  for (const [n, s] of starts) if (s.some((x) => edges[x >> 1].st !== edges[s[0] >> 1].st)) put(n, mouths.get(n) ?? 0);
   for (const f of list) if (edges[f.e].st !== 'g') { put(edges[f.e].a, f.h + f.s0 * GRADE); put(edges[f.e].b, f.h + (edges[f.e].len - f.s1) * GRADE); }
   for (let i = 0; i < q.length; i++) for (const s of starts.get(q[i])!) if (edges[s >> 1].st !== 'g') put(endNode(s), most.get(q[i])! + edges[s >> 1].len * GRADE);
 }
@@ -238,7 +262,7 @@ settle([]);
 /** Where the slope of an edge changes next to a platform. */
 export const bends = (e: Edge): number[] => (flats.get(e.id) ?? []).flatMap((f) => [f.s0, f.s1]);
 export function heightAt(e: Edge, s: number): number {
-  if (e.st === 'g') return 0;
+  if (e.st === 'g') { const r = ramps.get(e.id); return r ? -r.grade * Math.max(0, r.far - Math.min(r.da + s, r.db + e.len - s)) : 0; }
   let h = Math.min(structure.get(e.id)!.level, (most.get(e.a) ?? Infinity) + s * GRADE, (most.get(e.b) ?? Infinity) + (e.len - s) * GRADE);
   for (const f of flats.get(e.id) ?? []) h = Math.min(h, f.h + Math.max(0, f.s0 - s, s - f.s1) * GRADE);
   return h * (e.st === 'b' ? 1 : -1);
