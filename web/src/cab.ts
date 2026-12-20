@@ -6,6 +6,7 @@ import { iconSvg } from './macro.ts';
 import { place } from './place.ts';
 import type { Active, Run } from './data.ts';
 import { hms } from '../../shared/engine.ts';
+import { doingOf, waitsOf } from './doing.ts';
 
 const FAR = 45, EYE = 2.85, DOWN = 3.4, TOP = 160, FOV = 36.87;
 const lngLat = (p: [number, number, number]): [number, number] => [p[0] * 360 - 180, (Math.atan(Math.exp((0.5 - p[1]) * 2 * Math.PI)) * 360) / Math.PI - 90];
@@ -76,7 +77,7 @@ export class Cab {
     else if (n) { const d = calls[n.k].m - m, s = calls[n.k].arr - a.t; this.next.replaceChildren(h('span', {}, '下一站'), app.name(n.x.c)); this.away.textContent = off(n.k) ? '這一站起取消' : `還有 ${d >= 1000 ? `${(d / 1000).toFixed(1)} 公里` : `${Math.round(d / 10) * 10} 公尺`}${still ? '，到站時間未定' : c.openAt(run, n.k) ? '，前方路線不通' : `，${when(n.k)} 到${s < 90 ? `，${Math.max(0, Math.round(s / 5) * 5)} 秒後` : ''}`}`; }
     const from = standing ? i : Math.max(0, prev), to = n?.k ?? i, A = calls[from].m, B = calls[to].m; this.track.style.setProperty('--done', `${B > A ? Math.max(0, Math.min(100, ((m - A) / (B - A)) * 100)) : 0}%`);
     const rest = (standing ? nexts : nexts.slice(1)).slice(0, 2); this.then.textContent = rest.length ? `再來 ${rest.map(({ x, k }) => `${app.name(x.c)} ${off(k) ? '停駛' : still ? '' : c.openAt(run, k) ? '時間未定' : when(k)}`.trim()).join('，')}` : '';
-    const quiet = c.silentText(run), min = c.lateMinutes(run), text = cut > 0 ? `${app.name(calls[cut].c)}起取消，只開到${app.name(calls[nexts.filter(({ k }) => k < cut).at(-1)?.k ?? i].c)}${min > 0 ? `，晚 ${min} 分` : ''}` : quiet ? `${quiet}，位置為推估` : c.held(run) ? '前方路線受阻，停車等待，位置為推估' : c.unsure(run) ? `臺鐵看板 ${c.unsure(run)} 分鐘沒有更新，先停在這裡` : c.stuckNow(run) ? `停在原地，晚 ${min} 分` : c.reported(run) ? (min > 0 ? `晚 ${min} 分` : '準點') : '';
-    this.state.textContent = text; this.state.hidden = !text; this.state.classList.toggle('bad', cut > 0 || !!quiet || still || min > 0);
+    const quiet = c.silentText(run), min = c.lateMinutes(run), text = cut > 0 ? `${app.name(calls[cut].c)}起取消，只開到${app.name(calls[nexts.filter(({ k }) => k < cut).at(-1)?.k ?? i].c)}${min > 0 ? `，晚 ${min} 分` : ''}` : quiet ? `${quiet}，位置為推估` : c.held(run) ? '前方路線受阻，停車等待，位置為推估' : c.unsure(run) ? `臺鐵看板 ${c.unsure(run)} 分鐘沒有更新，先停在這裡` : c.stuckNow(run) ? `停在原地，晚 ${min} 分` : c.reported(run) ? (min > 0 ? `晚 ${min} 分` : '準點') : '', let_ = waitsOf(app, run, doingOf(app, run))[0], all = [text, let_?.text.join('')].filter(Boolean).join('。');
+    this.state.textContent = all; this.state.hidden = !all; this.state.classList.toggle('bad', cut > 0 || !!quiet || still || min > 0);
   }
 }

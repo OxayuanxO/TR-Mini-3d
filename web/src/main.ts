@@ -9,7 +9,9 @@ import { MacroView } from './macro.ts';
 import { place } from './place.ts';
 import { CourseLine } from './course.ts';
 import { TimeBar } from './timebar.ts';
-import { legend, searchBox, stationPanel, trainPanel } from './panels.ts';
+import { legend, searchBox, stationPanel } from './panels.ts';
+import { trainPanel } from './train.ts';
+import { HoverTip } from './hover.ts';
 import { makeSheet } from './sheet.ts';
 import { kindInfo } from './data.ts';
 import { NoLive } from './live.ts';
@@ -141,14 +143,29 @@ async function boot() {
   if (!data.has(clock.date)) { clock.set(msOf(data.dates.at(-1)!, 8 * 3600)); app.toast(`今天的時刻表還沒有資料，先顯示 ${shortDate(data.dates.at(-1)!)}`); }
 
   map.on('dragstart', () => { app.follow = false; });
+  /** What a tap means, whatever of it is on top: a train's number, a station's name, the 3D train itself, then whatever is close by. */
+  const under = (x: number, y: number, finger: boolean): ReturnType<MacroView['hit']> => {
+    const plate = macro.plate(x, y, finger); if (plate) return { train: plate };
+    const models = app.micro && map.getZoom() >= 14 ? app.micro : null, body = models && !macro.nameAt(x, y) ? models.pick(x, y) : null; if (body) return { train: body };
+    const hit = macro.hit(x, y, finger); if (!models || hit.train || hit.named) return hit;
+    const near = models.pick(x, y, finger ? 16 : 7); return near ? { train: near } : hit;
+  };
+  /** A picked train that the panel has just covered is brought back into sight. */
+  const reveal = (a: ReturnType<Data['active']>[number]) => {
+    if (app.follow) return; const at = centreOf(a), p = map.project(at), pad = padding(), box = map.getContainer();
+    if (p.x > pad.left + 24 && p.x < box.clientWidth - 24 && p.y > header.offsetHeight + 30 && p.y < box.clientHeight - pad.bottom - 24) return;
+    flyUntil = performance.now() + 550; map.easeTo({ center: at, padding: pad, duration: 500 });
+  };
   map.on('click', (e) => {
     if (cab.run) return;
     const finger = (e.originalEvent as PointerEvent).pointerType === 'touch';
     if (app.pick) { const { station } = macro.hit(e.point.x, e.point.y, finger, true); if (station) app.pick(station); return; }
-    const hit = macro.hit(e.point.x, e.point.y, finger);
-    if (hit.train) app.selectRun(hit.train.run); else if (app.spot?.([e.lngLat.lng, e.lngLat.lat], hit.station)) return; else if (hit.station) app.selectStation(hit.station); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
+    const hit = under(e.point.x, e.point.y, finger); tip.hide();
+    if (hit.train) { app.selectRun(hit.train.run); reveal(hit.train); } else if (app.spot?.([e.lngLat.lng, e.lngLat.lat], hit.station)) return; else if (hit.station) app.selectStation(hit.station); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
   });
-  map.on('mousemove', (e) => { if (cab.run) return; const hit = macro.hit(e.point.x, e.point.y, false, !!app.pick); map.getCanvas().style.cursor = hit.train || hit.station ? 'pointer' : ''; });
+  const tip = new HoverTip(app, under); map.getContainer().after(tip.el);
+  map.on('mousemove', (e) => { if (cab.run) return tip.hide(); const hit = app.pick ? macro.hit(e.point.x, e.point.y, false, true) : under(e.point.x, e.point.y, false); map.getCanvas().style.cursor = hit.train || hit.station ? 'pointer' : ''; tip.move(e.point.x, e.point.y, hit.train, e.originalEvent.buttons > 0); });
+  map.on('mouseout', () => tip.hide());
 
   let repaintUntil = 0;
   map.on('sourcedata', () => { repaintUntil = performance.now() + 1500; }); // make sure late tiles appear even if the map thinks it is idle
@@ -162,7 +179,7 @@ async function boot() {
     const sig = `${app.selected}|${app.follow}|${[...app.hidden]}|${dark()}|${app.ghost?.date}${app.ghost?.runs.length}|${data.rolling.version}|${diagram.open}|${cab.run?.key}`;
     if (dirty || sig !== lastSig || app.micro?.stale || app.micro?.busy || now < flyUntil || now < control.fadeUntil || now - lastDraw >= rest()) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
     if (diagram.open) diagram.frame(trains);
-    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
+    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
     if (now - lastHash > 1500) { lastHash = now; saveHash(); }
     requestAnimationFrame(frame);
   };

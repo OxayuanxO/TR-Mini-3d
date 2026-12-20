@@ -103,7 +103,7 @@ const NOSE8: number[][] = [[0, 0.62, 0.95, 1.4, 1.62, 2.8, 0.5, 1.15], [0.02, 0.
 export function emu800(k: Kit, part: Unit, o: { blue?: boolean; body?: Paint } = {}) {
   const front = part === 'front', len = front ? 21.25 : 20.3, h = len / 2 - 0.27, tip = len / 2 - 0.08, X = (d: number) => (front ? tip : h) - d, top = front ? tip : h, S = o.body ?? S8;
   k.body({ back: -h, front: top, sec: SEC8, m: S, end: S, roof: front ? undefined : tint('#9b978f', 0.16), cuts: [0.5], chin: 1.45, crease: 34, nose: front ? NOSE8 : undefined });
-  const x1 = front ? X(3.0) : h; k.rect('S', -h, x1, 1.95, 2.07, Y8); k.rect('S', -h, x1, 1.82, 1.95, B8); k.rect('S', -h, front ? X(1.7) : h, 3.27, 3.32, Y8); if (front) k.rect('T', -h, X(2.0), -1.2, 1.2, tint('#9b978f', 0.16));
+  const x1 = front ? X(3.0) : h; const seam = o.blue ? 1.945 : 1.885; k.rect('S', -h, x1, seam, 2.07, Y8); k.rect('S', -h, x1, 1.82, seam, B8); k.rect('S', -h, front ? X(1.7) : h, 3.27, 3.32, Y8); if (!o.blue) k.rect('S', -h, front ? X(1.7) : h, 3.235, 3.27, B8); if (front) k.rect('T', -h, X(2.0), -1.2, 1.2, tint('#9b978f', 0.16));
   if (front) {
     const face = o.blue ? B8 : Y8, rim = o.blue ? Y8 : B8, f = (c: V3, n: V3) => n[0] > 0.1 && c[0] > X(1.75), half = (p: V2[]) => { const q = flow(p, k.fine ? 4 : 2); for (let i = 0; i + 1 < q.length; i++) { const [a, z0] = q[i], [b, z1] = q[i + 1]; if (z1 - z0 > 1e-4) k.paint('F', [[-a, z0], [a, z0], [b, z1], [-b, z1]], i < 400 ? paint : paint, f); } }; let paint = rim;
     half([[0.02, 1.13], [0.42, 1.2], [0.74, 1.4], [0.98, 1.7], [1.16, 2.06], [1.29, 2.5], [1.37, 2.95], [1.42, 3.3], [1.44, 3.8]]); paint = face; half([[0.02, 1.42], [0.36, 1.48], [0.66, 1.68], [0.88, 1.95], [1.06, 2.28], [1.2, 2.65], [1.31, 3.05], [1.37, 3.3], [1.4, 3.8]]);
@@ -121,7 +121,7 @@ export function emu800(k: Kit, part: Unit, o: { blue?: boolean; body?: Paint } =
   if (!front) roof(k, h, 3.6, RUST); const A = tint('#9a8f84', 0.14), ac = (x: number) => cooler(k, x - 2.3, x + 2.3, 1.1, 3.5, 0.42, A, { dx: 0.4, dy: 0.34, fans: 3 });
   if (part === 'pan') { pantograph(k, X(3.4), 3.6, -1); highVoltage(k, X(0.7), X(1.9), 3.58, -0.4, 3); highVoltage(k, X(5.2), X(6.6), 3.58, 0.4, 3); if (k.lod < 2) k.box(X(1.5), X(0.6), 0, 0.8, 3.56, 3.94, M.grey); ac(X(10.0)); ac(X(16.0)); } else { ac(front ? X(5.4) : X(4.8)); ac(X(15.6)); }
   under(k, part === 'front' ? [[-4.4, -2.2, 'b'], [-1.9, -0.8, 't'], [-0.4, 2.0, 'b'], [2.3, 4.2, 'b']] : part === 'pan' ? [[-4.5, -1.6, 'g'], [-1.2, 1.4, 'g'], [1.8, 4.2, 'b']] : [[-4.5, -2.0, 'g'], [-1.6, 1.0, 'b'], [1.4, 2.4, 't'], [2.8, 4.3, 'b']], 0.95, BOX);
-  if (k.fine) k.letters({ front: '40ED882', mid: '45EM882', pan: '45EP882', trail: '40ET882' }[part], at[1] - 1.5, 1.35, 1.452, 0.1, M.dark);
+  if (k.fine) k.letters({ front: '40ED', mid: '45EM', pan: '45EP', trail: '40ET' }[part] + (o.blue ? '812' : '882'), at[1] - 1.5, 1.35, 1.452, 0.1, M.dark);
   gangway(k, -h, -1, 3.1); if (!front) gangway(k, h, 1, 3.1); if (k.lod) farBogies(k, front ? [6.5, -7.1] : [6.9, -6.9]);
 }
 

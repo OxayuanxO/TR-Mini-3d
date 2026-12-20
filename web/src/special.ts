@@ -17,7 +17,7 @@ const memo = new Map<number, Mark | null>();
 export function markOf(app: App, run: Run): Mark | null {
   const hit = memo.get(run.train.id); if (hit !== undefined) return hit;
   const { data } = app, t = run.train, type = data.typeName(t.cls), c = data.rolling.guess(run), set = data.rolling.sets[c.id]; let m: Mark | null = null;
-  if (/專開|郵輪/.test(type)) { const own = set.group === '觀光列車' && !/表示$/.test(c.why); m = own ? { kind: 'tour', name: set.name, sure: c.src === 'official' || !!run.note?.includes(set.name) } : { kind: 'charter', name: '專開列車', sure: true }; }
+  if (/專開|郵輪/.test(type)) { const own = set.group === '觀光列車' && !/表示$/.test(c.why); m = own ? { kind: 'tour', name: set.name.replace(/（.*/, ''), sure: c.src === 'official' || !!run.note?.includes(set.name) } : { kind: 'charter', name: '專開列車', sure: true }; }
   else if (t.flags.includes('X') || /^民國.*行駛$/.test(runsWhen(run.note))) m = { kind: 'extra', name: '加班車', sure: true };
   memo.set(t.id, m); return m;
 }

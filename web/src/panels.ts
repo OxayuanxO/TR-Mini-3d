@@ -1,80 +1,20 @@
 import { h } from './dom.ts';
 import { basis, type App } from './app.ts';
-import { kindInfo, type Run } from './data.ts';
-import { fullName } from './rolling.ts';
+import type { Run } from './data.ts';
 import { iconSvg } from './macro.ts';
 import { shift, shortDate } from './clock.ts';
-import { hms, locate, type Call } from '../../shared/engine.ts';
-import { stationNotices, trainNotices } from './notices.ts';
+import { hms, type Call } from '../../shared/engine.ts';
+import { stationNotices } from './notices.ts';
 import { plain, tripPanel } from './trip.ts';
 import { spotPanel } from './spot.ts';
 import { markOf, markTag, star } from './special.ts';
 
-
-const toggle = (label: string, on: boolean, f: (v: boolean) => void) => h('label.switch', {}, h('input', { type: 'checkbox', checked: on, onchange: (e: Event) => f((e.target as HTMLInputElement).checked) }), label);
+export const toggle = (label: string, on: boolean, f: (v: boolean) => void) => h('label.switch', {}, h('input', { type: 'checkbox', checked: on, onchange: (e: Event) => f((e.target as HTMLInputElement).checked) }), label);
 /** 觀光, 專開 or 加班, where the train is one. */
 export const special = (app: App, run: Run) => { const m = markOf(app, run); return m && markTag(m); };
-let showPass = false;
 /** Extra cells other modules can add to a train's stop rows (platform, overtakes). */
 export const callExtras: ((app: App, run: Run, call: Call, index: number) => Node | null)[] = [];
 export const runExtras: ((app: App, run: Run) => Node | null)[] = [];
-
-export function trainPanel(app: App, run: Run) {
-  const { train } = run, k = kindInfo.get(run.kind)!, first = train.calls[0], last = train.calls.at(-1)!, state = h('p.state'), list = h('ol.calls'), notes = h('div');
-  let noticeSig = '';
-  const follow = h('button.primary', { type: 'button', onclick: () => { app.follow = !app.follow; if (app.follow) app.selectRun(run, { fly: true, panel: false }); sync(); } });
-  const sync = () => { follow.textContent = app.follow && app.selected === run.key ? '停止跟隨' : '跟著這班車'; };
-  let rows: { el: HTMLElement; i: number }[] = [];
-  const fill = () => {
-    rows = [];
-    list.replaceChildren(...train.calls.flatMap((c, i) => {
-      if (c.pass && !showPass) return [];
-      const el = h(c.pass ? 'li.pass' : 'li', {},
-        h('button.name', { type: 'button', onclick: () => app.selectStation(c.c, { fly: true }) }, app.name(c.c)),
-        h('span.extra', {}, ...callExtras.map((f) => f(app, run, c, i))),
-        c.pass ? h('span.t', {}, hms(c.arr)) : h('span.t', {}, i === 0 ? '' : hms(c.arr)), h('span.t', {}, c.pass ? '通過' : i === train.calls.length - 1 ? '' : hms(c.dep)));
-      rows.push({ el, i });
-      return [el];
-    }));
-  };
-  fill();
-  // following, looking closely and riding along need a train that is on the map now
-  const seeing = [follow, h('button.second', { type: 'button', onclick: () => app.selectRun(run, { near: true, panel: false }) }, '近看列車'), h('button.second', { type: 'button', onclick: () => app.ride(run) }, '進駕駛室')];
-  const body = h('div.train', {},
-    h('div.train-head', {}, iconSvg(run.kind, 34), h('div', {}, h('strong.no', { style: `color:var(--k-${run.kind})` }, train.no), h('span', {}, app.data.typeName(train.cls)), special(app, run))),
-    h('p.route', {}, `${app.name(first.c)} ${hms(first.dep)} 開，${hms(last.arr)} 到${app.name(last.c)}`), state, h('div.actions', {}, ...seeing, h('button.second', { type: 'button', onclick: () => { app.selected = run.key; app.showCourse(); } }, '看整條路線')), stockRow(app, run),
-    run.note ? h('p.note', {}, run.note) : null, notes, ...runExtras.map((f) => f(app, run)),
-    h('div.list-head', {}, toggle('顯示通過站', showPass, (v) => { showPass = v; fill(); }), h('span', {}, basis('official'), ' 停靠　', basis('estimate'), ' 通過')), list);
-  const tick = () => {
-    sync();
-    const sec = app.clock.sec + (run.date === app.clock.date ? 0 : run.date === shift(app.clock.date, -1) ? 86400 : NaN), delay = app.delayOf(run), w = Number.isNaN(sec) ? null : locate(train, sec - delay);
-    // held back from a closed line: standing, at a guessed place; the delay shown is TRA's own, not the hold
-    const held = app.control.held(run), still = held || app.control.unsure(run) > 0 || app.control.stuckNow(run), told = app.control.reportedMinutes(run);
-    const quiet = app.control.silentText(run), wait = held ? 0 : app.control.unsure(run), stood = !held && app.control.stillFor(run) >= 3 ? `。臺鐵看板顯示它停在原地 ${app.control.stillFor(run)} 分鐘，誤點還在增加` : '';
-    const late = held ? `${quiet ? '' : '，受阻'}，位置為推估${told && !quiet ? `，臺鐵回報晚 ${told} 分` : ''}${quiet ? `。${quiet}` : ''}` : wait ? `，臺鐵看板 ${wait} 分鐘沒有更新，先停在這裡等回報` : app.control.reported(run) ? (told! > 0 ? `，晚 ${told} 分${stood}` : '，準點') : '';
-    const sig = `${app.control.notices?.got}|${app.clock.live}`; if (sig !== noticeSig) { noticeSig = sig; notes.replaceChildren(trainNotices(app, run) ?? ''); }
-    const cut = app.control.cutAt(run), done = app.control.ended(run), from = cut > 0 ? `臺鐵車站看板標示${app.name(train.calls[cut].c)}起取消` : '';
-    state.textContent = app.control.cancelled(run) ? (cut === 0 ? '依臺鐵車站看板，今天停駛' : '依臺鐵公告，今天停駛') : done || (from && held) ? `${from}${held && !done ? '，位置為推估' : ''}` : Number.isNaN(sec) ? `${shortDate(run.date)} 的班次` : !w ? (sec < train.start ? `還沒發車，${hms(first.dep)} 從${app.name(first.c)}出發` : '已抵達終點') : w.kind === 'stop' ? `停在${app.name(train.calls[w.at].c)}${late}` : `${still ? '停在' : ''}${app.name(train.calls[w.from].c)}與${app.name(train.calls[w.from + 1].c)}之間${still ? '' : `，時速約 ${Math.round(w.speed * app.control.rateOf(run) * 3.6)} 公里`}${late}`;
-    const there = !!w && !app.control.cancelled(run) && !done; for (const b of seeing) { b.disabled = !there; b.title = there ? '' : '這班車現在不在路上'; }
-    for (const r of rows) { r.el.classList.toggle('cut', cut >= 0 && r.i >= cut); r.el.classList.toggle('past', done ? r.i < cut : !!w && (w.kind === 'run' ? r.i <= w.from : r.i < w.at)); r.el.classList.toggle('here', !done && !!w && w.kind === 'stop' && r.i === w.at); }
-  };
-  tick();
-  app.open(`${train.no} 次`, body, { id: `train:${run.key}`, tick, onclose: () => { app.follow = false; app.selectRun(null); } });
-}
-
-/** Which train it is drawn as, how sure that is, and a way to change it. */
-function stockRow(app: App, run: Run): HTMLElement {
-  const { rolling } = app.data, box = h('div.stock');
-  const fill = () => {
-    const c = rolling.of(run), set = rolling.sets[c.id], art = h('button.stock-art', { type: 'button', title: '在車輛圖鑑打開', onclick: () => app.gallery(c.id) }), change = h('details.change-stock', {}, h('summary', {}, '更換車型'));
-    const pick = h('select', { 'aria-label': '車型', onchange: () => { rolling.choose(run.train.no, pick.value || null); fill(); } }, h('option', { value: '' }, `依規則（${fullName(rolling.sets[rolling.guess(run).id])}）`), ...[...new Set(Object.values(rolling.sets).map((s) => s.group))].map((g) => h('optgroup', { label: g }, ...Object.entries(rolling.sets).filter(([, s]) => s.group === g).map(([k, s]) => h('option', { value: k, selected: c.src === 'manual' && k === c.id }, fullName(s))))));
-    change.append(pick, h('p.note', {}, `${run.train.no} 次每天都會照這個選擇顯示，只存在這個瀏覽器。`));
-    box.replaceChildren(art, h('p', {}, h('b', {}, set.name), ' ', basis(c.src), h('span.note', {}, c.src === 'official' ? '，節數為推估' : `，${c.why}`)), set.tone ? h('p', {}, h('b', {}, set.tone), ...(c.tone ? [' ', basis('estimate'), h('span.note', {}, `，${c.tone}。當天實際派哪一組，臺鐵沒有公布。`)] : [])) : '', change);
-    // the pictures need the 3D code; on a slow or metered line they wait until it is there anyway
-    const net = (navigator as { connection?: { saveData?: boolean } }).connection; if (app.micro || !net?.saveData) void import('./sprites.ts').then((m) => art.replaceChildren(m.strip(set, 314, 4.4))).catch(() => art.remove());
-  };
-  fill(); return box;
-}
 
 export const stationExtras: ((app: App, code: string) => Node | null)[] = [];
 export function stationPanel(app: App, code: string) {

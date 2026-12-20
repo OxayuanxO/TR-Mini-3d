@@ -56,6 +56,8 @@ export class MacroView {
   course: { marks: Map<string, StopMark>; color: string } | null = null;
   stationsDrawn: { c: string; x: number; y: number }[] = [];
   private names: (Box & { c: string })[] = [];
+  /** Where train numbers are written: a tap on the number means the train. */
+  private plates: (Box & { a: Active })[] = [];
   constructor(private canvas: HTMLCanvasElement, private map: MapLibre, private net: Net, busy: Map<string, number>) {
     this.ctx = canvas.getContext('2d')!;
     this.order = net.data.stations.filter((s) => !s.signal).map((s) => ({ c: s.c, n: s.n, p: s.p, rank: busy.get(s.c) ?? 0 })).sort((a, b) => b.rank - a.rank);
@@ -85,7 +87,7 @@ export class MacroView {
   draw(trains: Active[], selected: string | null, hidden: Set<Kind>, alpha: number, solid?: Set<string>, ghosts: Active[] = []) {
     const { ctx, map, grid } = this, z = map.getZoom(), size = Math.round(Math.max(11, Math.min(26, 11 + (z - 7) * 2.6)));
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); ctx.clearRect(0, 0, this.w, this.h);
-    grid.clear(); this.drawn = []; this.stationsDrawn = []; this.names = []; if (this.cabin) return;
+    grid.clear(); this.drawn = []; this.stationsDrawn = []; this.names = []; this.plates = []; if (this.cabin) return;
     const turn = map.getBearing() * Math.PI / 180, pitch = Math.cos(map.getPitch() * Math.PI / 180), gap = Math.max(0, Math.min(size * 0.42, (z - 7) * 1.6));
     // when the map is tilted, whatever lies far beyond the foreground would pile up along the horizon
     const mid = map.getCenter(), flat = Math.cos((mid.lat * Math.PI) / 180), reach = map.getPitch() < 35 ? Infinity : (Math.hypot(this.w, this.h) * 360 * 5) / (512 * 2 ** z), far = (p: [number, number]) => Math.hypot(p[0] - mid.lng, (p[1] - mid.lat) / flat) > reach;
@@ -121,7 +123,7 @@ export class MacroView {
     for (const it of items) { const b = size * 0.36; grid.add({ x0: it.x - b, y0: it.y - b, x1: it.x + b, y1: it.y + b }); this.drawn.push({ a: it.a, x: it.x, y: it.y }); }
     // the gold mark alone tells a special train apart; which one it is, is said once it is picked. A dashed frame means the set is an estimate
     const told = new Set<string>(), tf = z < 9 ? 12 : 13.5, tfont = `600 ${tf}px "Barlow Semi Condensed","Noto Sans TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif`;
-    for (const it of items) { if (it.a.run.key !== selected) continue; const m = this.mark(it.a.run); if (!m || m.kind === 'extra') continue; const text = `${it.a.run.train.no} ${m.name}`, w = this.text(text, tfont) / 2 + 5, o = size * 0.8 + tf * 0.75; for (const [x, y] of [[it.x, it.y + o], [it.x + size * 0.85 + w, it.y], [it.x - size * 0.85 - w, it.y], [it.x, it.y - o - 3], [it.x + size + w, it.y + o], [it.x - size - w, it.y + o]]) if (this.label(text, x, y, { font: tfont, size: tf, color: INK, plate: GOLD, ring: INK, dash: !m.sure })) { told.add(it.a.run.key); break; } }
+    for (const it of items) { if (it.a.run.key !== selected) continue; const m = this.mark(it.a.run); if (!m || m.kind === 'extra') continue; const text = `${it.a.run.train.no} ${m.name}`, w = this.text(text, tfont) / 2 + 5, o = size * 0.8 + tf * 0.75; for (const [x, y] of [[it.x, it.y + o], [it.x + size * 0.85 + w, it.y], [it.x - size * 0.85 - w, it.y], [it.x, it.y - o - 3], [it.x + size + w, it.y + o], [it.x - size - w, it.y + o]]) if (this.label(text, x, y, { font: tfont, size: tf, color: INK, plate: GOLD, ring: INK, dash: !m.sure, a: it.a })) { told.add(it.a.run.key); break; } }
     // Landmark stations get their names first so the map is readable at a glance; the rest fill leftover room after the trains.
     const sf = z < 9 ? 12 : z < 13 ? 12.5 : 14, sfont = `500 ${sf}px "Noto Sans TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif`, landmarks = z < 8 ? 18 : z < 10 ? 18 : 24, max = z < 7.5 ? 26 : z < 9 ? 60 : 400;
     const named = new Set<string>();
@@ -160,7 +162,7 @@ export class MacroView {
       if (best < 0) { if (it.rank !== 99) continue; best = 0; }
       seen.add(key); this.slot.set(key, best);
       const x = it.x + spots[best][0], y = it.y + spots[best][1];
-      grid.add({ x0: x - w, y0: y - hh / 2, x1: x + w, y1: y + hh / 2 });
+      const plate = { x0: x - w, y0: y - hh / 2, x1: x + w, y1: y + hh / 2 }; grid.add(plate); this.plates.push({ ...plate, a: it.a });
       ctx.globalAlpha = (it.a.solid ?? 1) * alpha * (it.rank === 99 ? 1 : (it.a.dim ? 0.55 : 1) * (course && z < 13 ? 0.6 : 1));
       ctx.font = font; ctx.strokeStyle = scene.numHalo; ctx.lineWidth = 3; ctx.strokeText(no, x, y);
       ctx.fillStyle = scene.kinds[it.a.run.kind]; ctx.fillText(no, x, y);
@@ -177,22 +179,26 @@ export class MacroView {
     ctx.restore();
   }
   /** A label on the shared canvas, kept clear of everything drawn so far. Returns false when there is no room. */
-  label(text: string, x: number, y: number, o: { font: string; size: number; color: string; plate?: string; ring?: string; force?: boolean; dash?: boolean }): boolean {
+  label(text: string, x: number, y: number, o: { font: string; size: number; color: string; plate?: string; ring?: string; force?: boolean; dash?: boolean; /** The train it names. */ a?: Active }): boolean {
     const { ctx } = this, w = this.text(text, o.font) / 2 + (o.plate ? 5 : 2), hh = o.size * (o.plate ? 0.72 : 0.55), b = { x0: x - w, y0: y - hh, x1: x + w, y1: y + hh };
     if (x < -60 || y < -20 || x > this.w + 60 || y > this.h + 20 || (!o.force && !this.grid.free(b))) return false;
-    this.grid.add(b);
+    this.grid.add(b); if (o.a) this.plates.push({ ...b, a: o.a });
     ctx.font = o.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (o.plate) { ctx.fillStyle = o.plate; ctx.fillRect(b.x0, b.y0, w * 2, hh * 2); if (o.ring) { ctx.strokeStyle = o.ring; ctx.lineWidth = 1.2; if (o.dash) ctx.setLineDash([3, 2]); ctx.strokeRect(b.x0, b.y0, w * 2, hh * 2); ctx.setLineDash([]); } } else { ctx.lineJoin = 'round'; ctx.strokeStyle = scene.numHalo; ctx.lineWidth = 3.5; ctx.strokeText(text, x, y); }
     ctx.fillStyle = o.color; ctx.fillText(text, x, y + (o.plate ? 0.5 : 0));
     return true;
   }
+  /** The train whose number is written here. */
+  plate(x: number, y: number, finger = false): Active | undefined { const r = finger ? 6 : 1; return this.plates.findLast((b) => x > b.x0 - r && x < b.x1 + r && y > b.y0 - r && y < b.y1 + r)?.a; }
+  /** The station whose name is written here. */
+  nameAt(x: number, y: number, room = 0): string | undefined { return this.names.find((b) => x > b.x0 - room && x < b.x1 + room && y > b.y0 - room && y < b.y1 + room)?.c; }
   /** What is under the pointer. Fingers get a wider catch; `stations` looks for stations only. */
-  hit(x: number, y: number, finger = false, stations = false): { train?: Active; station?: string } {
+  hit(x: number, y: number, finger = false, stations = false): { train?: Active; station?: string; /** By its name, not by a dot nearby. */ named?: boolean } {
     let best = finger ? 26 : 18, train: Active | undefined;
     if (!stations) for (const d of this.drawn) { const v = Math.hypot(d.x - x, d.y - y); if (v < best) { best = v; train = d.a; } }
     if (train) return { train };
     // a station's name counts as the station; where dots crowd together the well-known one wins
-    const room = finger ? 8 : 3, name = this.names.find((b) => x > b.x0 - room && x < b.x1 + room && y > b.y0 - room && y < b.y1 + room); if (name) return { station: name.c };
+    const name = this.nameAt(x, y, finger ? 8 : 3); if (name) return { station: name, named: true };
     let near = stations ? 40 : finger ? 24 : 16, station: string | undefined; const crowd = this.map.getZoom() < 10 ? 14 : 0;
     for (const d of this.stationsDrawn) { const v = Math.hypot(d.x - x, d.y - y) + (this.landmark.has(d.c) ? 0 : crowd); if (v < near) { near = v; station = d.c; } }
     return { station };

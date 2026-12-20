@@ -23,7 +23,7 @@ export const MICRO_ZOOM = 14;
 const DEPTH = 0.97;
 /** 0 when only icons are shown, 1 when the 3D trains have taken over. */
 export const microMix = (z: number) => Math.max(0, Math.min(1, (z - MICRO_ZOOM) / 0.7));
-export interface Shown { a: Active; head: P3; mid: P3; tail: P3; code: string | null; track: number }
+export interface Shown { a: Active; head: P3; mid: P3; tail: P3; code: string | null; track: number; len: number; /** Any point of the train, in metres from its rear. */ along: (d: number, o: P3) => P3 }
 
 const BED = { m: '#b9bdb8', s: '#c6c9c2', c: '#b9bdb8', y: '#d2d4cd', p: '#d2d4cd' } as Record<string, string>;
 class Builder {
@@ -110,10 +110,10 @@ export class Micro implements CustomLayerInterface {
     this.data = data; this.rolling = rolling; this.zones.onload = () => { this.stale = true; }; this.depot.onready(() => { this.stale = true; });
     if (matchMedia('(pointer: coarse)').matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4) this.thrift = this.floor = 1.6;
   }
-  /** The set of a train in running order. `back` = it has changed direction, or runs against the way its cars are numbered. */
+  /** The set of a train in running order. `back` = the car with the highest number leads. A locomotive goes to the front either way; the coaches behind it keep their places. */
   private consist(id: string, back: boolean): Consist {
     const key = `${id}${back ? '/b' : ''}`, hit = this.consists.get(key); if (hit) return hit;
-    const set = this.rolling.sets[id], turn = back && !set.hauled; let units = set.cars.map((c) => { const flip = c[0] === '!', car = flip ? c.slice(1) : c; return { id: car, flip: flip !== turn, len: STOCK[car].len }; }); if (turn) units = units.reverse();
+    const set = this.rolling.sets[id]; let units = set.cars.map((c, i) => { const flip = c[0] === '!', car = flip ? c.slice(1) : c; return { id: car, flip: flip !== (back && !(set.hauled && i === 0)), len: STOCK[car].len }; }); if (back) units = set.hauled ? [units[0], ...units.slice(1).reverse()] : units.reverse();
     const out = { units, len: units.reduce((n, u) => n + u.len, 0) }; this.consists.set(key, out); return out;
   }
   /** Has the train changed direction an odd number of times by call i? */
@@ -284,7 +284,7 @@ export class Micro implements CustomLayerInterface {
         for (const x of [fa, ra]) { path.at(s + way * x + 0.8, T0); path.at(s + way * x - 0.8, T1); this.fleet.bogie(u.id, old, this.pose(back, origin.local(T0), origin.local(T1), 0.8)); }
       }
       if (old) { this.ghosts.push({ a, mid }); continue; } // ghosts set no switches
-      this.shown.push({ a, head: path.at(path.s + total / 2, [0, 0, 0]), mid, tail: path.at(path.s - total / 2, [0, 0, 0]), code: a.where.kind === 'stop' ? calls[i].c : null, track: a.where.kind === 'stop' ? k[i] : -1 });
+      const rear = path.s - total / 2; this.shown.push({ a, len: total, along: (d, o) => path.at(rear + d, o), head: path.at(path.s + total / 2, [0, 0, 0]), mid, tail: path.at(path.s - total / 2, [0, 0, 0]), code: a.where.kind === 'stop' ? calls[i].c : null, track: a.where.kind === 'stop' ? k[i] : -1 });
       // Switches: set before the train arrives, held until its tail has cleared. The nearest train decides.
       const v = a.where.kind === 'run' ? a.where.speed : 0, ahead = total / 2 + Math.max(180, v * 45), take = (h: Half, start: number) => { for (const x of h.sw) { const d = start + x.at - path.s; if (d > ahead || d < -total / 2 - 12) continue; const key = `${h.zone.code}/${x.i}`, far = Math.abs(d), old = wants.get(key); if (!old || far < old.d) wants.set(key, { d: far, leg: x.leg }); } };
       const starting = a.where.kind === 'stop' && a.t < calls[i].dep - 40;
@@ -374,6 +374,22 @@ export class Micro implements CustomLayerInterface {
     if (w <= 0) return null;
     const c = this.map.getCanvas();
     return { x: ((e[0] * x + e[4] * y + e[8] * z + e[12]) / w + 1) / 2 * c.clientWidth, y: (1 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / w) / 2 * c.clientHeight };
+  }
+  /**
+   * The train whose cars are under a point of the screen; of several, the one in front. With `slack` (pixels) also the nearest one
+   * that close by: further out a train is only a few pixels wide.
+   */
+  pick(x: number, y: number, slack = 0): Active | null {
+    let on: Active | null = null, front = Infinity, near: Active | null = null, gap = slack; const p: P3 = [0, 0, 0];
+    for (const s of this.shown) {
+      if (s.a.run.key === this.cabin) continue; const n = Math.max(1, Math.round(s.len / 10)); let was: { x: number; y: number } | null = null;
+      for (let i = 0; i <= n; i++) {
+        s.along((i / n) * s.len, p); const { px } = this.view(p, 5), q = px ? this.screen([p[0], p[1], p[2] + 2.1]) : null, from = was; was = q; if (!q || !from) continue;
+        const dx = q.x - from.x, dy = q.y - from.y, t = Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(from.x + dx * t - x, from.y + dy * t - y) - 2 * px;
+        if (d <= 0 && -px < front) { front = -px; on = s.a; } else if (d < gap) { gap = d; near = s.a; }
+      }
+    }
+    return on ?? near;
   }
   drawnZones() { return this.drawn.values(); }
   stats() { const i = this.renderer?.info.render; return { calls: i?.calls, triangles: i?.triangles, zones: this.drawn.size, trains: this.shown.length, cars: this.fleet.cars, thrift: this.thrift, pace: this.pace }; }

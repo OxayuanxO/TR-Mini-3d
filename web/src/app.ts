@@ -20,7 +20,7 @@ export interface App {
   /** `near` follows the train from close by, at its front. */
   selectRun(r: Run | null, opts?: { fly?: boolean; near?: boolean; panel?: boolean }): void;
   selectStation(code: string, opts?: { fly?: boolean }): void;
-  open(title: string, body: HTMLElement, opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void }): void;
+  open(title: string | (Node | string)[], body: HTMLElement, opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void }): void;
   close(): void;
   /** While a station is being chosen in a form, a tap on the map answers it. */
   pick: ((code: string) => void) | null;

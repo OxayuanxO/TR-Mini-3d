@@ -13,7 +13,8 @@ function nose(k: Kit, x: number, z: number, w: number) {
 
 // ---- E500 --------------------------------------------------------------------------------------------------------------
 const SEC_E5: Sec = { w: 1.38, z0: 1.0, zs: 3.32, zt: 3.95, ch: [[0.9, 3.9]] };
-export function e500(k: Kit, no = 'E501') {
+/** `mark` adds the plain brass disc that E527 carries on the nose when it pulls 鳴日號. */
+export function e500(k: Kit, no = 'E501', mark = false) {
   const h = 20.77 / 2 - 0.55, X = (d: number) => h - d, f = (c: V3, n: V3) => n[0] > 0.3 && c[0] > X(0.9), lean = (_y: number, z: number) => -0.14 * Math.max(0, z - 2.6) ** 1.2 - 0.05 * _y * _y;
   k.body({ back: 0, front: h, sec: SEC_E5, m: ORG, end: ORG, roof: SLATE, cuts: [0.42, 0.75], crease: 26, face: lean });
   // dark mask: an octagon round the windscreen that folds over on to the sides
@@ -32,6 +33,7 @@ export function e500(k: Kit, no = 'E501') {
   if (k.lod < 2) { k.hip(0, 2.1, -1.3, 1.3, 3.36, 4.02, 0.02, 0.42, ROOFG); k.hip(2.4, 5.2, -1.3, 1.3, 3.36, 4.0, 0.2, 0.42, ROOFG); if (k.fine) { for (let i = 0; i < 9; i++) mirror((s) => k.quad([2.65 + i * 0.28, s * 1.24, 3.47], [2.8 + i * 0.28, s * 1.24, 3.47], [2.8 + i * 0.28, s * 0.97, 3.89], [2.65 + i * 0.28, s * 0.97, 3.89], M.dark)); for (const x of [0.7, 1.5]) { k.rod([x, 0, 4.01], [x, 0, 4.05], 0.4, M.grey, 18); k.disc([x, 0, 4.05], 0.35, [0, 0, 1], M.dark, 18); } k.box(X(1.2), X(0.7), -0.35, 0.35, 3.96, 4.08, ROOFG); k.rod([X(0.5), 0.5, 3.9], [X(0.5), 0.5, 4.06], 0.05, M.dark, 8); } }
   under(k, [[0.1, 1.6, 'b'], [1.75, 2.3, 'g']], 1.0, BLACKISH, 1.28, 0.28);
   k.copy(0, 'turn'); pantograph(k, 6.6, 3.95, 1, true); pantograph(k, -6.6, 3.95, -1, false); highVoltage(k, -5.4, 5.4, 3.95, 0.55, 8); insulator(k, 5.6, -0.4, 3.95, 0.35);
+  if (mark && k.lod < 2) { const x = k.hit(0, 2.12); k.rod([x - 0.03, 0, 2.12], [x + 0.05, 0, 2.12], 0.2, BRASS, 26); k.rod([x, 0, 2.12], [x + 0.058, 0, 2.12], 0.15, tint('#a9873d', 0.7), 26); k.rod([x, 0, 2.12], [x + 0.064, 0, 2.12], 0.1, BRASS, 22); }
 }
 
 // ---- E200, E300 and E400 -------------------------------------------------------------------------------------------------
