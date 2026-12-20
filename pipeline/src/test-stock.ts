@@ -20,7 +20,7 @@ for (const [id, car] of Object.entries(STOCK)) {
   assert(tris[id][0] > tris[id][1] && tris[id][1] > tris[id][2], `${id} does not get simpler with distance: ${tris[id]}`); assert(car.at[0] > car.at[1], `${id} has its bogies the wrong way round`);
   if (car.bogie) assert(rawBogie(car.bogie).index.length > 0);
 }
-const json = read('data/formations.json'), types = read('web/public/data/train-types.json').types, net = read('web/public/data/network.json');
+const json = read('data/formations.json'), types = read('data/train-types.json').types, net = read('data/rail/network.json');
 for (const [id, s] of Object.entries<{ cars: string[] }>(json.sets)) for (const c of s.cars) assert(STOCK[c.replace('!', '')], `${id} uses ${c}, which does not exist`);
 const lines = new Set(net.lines.map((l: { name: string }) => l.name));
 for (const r of json.rules) { for (const [k] of r.among ?? [[r.set]]) assert(json.sets[k], `a rule names the set ${k}, which does not exist`); for (const l of r.lines ?? []) assert(lines.has(l), `a rule names the line ${l}, which does not exist`); assert(r.why, 'a rule without a reason'); }
