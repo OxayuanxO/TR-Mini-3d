@@ -147,7 +147,7 @@ export const rev = (s: number) => s ^ 1;
 export const endNode = (s: number) => (s & 1 ? edges[s >> 1].a : edges[s >> 1].b);
 export const startNode = (s: number) => endNode(rev(s));
 const leaving = (s: number): V => { const e = edges[s >> 1], n = Math.min(12, e.len), p = pos.get(startNode(s))!, q = pointAt(e, s & 1 ? e.len - n : n).p, l = dist(p, q) || 1; return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; };
-const starts = new Map<number, number[]>();
+export const starts = new Map<number, number[]>();
 for (const e of edges) for (const s of [e.id * 2, e.id * 2 + 1]) { const n = startNode(s); (starts.get(n) ?? starts.set(n, []).get(n)!).push(s); }
 const MAX_TURN = Math.cos(35 * R);
 export const next: number[][] = edges.flatMap((e) => [e.id * 2, e.id * 2 + 1]).map((s) => {
@@ -204,21 +204,44 @@ export function search(sources: Source[], targets: Source[], limit: number, back
   return out;
 }
 
-// --- heights: bridges climb and tunnels descend at 3 % from where they meet the ground
-const toGround = (st: 'b' | 't') => {
-  const d = new Map<number, number>(), q: number[] = [];
-  for (const [n, s] of starts) if (s.some((x) => edges[x >> 1].st !== st)) { d.set(n, 0); q.push(n); }
-  for (let i = 0; i < q.length; i++) for (const s of starts.get(q[i])!) {
-    const e = edges[s >> 1], t = endNode(s), v = d.get(q[i])! + e.len;
-    if (e.st === st && v < (d.get(t) ?? Infinity) - 1) { d.set(t, v); q.push(t); }
-  }
-  return d;
-};
-const climb = { b: toGround('b'), t: toGround('t') };
+// --- heights: bridges climb and tunnels descend at 3 % from where they meet the ground, then stay level. OSM's `layer` only tells what
+// passes over what, and mappers give tracks of one station different numbers, so everything that hangs together shares one level.
+interface Structure { st: 'b' | 't'; edges: Edge[]; level: number }
+const structure = new Map<number, Structure>();
+function shape(st: 'b' | 't', list: Edge[]): void {
+  const long = new Map<number, number>(); for (const e of list) long.set(e.layer, (long.get(e.layer) ?? 0) + e.len * (e.cls === 'm' ? 1 : 0.01));
+  const layer = [...long].sort((a, b) => b[1] - a[1])[0][0], x: Structure = { st, edges: list, level: st === 'b' ? 7 * Math.min(2, layer) : 6 + 4 * Math.min(3, layer) };
+  for (const e of list) structure.set(e.id, x);
+}
+for (const e0 of edges) if (e0.st !== 'g' && !structure.has(e0.id)) {
+  const list = [e0], seen = new Set([e0.id]);
+  for (const e of list) for (const n of [e.a, e.b]) for (const s of starts.get(n)!) { const f = edges[s >> 1]; if (f.st === e0.st && !seen.has(f.id)) { seen.add(f.id); list.push(f); } }
+  shape(e0.st, list);
+}
+/** Viaducts (or tunnels) that run side by side through one station are equally high. */
+export function align(ids: number[]): void {
+  for (const st of ['b', 't'] as const) { const all = [...new Set(ids.map((id) => structure.get(id)).filter((x) => x?.st === st))] as Structure[]; if (all.length > 1) shape(st, all.flatMap((x) => x.edges)); }
+}
+const GRADE = 0.03;
+/** A stretch of track, `s0` to `s1` on edge `e`, that keeps to `h` metres above or below the ground: the track along a platform. */
+export interface Flat { e: number; s0: number; s1: number; h: number }
+let flats = new Map<number, Flat[]>(), most = new Map<number, number>();
+/** Works out how far from the ground every end of an edge can be: nothing where it meets the ground, `h` on a flat stretch, 3 % more with every metre from there. */
+export function settle(list: Flat[]): void {
+  flats = new Map(); most = new Map(); const q: number[] = [], put = (n: number, h: number) => { if (h < (most.get(n) ?? Infinity) - 0.001) { most.set(n, h); q.push(n); } };
+  for (const f of list) (flats.get(f.e) ?? flats.set(f.e, []).get(f.e)!).push(f);
+  for (const [n, s] of starts) if (s.some((x) => edges[x >> 1].st !== edges[s[0] >> 1].st)) put(n, 0);
+  for (const f of list) if (edges[f.e].st !== 'g') { put(edges[f.e].a, f.h + f.s0 * GRADE); put(edges[f.e].b, f.h + (edges[f.e].len - f.s1) * GRADE); }
+  for (let i = 0; i < q.length; i++) for (const s of starts.get(q[i])!) if (edges[s >> 1].st !== 'g') put(endNode(s), most.get(q[i])! + edges[s >> 1].len * GRADE);
+}
+settle([]);
+/** Where the slope of an edge changes next to a platform. */
+export const bends = (e: Edge): number[] => (flats.get(e.id) ?? []).flatMap((f) => [f.s0, f.s1]);
 export function heightAt(e: Edge, s: number): number {
   if (e.st === 'g') return 0;
-  const d = climb[e.st], near = Math.min((d.get(e.a) ?? Infinity) + s, (d.get(e.b) ?? Infinity) + e.len - s) * 0.03;
-  return e.st === 'b' ? Math.min(7 * Math.min(2, e.layer), near) : -Math.min(6 + 4 * Math.min(3, e.layer), near);
+  let h = Math.min(structure.get(e.id)!.level, (most.get(e.a) ?? Infinity) + s * GRADE, (most.get(e.b) ?? Infinity) + (e.len - s) * GRADE);
+  for (const f of flats.get(e.id) ?? []) h = Math.min(h, f.h + Math.max(0, f.s0 - s, s - f.s1) * GRADE);
+  return h * (e.st === 'b' ? 1 : -1);
 }
 
 // --- platforms

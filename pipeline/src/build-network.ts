@@ -112,6 +112,30 @@ function buildStation(s: typeof stations[number]): Station {
 }
 const built = new Map(stations.map((s) => [s.code, buildStation(s)]));
 
+// --- platforms are level, so the tracks along them are too: at the height nearest the ground that they have anywhere along the platform
+{
+  const flats: G.Flat[] = [];
+  for (const st of built.values()) G.align(st.tracks.filter((t) => t.plats.length).map((t) => t.e));
+  for (const st of built.values()) {
+    const beside = st.platforms.map((p, i) => {
+      const { u, c, len } = axisOf(p.pts), al = (q: V) => (q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1], off = (q: V) => Math.min(...p.pts.slice(1).map((b, k) => segDist(q, p.pts[k], b)));
+      const out: { e: number; s0: number; s1: number }[] = [];
+      for (const t of st.tracks) if (t.plats.some((x) => x.i === i)) {
+        const wide = Math.max(4, off(G.pointAt(G.edges[t.e], t.x).p) + 1.5), from = new Map<number, number>([[G.edges[t.e].a, t.x], [G.edges[t.e].b, G.edges[t.e].len - t.x]]), seen = new Set([t.e]), q = [...from.keys()];
+        for (let k = 0; k < q.length; k++) for (const s of G.starts.get(q[k])!) { const e = G.edges[s >> 1], d = from.get(q[k])!, to = G.endNode(s); if (d > len) continue; seen.add(e.id); if (d + e.len < (from.get(to) ?? Infinity)) { from.set(to, d + e.len); q.push(to); } }
+        for (const id of seen) { const e = G.edges[id], on: number[] = []; for (let k = 0, n = Math.ceil(e.len / 5); k <= n; k++) { const s = (e.len * k) / n, at = G.pointAt(e, s).p; if (Math.abs(al(at)) <= len / 2 && off(at) <= wide) on.push(s); } if (on.length) out.push({ e: id, s0: on[0], s1: on.at(-1)! }); }
+      }
+      return out;
+    });
+    const low = beside.map((l) => Math.min(Infinity, ...l.flatMap((f) => [0, 0.25, 0.5, 0.75, 1].map((k) => Math.abs(G.heightAt(G.edges[f.e], f.s0 + (f.s1 - f.s0) * k))))));
+    // platforms that share a track, or are nearly level with each other, or are all off the ground, belong to one floor
+    for (let again = true; again;) { again = false; for (let i = 0; i < low.length; i++) for (let j = 0; j < low.length; j++) if (low[j] < low[i] && (low[i] - low[j] <= 3 || low[j] > 0 || st.tracks.some((t) => t.plats.some((x) => x.i === i) && t.plats.some((x) => x.i === j)))) { low[i] = low[j]; again = true; } }
+    beside.forEach((l, i) => { for (const f of l) flats.push({ ...f, h: low[i] }); });
+  }
+  G.settle(flats);
+  for (const st of built.values()) st.platforms.forEach((p, i) => { const t = st.tracks.find((x) => x.plats.some((y) => y.i === i)); if (t) p.z = G.heightAt(G.edges[t.e], t.x); });
+}
+
 // --- best running path between neighbours, and the hand-over point ("port") in its longest switch-free stretch
 const stopStates = (t: Track, extra = 0): Source[] => [{ state: t.e * 2, x: t.x, extra }, { state: t.e * 2 + 1, x: t.x, extra }];
 const penalty = (t: Track) => (t.plats.length ? 0 : 150) + (t.cls === 'm' ? 0 : 120);
@@ -208,7 +232,7 @@ export const pathPoints = (p: { states: number[]; from: number; to: number }): V
 };
 const edgeOut = (e: G.Edge) => {
   const s = new Set(e.cum);
-  if (e.st !== 'g') for (let x = 60; x < e.len; x += 60) s.add(x); // extra points so slopes are visible on long straight spans
+  if (e.st !== 'g') { for (let x = 60; x < e.len; x += 60) s.add(x); for (const x of G.bends(e)) s.add(x); } // extra points so slopes are visible on long straight spans
   return { c: e.cls, t: e.st, ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
 };
 
