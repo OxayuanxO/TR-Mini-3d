@@ -7,6 +7,15 @@ import { kindInfo } from './data.ts';
 import { mx, my } from './zone.ts';
 import { platformOf } from '../../shared/yard.ts';
 
+const placed = new WeakMap<number[][], number[][]>();
+/** Where a platform's name may go: its middle, then a third of the way out towards each end. */
+function spots(ring: number[][]): number[][] {
+  let r = placed.get(ring); if (r) return r;
+  const n = ring.length, m = [ring.reduce((t, q) => t + q[0], 0) / n, ring.reduce((t, q) => t + q[1], 0) / n], c = Math.cos((m[1] * Math.PI) / 180);
+  let a = ring[0], b = ring[0], far = -1; for (const p of ring) for (const q of ring) { const d = ((p[0] - q[0]) * c) ** 2 + (p[1] - q[1]) ** 2; if (d > far) { far = d; a = p; b = q; } }
+  const out = (e: number[]) => [m[0] + (e[0] - m[0]) / 3, m[1] + (e[1] - m[1]) / 3];
+  r = [m, out(a), out(b)]; placed.set(ring, r); return r;
+}
 const CJK = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Noto Sans CJK TC",sans-serif', NUM = `"Barlow Semi Condensed",${CJK}`;
 /** From the cab: the name of the next stop over its platform, once it comes into sight. */
 function nextStop(app: App, micro: Micro, view: MacroView) {
@@ -32,11 +41,11 @@ export function microLabels(app: App, micro: Micro, view: MacroView) {
   for (const d of micro.drawnZones()) {
     const y = app.data.yards[d.zone.code], done = new Set<number>();
     d.zone.f.platforms.forEach((p, i) => {
-      const lon = p.p.reduce((t, q) => t + q[0], 0) / p.p.length, lat = p.p.reduce((t, q) => t + q[1], 0) / p.p.length, at = micro.screen([mx(lon), my(lat), p.z + 1.5]);
-      if (!at || p.scrap || done.has(i)) return;
+      if (p.scrap || done.has(i)) return;
       done.add(i);
       const k = d.zone.f.tracks.findIndex((t) => t.plats.some(([n]) => n === i)), manual = k >= 0 && y.manual?.includes(k), ref = manual ? platformOf(y.t[k]) : p.ref;
-      view.label(p.src === 'synthetic' && !manual ? '示意月台' : ref ? `${ref}月台` : '月台', at.x, at.y, { font: `600 12.5px ${CJK}`, size: 13, color: scene.ink, plate: scene.plate, ring: manual ? scene.man : p.src === 'synthetic' || p.est ? scene.est : scene.muted, dash: p.src === 'synthetic' || p.est });
+      const text = p.src === 'synthetic' && !manual ? '示意月台' : ref ? `${ref}月台` : '月台', o = { font: `600 12.5px ${CJK}`, size: 13, color: scene.ink, plate: scene.plate, ring: manual ? scene.man : p.src === 'synthetic' || p.est ? scene.est : scene.muted, dash: p.src === 'synthetic' || p.est };
+      for (const [lon, lat] of spots(p.p)) { const at = micro.screen([mx(lon), my(lat), p.z + 1.5]); if (at && view.label(text, at.x, at.y, o)) break; } // the middle, or along the platform when a train's number is in the way
     });
     if (z >= 16.6) d.zone.f.tracks.forEach((t) => {
       const p = y.p[t.id], at = p && micro.screen([mx(p[0]), my(p[1]), t.z + 0.6]), on = micro.highlight?.code === d.zone.code && micro.highlight.track === t.id;
