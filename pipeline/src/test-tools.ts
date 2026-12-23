@@ -9,6 +9,7 @@ import { hms, locate } from '../../shared/engine.ts';
 import { passes } from '../../shared/spotting.ts';
 import { lit, riseSet, sun } from '../../shared/sun.ts';
 import { FAR, JUMP, step, type Step } from '../../web/src/pace.ts';
+import { Clock } from '../../web/src/clock.ts';
 const patterns = loadPatterns() as never, list = loadDays(), days = Object.fromEntries(list.map((d) => [d.date, d.versions])) as unknown as Days;
 const shift = (d: string, n: number) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6) + n)).toISOString().slice(0, 10).replaceAll('-', '');
 const all = list.map((d) => d.date), verbose = process.argv.includes('-v');
@@ -68,6 +69,13 @@ const t0 = performance.now(), sample = trips(timed, '3300', '7335', 28800); cons
   const t = day[0], mid = t.legs.find((l) => l.t1 - l.t0 > 300)!, go = mid.t0 + 120; assert.equal(step(t, { t: go, rate: 1 }, go + FAR + 5, 1, false, false), null);
   let s: Step = { t: go, rate: 1 }; for (let i = 0; i < 40; i++) s = step(t, s, go - 30, 1, true, false)!; const stood = s.t; s = step(t, s, go - 30, 1, true, false)!; assert.equal(s.t, stood); assert.ok(stood - go < 16); // told to stop: does so as a train would
   console.log(`pace: ${n} steps, at most ${Math.round(top)} km/h`);
+}
+{ // live time advances with the pictures, however unevenly the wall clock is read, and still keeps to it
+  const real = Date.now, t0 = 1_798_000_000_000, c = new Clock(); let at = 0, late = 0; Date.now = () => Math.floor(t0 + at + late);
+  (c as unknown as { last: number }).last = 0; c.now(); let worst = 0;
+  for (let i = 1; i < 6000; i++) { const dt = i % 7 === 0 ? 33.4 : 16.7, was = c.ms; at += dt; late = (i * 7919) % 12; c.tick(at); worst = Math.max(worst, Math.abs(c.ms - was - dt)); }
+  assert.ok(worst < 0.5, `a picture is off by ${worst} ms`); assert.ok(Math.abs(c.ms - t0 - at) < 14);
+  at += 60_000; c.tick(at); assert.ok(Math.abs(c.ms - t0 - at) < 14); Date.now = real; // back from a hidden tab: straight to the present
 }
 const fare = JSON.parse(readFileSync(new URL('../../data/fares/1000.json', import.meta.url), 'utf8')); assert.deepEqual(fare['3300'].slice(5), [164.6, 500, 386, 322, 174]); assert.deepEqual(fare['7000'].slice(0, 5), [194.3, 583, 450, 376, 206]);
 console.log(`tools: ok (${all.length} days, ${ch.length} change dates)`);

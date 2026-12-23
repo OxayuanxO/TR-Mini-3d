@@ -320,7 +320,8 @@ export class Micro implements CustomLayerInterface {
   ahead(a: Active, k: Int8Array, far: number): { eye: P3; aim: P3; /** How dark it is around: 0 under the sky, 1 well inside a tunnel. */ under: number; /** Metres to the light ahead, when in a tunnel. */ out: number } | null {
     const path = this.sampler(a.run, a, k); if (!path) return null; const i = a.where.kind === 'run' ? a.where.from : a.where.at, front = path.s + this.consist(this.rolling.of(a.run).id, (a.run.train.dir === 1) !== this.turned(a.run, i, k)).len / 2 - 1.4;
     const shut = (s: number) => path.roof(s) % 3 !== 0; let roofed = 0; for (let d = 0; d <= 32; d++) if (shut(front - d)) roofed++; const under = roofed / 33; // metre by metre, so that daylight fades instead of falling in steps
-    let out = 0; if (shut(front)) { while (out < 600 && shut(front + out)) out += 15; if (out < 600) while (out > 0 && !shut(front + out - 1)) out--; }
+    // looked for at fixed places along the track: at places that move with the train, a narrow opening would be found in one picture and missed in the next
+    let out = 0; if (shut(front)) { let s = Math.ceil(front / 3) * 3; while (s - front < 600 && shut(s)) s += 3; if (s - front < 600) while (s > front && !shut(s - 0.5)) s -= 0.5; out = Math.min(600, s - front); }
     return { eye: path.at(front, [0, 0, 0]), aim: path.at(front + far, [0, 0, 0]), under, out };
   }
   /** How far the picture is raised so that a cab in a tunnel stays above the map's ground, which cannot be seen from below. */

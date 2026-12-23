@@ -19,7 +19,9 @@ export class Clock {
   tick(now: number) {
     const dt = Math.min(now - this.last, 1000);
     this.last = now;
-    if (this.live) this.ms = Date.now();
+    // The wall clock is read a few milliseconds sooner or later in each frame, and trains would advance by fits and starts. So time runs
+    // on from picture to picture and only leans towards the wall clock.
+    if (this.live) { const off = Date.now() - this.ms - dt; this.ms += dt + (Math.abs(off) > 250 ? off : off * Math.min(1, dt / 2000)); }
     else if (this.playing) this.ms += dt * this.speed;
   }
   get date() { return dateOf(this.ms); }
