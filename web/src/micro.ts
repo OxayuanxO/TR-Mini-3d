@@ -1,6 +1,6 @@
 // The close-up view: tracks, switches, platforms and full-length trains as a three.js layer inside the map.
 import type { Light } from './sky.ts';
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, FrontSide, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Camera, PerspectiveCamera, RepeatWrapping, Scene, ShapeUtils, type Object3D, SRGBColorSpace, Vector2, WebGLRenderer, type Material } from 'three';
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Camera, PerspectiveCamera, RepeatWrapping, Scene, ShapeUtils, type Object3D, SRGBColorSpace, Vector2, WebGLRenderer, type Material } from 'three';
 import type { CustomLayerInterface, Map as MapLibre } from 'maplibre-gl';
 import type { Call } from '../../shared/engine.ts';
 import type { Active, Data, Kind, Run } from './data.ts';
@@ -269,7 +269,7 @@ export class Micro implements CustomLayerInterface {
     const list = new Set([near, ...seen.slice(0, 14)]);
     for (const s of [...list]) for (const n of this.data.net.neighbours(s)) list.add(n);
     this.zones.want(list);
-    if (this.drawn.size > 70) { for (const x of this.drawn.values()) { this.scene.remove(x.group, x.under); for (const g of [x.group, x.under]) g.traverse((m) => { if (m instanceof Mesh || m instanceof LineSegments) m.geometry.dispose(); }); } this.drawn.clear(); this.owned.clear(); }
+    if (this.drawn.size > 70) { for (const x of this.drawn.values()) { this.scene.remove(x.group, x.under); for (const g of [x.group, x.under]) g.traverse((m) => { if (m instanceof Mesh) m.geometry.dispose(); }); } this.drawn.clear(); this.owned.clear(); }
     this.busy = false;
     for (const s of list) { const z = this.zones.get(s); if (z && !this.drawn.has(s)) { this.build(z); this.busy = true; break; } } // one per frame keeps scrolling smooth
     this.nearest = near; this.nearestKm = d * 111;
@@ -317,7 +317,8 @@ export class Micro implements CustomLayerInterface {
   /** Where the driver of a train looks from and to: mercator x/y and metres, or null while its tracks are not here yet. */
   ahead(a: Active, k: Int8Array, far: number): { eye: P3; aim: P3; /** How dark it is around: 0 under the sky, 1 well inside a tunnel. */ under: number; /** Metres to the light ahead, when in a tunnel. */ out: number } | null {
     const path = this.sampler(a.run, a, k); if (!path) return null; const i = a.where.kind === 'run' ? a.where.from : a.where.at, front = path.s + this.consist(this.rolling.of(a.run).id, (a.run.train.dir === 1) !== this.turned(a.run, i, k)).len / 2 - 1.4;
-    const shut = (s: number) => path.roof(s) % 3 !== 0, under = [0, 8, 16, 24, 32].reduce((n, d) => n + (shut(front - d) ? 0.2 : 0), 0); let out = 0; if (shut(front)) while (out < 600 && shut(front + out)) out += 15;
+    const shut = (s: number) => path.roof(s) % 3 !== 0; let roofed = 0; for (let d = 0; d <= 32; d++) if (shut(front - d)) roofed++; const under = roofed / 33; // metre by metre, so that daylight fades instead of falling in steps
+    let out = 0; if (shut(front)) { while (out < 600 && shut(front + out)) out += 15; if (out < 600) while (out > 0 && !shut(front + out - 1)) out--; }
     return { eye: path.at(front, [0, 0, 0]), aim: path.at(front + far, [0, 0, 0]), under, out };
   }
   /** How far the picture is raised so that a cab in a tunnel stays above the map's ground, which cannot be seen from below. */
@@ -348,7 +349,7 @@ export class Micro implements CustomLayerInterface {
       let front = path.s + total / 2; const mine = !old && a.run.key === this.cabin;
       const doors = old ? 0 : this.doors(a, i, k, dt);
       if (!old) { // lamps
-        path.at(front, T0); const nose = Math.max(this.night, path.roof(front) % 3 ? 1 : 0); if (nose > 0.03 && this.view(T0, 40).seen) this.lamps.front(this.pose(back, origin.local(T0), origin.local(path.at(front - 8, T1)), 8), mine && inside ? nose * 0.4 : nose, !mine);
+        path.at(front, T0); const nose = Math.max(this.night, path.roof(front) % 3 ? 1 : 0); if (nose > 0.03 && this.view(T0, 40).seen) this.lamps.front(this.pose(back, origin.local(T0), origin.local(path.at(front - 8, T1)), 8), mine && sight ? nose * (1 - 0.6 * sight.under) : nose, !mine);
         path.at(path.s - total / 2, T1); const end = Math.max(this.night, path.roof(path.s - total / 2) % 3 ? 1 : 0); if (end > 0.03 && this.view(T1, 4).seen) this.lamps.tail(this.pose(back, origin.local(path.at(path.s - total / 2 + 8, T0)), origin.local(T1), 0), end);
       }
       if (mine) {
@@ -372,7 +373,7 @@ export class Micro implements CustomLayerInterface {
       for (const { l, off } of path.legs) { if (starting && off >= 0 && i < calls.length - 1 && path.s === 0) continue; take(l.a, off); take(l.b, off + l.a.len); }
       if (starting && i > 0) { const l = this.span(a.run, i - 1, k).leg; if (l) { take(l.a, -l.len); take(l.b, -l.len + l.a.len); } }
     }
-    { const { px, far } = this.wirePaint.userData; px.value = this.centreW * this.scale; far.value.set(cab ? 0.9 : 1.5, cab ? 2.6 : 5); this.wirePaint.color.setScalar(1 + 0.6 * this.night); }
+    { const u = this.wirePaint.uniforms; u.px.value = this.centreW * this.scale; u.ratio.value = this.map.getPixelRatio(); { const gl = this.renderer.getContext(); u.res.value.set(gl.drawingBufferWidth, gl.drawingBufferHeight); } u.far.value.set(cab ? 0.9 : 1.5, cab ? 2.6 : 5); u.tint.value = 1 + 0.6 * this.night; }
     this.light_(trains, tracksOf, selected, hidden, zoom, dt > 0, cab, depth); this.fleet.end(); this.lamps.end(this.scale); if (!cab) this.side?.hide();
     const col = new Color();
     for (const d of this.drawn.values()) {

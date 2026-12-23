@@ -17,7 +17,9 @@ export interface Support { p: V; u: V; z: number; bridge: boolean; legs: Leg[]; 
 // --- everything a mast has to keep clear of
 interface Seg { a: V; b: V; za: number; zb: number }
 const CELL = 60, cells = new Map<string, Seg[]>(), put = (s: Seg) => { const n = Math.ceil(G.dist(s.a, s.b) / 40) || 1, seen = new Set<string>(); for (let i = 0; i <= n; i++) { const q = G.lerp(s.a, s.b, i / n), k = `${Math.floor(q[0] / CELL)},${Math.floor(q[1] / CELL)}`; if (!seen.has(k)) { seen.add(k); (cells.get(k) ?? cells.set(k, []).get(k)!).push(s); } } };
-const under = (e: G.Edge) => e.st === 't';
+/** Where the roof of a city tunnel would stand out of the street, its first metres are an open ramp all the same (the page draws them so, see zone.ts): the line hangs there from the walls. */
+const ROOF = 6.55, open = (e: G.Edge, s: number) => G.isBox(e) && G.heightAt(e, s) + ROOF >= 0;
+const under = (e: G.Edge, s?: number) => e.st === 't' && !(s !== undefined && open(e, s));
 /** Room around a point from the nearest track that passes between its foot and its top. */
 const room = (q: V, z: number): number => {
   let d = 9; const cx = Math.floor(q[0] / CELL), cy = Math.floor(q[1] / CELL);
@@ -27,7 +29,7 @@ const room = (q: V, z: number): number => {
 
 /** `shown` are the tracks that will be drawn: nothing is hung over the others. */
 export function overhead(decks: Deck[], shown: Set<number>): { supports: Support[]; hooks: Map<number, [number, number][]>; ends: Map<number, [number, number]> } {
-  for (const e of G.edges) if (!under(e)) for (let i = 1; i < e.pts.length; i++) { const s0 = e.cum[i - 1], l = e.cum[i] - s0, n = Math.ceil(l / 20) || 1, q = (k: number) => G.lerp(e.pts[i - 1], e.pts[i], k / n), h = (k: number) => G.heightAt(e, s0 + (l * k) / n); for (let k = 0; k < n; k++) put({ a: q(k), b: q(k + 1), za: h(k), zb: h(k + 1) }); } // in short pieces: a bridge rises between two points of the map
+  for (const e of G.edges) if (!under(e) || G.isBox(e)) for (let i = 1; i < e.pts.length; i++) { const s0 = e.cum[i - 1], l = e.cum[i] - s0, n = Math.ceil(l / 20) || 1, q = (k: number) => G.lerp(e.pts[i - 1], e.pts[i], k / n), h = (k: number) => G.heightAt(e, s0 + (l * k) / n); for (let k = 0; k < n; k++) if (!under(e, s0 + (l * k) / n) || !under(e, s0 + (l * (k + 1)) / n)) put({ a: q(k), b: q(k + 1), za: h(k), zb: h(k + 1) }); } // in short pieces: a bridge rises between two points of the map
   for (const l of G.otherRail) for (let i = 1; i < l.length; i++) put({ a: l[i - 1], b: l[i], za: 0, zb: 0 });
   const crossings = [...G.nodeTag].filter(([, t]) => t === 'level_crossing' || t === 'crossing').map(([n]) => G.nodePos(n)).filter(Boolean), crossing = new Map<string, V[]>(); for (const c of crossings) { const k = `${Math.floor(c[0] / 100)},${Math.floor(c[1] / 100)}`; (crossing.get(k) ?? crossing.set(k, []).get(k)!).push(c); }
   const onRoad = (p: V) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of crossing.get(`${Math.floor(p[0] / 100) + i},${Math.floor(p[1] / 100) + j}`) ?? []) if (G.dist(c, p) < 7) return true; return false; };
@@ -37,13 +39,13 @@ export function overhead(decks: Deck[], shown: Set<number>): { supports: Support
   /** The support at `s` on an edge, with an arm for every track beside it that still needs one. */
   const design = (e: G.Edge, s: number, dir: 1 | -1, off: number, lean: 1 | -1): { s: Support; take: [number, number, number][]; miss: number } | null => {
     const { p, d } = G.pointAt(e, s), u: V = [d[0] * dir, d[1] * dir], n: V = [-u[1], u[0]], z = G.heightAt(e, s), on = (y: number): V => [p[0] + n[0] * y, p[1] + n[1] * y]; if (onRoad(p)) return null;
-    const all = G.crossSection(p, u, WIDE).filter((h) => !under(G.edges[h.e]) && Math.abs(G.heightAt(G.edges[h.e], h.s) - z) < 1.3), me = all.findIndex((h) => h.e === e.id && Math.abs(h.y) < 0.3); if (me < 0) return null;
+    const all = G.crossSection(p, u, WIDE).filter((h) => !under(G.edges[h.e], h.s) && Math.abs(G.heightAt(G.edges[h.e], h.s) - z) < 1.3), me = all.findIndex((h) => h.e === e.id && Math.abs(h.y) < 0.3); if (me < 0) return null;
     const floors = decks.filter((k) => Math.abs(k.z - z) < 1.6 && G.dist(k.ring[0], p) < 700).flatMap((k) => { const ys: number[] = []; for (let i = 1; i < k.ring.length; i++) { const a = k.ring[i - 1], b = k.ring[i], da = (a[0] - p[0]) * u[0] + (a[1] - p[1]) * u[1], db = (b[0] - p[0]) * u[0] + (b[1] - p[1]) * u[1]; if ((da <= 0) === (db <= 0)) continue; const q = G.lerp(a, b, da / (da - db)); ys.push((q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1]); } ys.sort((a, b) => a - b); const out: [number, number][] = []; for (let i = 1; i < ys.length; i += 2) out.push([ys[i - 1], ys[i]]); return out; });
     // the tracks that stand together: up to the width of an island platform apart
     let lo = me, hi = me; while (lo > 0 && all[lo].y - all[lo - 1].y < 16) lo--; while (hi < all.length - 1 && all[hi + 1].y - all[hi].y < 16) hi++;
     const near = all.slice(lo, hi + 1), wants = near.filter((h) => { const o = G.edges[h.e], q = G.pointAt(o, h.s).d; return o.wire && shown.has(o.id) && o.cls !== 'c' && Math.abs(q[0] * u[0] + q[1] * u[1]) > 0.96 && h.s > 1 && h.s < o.len - 1; });
     const need = wants.filter((h, i) => (h.e === e.id && Math.abs(h.y) < 0.3) || (!held(h.e, h.s, 22) && !wants.some((o, j) => j !== i && Math.abs(o.y - h.y) < 1.2 && (j < i || o.e === e.id)))); if (!need.length) return null;
-    const ramp = G.isRamp(e) && z < -0.4, steel = e.st === 'b' || G.isRamp(e);
+    const ramp = (G.isRamp(e) || G.isBox(e)) && z < -0.4, steel = e.st === 'b' || G.isRamp(e) || G.isBox(e);
     // places for a mast: beside the outer tracks, between tracks that stand far enough apart, in the middle of a platform
     const slots: { y: number; foot: number; kind: Leg['kind'] }[] = [], slot = (y: number, foot = e.st === 'b' ? -0.9 : 0, kind: Leg['kind'] = steel ? 1 : 0) => { if (room(on(y), z) >= CLEAR) slots.push({ y, foot, kind }); };
     const outer = (h: G.Hit, way: 1 | -1) => {
@@ -91,12 +93,12 @@ export function overhead(decks: Deck[], shown: Set<number>): { supports: Support
     for (let t = straight(G.rev(chain[0]), ok); t !== undefined; t = straight(G.rev(chain[0]), ok)) { chain.unshift(G.rev(t)); done.add(t >> 1); }
     let since = rank === 'm' ? SPAN / 2 : 12, sign: 1 | -1 = 1, count = 0, last: Support | null = null; // metres still to go to the next support
     for (const state of chain) {
-      const e = G.edges[state >> 1], dir: 1 | -1 = state & 1 ? -1 : 1, at = (x: number) => (state & 1 ? e.len - x : x); if (under(e)) { since = Math.min(since, 14); last = null; continue; }
+      const e = G.edges[state >> 1], dir: 1 | -1 = state & 1 ? -1 : 1, at = (x: number) => (state & 1 ? e.len - x : x); const shut = G.isBox(e) ? (s: number) => !open(e, s) : null; if (under(e) && !(shut && Array.from({ length: Math.ceil(e.len / 4) + 1 }, (_, i) => Math.min(e.len, i * 4)).some((x) => !shut(x)))) { since = Math.min(since, 14); last = null; continue; }
       let x = since;
       for (; x < e.len;) {
         const own = (hooks.get(e.id) ?? []).map((h) => at(h[0])).filter((q) => q > x - 30).sort((a, b) => a - b)[0]; // already held by a support made for the next track
         if (own !== undefined && own < x + 26) { x = Math.max(own + SPAN, x + 8); last = null; continue; }
-        let best: ReturnType<typeof design> = null, where = x; for (const q of [0, -4, 4, -8, 8, -13, 12, -18, 17]) { const s = x + q; if (s < 2 || s > e.len - 2 || held(e.id, at(s), 14)) continue; const r = design(e, at(s), dir, sign * STAGGER, 1); if (r && (!best || r.take.length - r.miss > best.take.length - best.miss)) { best = r; where = s; if (!r.miss) break; } }
+        let best: ReturnType<typeof design> = null, where = x; for (const q of [0, -4, 4, -8, 8, -13, 12, -18, 17]) { const s = x + q; if (s < 2 || s > e.len - 2 || held(e.id, at(s), 14) || shut?.(at(s))) continue; const r = design(e, at(s), dir, sign * STAGGER, 1); if (r && (!best || r.take.length - r.miss > best.take.length - best.miss)) { best = r; where = s; if (!r.miss) break; } }
         const r = bend(e, at(where)), step = Math.max(28, Math.min(SPAN, Math.sqrt(8 * 0.55 / (r || 1e-6))));
         if (best) {
           for (const [id, s, o] of best.take) (hooks.get(id) ?? hooks.set(id, []).get(id)!).push([s, o]);
@@ -113,7 +115,7 @@ export function overhead(decks: Deck[], shown: Set<number>): { supports: Support
   // --- how high the messenger wire is where two edges meet: on the curve between the supports on either side
   const ends = new Map<number, [number, number]>(), reachOf = (state: number, left: number): number => { const e = G.edges[state >> 1], h = hooks.get(e.id); if (h?.length) return state & 1 ? e.len - h.at(-1)![0] : h[0][0]; if (e.len > left) return left; return Math.min(left, e.len + Math.min(Infinity, ...G.next[state].filter((t) => G.edges[t >> 1].wire).map((t) => reachOf(t, left - e.len)))); };
   const node = new Map<number, number>(), height = (n: number): number => {
-    const was = node.get(n); if (was !== undefined) return was; const l = G.starts.get(n)!.filter((s) => G.edges[s >> 1].wire), tube = l.map((s) => G.edges[s >> 1]).filter(under);
+    const was = node.get(n); if (was !== undefined) return was; const l = G.starts.get(n)!.filter((s) => G.edges[s >> 1].wire), tube = l.map((s) => G.edges[s >> 1]).filter((e) => under(e));
     const d = l.map((s) => reachOf(s, 70)).sort((a, b) => a - b), h = tube.some((e) => G.isBox(e)) ? BOX : tube.length ? LOW : l.length < 2 ? HIGH : Math.max(5.75, HIGH - SAG * d[0] * d[1]); node.set(n, h); return h;
   };
   for (const e of G.edges) if (e.wire) ends.set(e.id, [height(e.a), height(e.b)]);

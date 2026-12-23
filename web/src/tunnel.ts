@@ -85,7 +85,8 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
       for (const sd of [1, -1]) {
         const own = limit(sd === 1 ? w.l : w.r, s, s === from), other = limit(sd === 1 ? w.r : w.l, s, s === from), D = own.d, side = own.k === 1;
         if (box) {
-          const hi = Math.max(TOP + 0.3, PARAPET - f.p[2]); face(sh.ramp, [spot(f, 0, TOP), spot(f, D * sd, TOP), spot(f, D * sd, hi), spot(f, 0, hi)], view(D * sd * 0.5, 4), C.head); face(sh.ramp, [along(f, 0, 0, hi), along(f, 0, (D + (side ? 0.35 : 0)) * sd, hi), along(f, -dir * 0.5, (D + (side ? 0.35 : 0)) * sd, hi), along(f, -dir * 0.5, 0, hi)], [f.p[0], f.p[1], 60], C.cope);
+          const hi = Math.max(TOP + 0.3, PARAPET - f.p[2]); if (side) face(sh.ramp, [spot(f, (D - BENCH) * sd, FLOOR), spot(f, D * sd, FLOOR), spot(f, D * sd, WALK), spot(f, (D - BENCH) * sd, WALK)], view((D - BENCH / 2) * sd, 0.3), C.face); // the end of the walkway, which is higher than the one along the ramp
+          face(sh.ramp, [spot(f, 0, TOP), spot(f, D * sd, TOP), spot(f, D * sd, hi), spot(f, 0, hi)], view(D * sd * 0.5, 4), C.head); face(sh.ramp, [along(f, 0, 0, hi), along(f, 0, (D + (side ? 0.35 : 0)) * sd, hi), along(f, -dir * 0.5, (D + (side ? 0.35 : 0)) * sd, hi), along(f, -dir * 0.5, 0, hi)], [f.p[0], f.p[1], 60], C.cope);
           face(sh.street, [along(f, 0, 0, -f.p[2] - 0.12), along(f, 0, (D + (side ? 20 : 0)) * sd, -f.p[2] - 0.12), along(f, -dir * 2.5, (D + (side ? 20 : 0)) * sd, -f.p[2] - 0.12), along(f, -dir * 2.5, 0, -f.p[2] - 0.12)], [f.p[0], f.p[1], 60], '#ffffff');
         } else if (side) { // a ring of concrete around an arch, a plain frame around a cover
           const c = other.k === 1 ? 0 : -other.d, B = 1.3, top = (arch ? CROWN : TOP) + 1.4, q = (p: Pt) => spot(f, p[0] * sd, p[1]), put = (a: Pt, b: Pt, d: Pt, e: Pt) => face(sh.gate, [q(a), q(b), q(d), q(e)], view(a[0] * sd, a[1]), C.head);
