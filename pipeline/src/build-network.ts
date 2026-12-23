@@ -26,7 +26,7 @@ for (const l of lines) for (let i = 1; i < l.stops.length; i++) {
 
 // --- station tracks and platforms
 interface Track { id: number; e: number; x: number; cls: string; plats: { i: number; side: string }[]; y: number }
-interface Platform { ref: string | null; src: 'osm' | 'synthetic'; /** More than one where the same platform is drawn in pieces. */ rings: V[][]; z: number; c: V; len: number; /** Direction along which it was measured, and the tracks found beside it. */ u: V; seeds: Seed[] }
+interface Platform { ref: string | null; src: 'osm' | 'photo' | 'synthetic'; /** More than one where the same platform is drawn in pieces. */ rings: V[][]; z: number; c: V; len: number; /** Direction along which it was measured, and the tracks found beside it. */ u: V; seeds: Seed[] }
 interface Station { code: string; tracks: Track[]; platforms: Platform[]; axis: V; base: V; warn: string[] }
 const axisOf = (pts: V[]): { u: V; c: V; len: number } => {
   let best: [number, V, V] = [0, pts[0], pts[1]];
@@ -38,6 +38,10 @@ const COMPASS = ['東', '東北', '北', '西北', '西', '西南', '南', '東�
 const compass = (d: V) => COMPASS[(Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)) + 8) % 8];
 const segDist = (p: V, a: V, b: V) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0; return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
 
+/** Platform ends read off the official aerial photographs (data/platform-measured.json), platforms the map data lacks, and stations where the photographs show none. */
+interface Measured { stations: Record<string, { /** Middle of the platform as the map data draws it. */ at: V; ends: [V, V]; m: number; note?: string }[]>; missing: Record<string, { ring: V[]; m: number }[]>; unseen: Record<string, string> }
+const measured: Measured = JSON.parse(readFileSync(`${root}data/platform-measured.json`, 'utf8'));
+for (const [code, l] of Object.entries(measured.missing)) l.forEach((x, i) => G.platforms.push({ id: `photo-${code}-${i}`, tags: { operator: '臺鐵', source: 'photo' }, pts: x.ring.map(([lon, lat]) => G.proj(lon, lat)) }));
 const owner = new Map<number, string>(); // platform index → station
 G.platforms.forEach((p, i) => {
   const { c } = axisOf(p.pts);
@@ -116,7 +120,7 @@ function buildStation(s: typeof stations[number]): Station {
     }
     const ref = G.platformNo(p.tags), z = G.heightAt(G.edges[found[0].h.e], found[0].h.s), twin = platforms.findIndex((q) => same(q, pts, ref, z));
     if (twin >= 0) { const q = platforms[twin], rings = [...q.rings, pts]; Object.assign(q, { ref: q.ref ?? ref, rings, seeds: [...q.seeds, ...seeds], ...axisOf(rings.flat()) }); for (const f of found) add(f.h, twin, f.side); continue; }
-    const i = platforms.push({ ref, src: 'osm', rings: [pts], z, c, len, u, seeds }) - 1;
+    const i = platforms.push({ ref, src: p.tags.source === 'photo' ? 'photo' : 'osm', rings: [pts], z, c, len, u, seeds }) - 1;
     for (const f of found) add(f.h, i, f.side);
   }
   // Nearest running line gives the station axis (and stands in when OSM has no platform).
@@ -146,18 +150,17 @@ function buildStation(s: typeof stations[number]): Station {
 }
 const built = new Map(stations.map((s) => [s.code, buildStation(s)]));
 
-// --- platforms drawn shorter than the trains that stand at them (data/platform-need.json, worked out from the timetables by
-// platform-need.ts) are
-// carried on along their tracks as far as the next switch, level crossing, tunnel mouth or platform allows. An estimate, marked as one.
+// --- lengths of platforms: as measured on aerial photographs where those show them, else as the map data draws them
 interface Step { s: number; p: V; d: V; e: number; x: number; st: string }
-/** Points every `step` metres along a track from `x` on edge `e`, `way` 1 = with the edge, on through plain joins; what stopped it, and where. */
-function trace(e0: number, x0: number, way: 1 | -1, max: number, step = 2): { pts: Step[]; end: 'far' | 'switch' | 'end'; at: number } {
+/** Points every `step` metres along a track from `x` on edge `e`, `way` 1 = with the edge, on through plain joins (and through switches, by the branch that comes nearest to one of the points `toward`); what stopped it, and where. */
+function trace(e0: number, x0: number, way: 1 | -1, max: number, step = 2, toward?: V[]): { pts: Step[]; end: 'far' | 'switch' | 'end'; at: number } {
   const pts: Step[] = []; let q = e0 * 2 + (way > 0 ? 0 : 1), x = x0, s = 0, next = 0;
   for (let n = 0; n < 200; n++) {
     const e = G.edges[q >> 1], fw = !(q & 1), room = fw ? e.len - x : x;
     for (; next <= s + room && next <= max; next += step) { const at = fw ? x + next - s : x - (next - s), o = G.pointAt(e, at); pts.push({ s: next, p: o.p, d: fw ? o.d : [-o.d[0], -o.d[1]], e: e.id, x: at, st: e.st }); }
     if (s + room >= max) return { pts, end: 'far', at: max };
-    s += room; const on = (G.starts.get(G.endNode(q)) ?? []).filter((r) => r !== G.rev(q));
+    s += room; let on = (G.starts.get(G.endNode(q)) ?? []).filter((r) => r !== G.rev(q));
+    if (toward && on.length > 1) { const near = (r: number) => Math.min(...toward.map((v) => Math.min(...G.edges[r >> 1].pts.slice(1).map((b, i) => segDist(v, G.edges[r >> 1].pts[i], b))))); on = [...G.next[q]].sort((a, b) => near(a) - near(b)).slice(0, 1); }
     if (on.length !== 1) return { pts, end: on.length ? 'switch' : 'end', at: s };
     q = on[0]; x = q & 1 ? G.edges[q >> 1].len : 0;
   }
@@ -166,11 +169,49 @@ function trace(e0: number, x0: number, way: 1 | -1, max: number, step = 2): { pt
 /** Does the line across the track at `q` meet the outline within `near` metres of the track? */
 const besides = (q: Step, rings: V[][], near: number) => across(rings, q.p, q.d, [-q.d[1], q.d[0]]).some((y) => Math.abs(y) <= near);
 /** How far the platforms `mine` reach along a track from its stop point, each way, and which one is at each end; pieces up to 30 m apart count as one. */
-const reachOf = (st: Station, t: Track, mine: number[], near: number) => ([1, -1] as const).map((way) => {
-  const tr = trace(t.e, t.x, way, 500); let last = -1, plat = -1;
+const reachOf = (st: Station, t: Track, mine: number[], near: number, toward?: V[]) => ([1, -1] as const).map((way) => {
+  const tr = trace(t.e, t.x, way, 500, 2, toward); let last = -1, plat = -1;
   for (const q of tr.pts) { const i = mine.find((j) => besides(q, st.platforms[j].rings, near)); if (i !== undefined) { last = q.s; plat = i; } else if (q.s - Math.max(last, 0) > 30) break; }
   return { way, tr, last, plat };
 });
+/** Across the platform `p` at the track point `q`: where its outline lies, in metres to the left of the track. */
+const width = (q: Step, p: Platform) => across(p.rings, q.p, q.d, [-q.d[1], q.d[0]]).filter((y) => Math.abs(y) < 16);
+/** The outline of `p` just inside its end at `last` metres along the track, as metres to the left of the track. */
+const endOf = (tr: ReturnType<typeof trace>, last: number, p: Platform) => { for (let back = 3; back <= 15; back += 3) { const q = tr.pts.find((x) => x.s >= last - back), ys = q ? width(q, p) : []; if (ys.length) return { lo: Math.min(...ys), hi: Math.max(...ys), k: (ys.reduce((a, b) => a + b, 0) > 0 ? 1 : -1) as 1 | -1 }; } return null; };
+/** Carries the platform on along the track from `last` by `by` metres, as wide as it is at its end. */
+function carryOn(p: Platform, tr: ReturnType<typeof trace>, last: number, by: number, g: { lo: number; hi: number }) {
+  const on = tr.pts.filter((q) => q.s >= last - 4 && q.s <= last + by + 1), side = (y: number) => on.map((q): V => [q.p[0] - q.d[1] * y, q.p[1] + q.d[0] * y]); if (on.length < 2) return false;
+  const left = side(g.hi), right = side(g.lo).reverse(); p.rings.push([...left, ...right, left[0]]); return true;
+}
+/** The part of an outline behind the line across the track at `q`. */
+const cutAt = (l: V[], q: Step) => { const al = (p: V) => (p[0] - q.p[0]) * q.d[0] + (p[1] - q.p[1]) * q.d[1], out: V[] = []; for (let i = 1; i < l.length; i++) { const a = al(l[i - 1]), b = al(l[i]); if (a <= 0) out.push(l[i - 1]); if (a <= 0 !== b <= 0) out.push(G.lerp(l[i - 1], l[i], a / (a - b))); } return out.length > 2 ? [...out, out[0]] : []; };
+/** Metres by which the measurements changed a platform; platforms the photographs show. */
+const fixed = new Map<Platform, number>();
+{
+  const off: string[] = [], shy: string[] = [];
+  for (const [code, l] of Object.entries(measured.stations)) for (const x of l) {
+    const st = built.get(code)!, name = byCode.get(code)!.name, ends = x.ends.map(([lon, lat]) => G.proj(lon, lat)), at0 = G.proj(...x.at);
+    const gap = (p: Platform) => Math.abs((at0[0] - p.c[0]) * -p.u[1] + (at0[1] - p.c[1]) * p.u[0]) + Math.abs((at0[0] - p.c[0]) * p.u[0] + (at0[1] - p.c[1]) * p.u[1]) / 5, i = st.platforms.map((p, k) => ({ k, d: gap(p) })).filter((q) => !fixed.has(st.platforms[q.k])).sort((a, b) => a.d - b.d)[0];
+    if (!i || i.d > 25) { off.push(`${name} ${x.m} m`); continue; }
+    const p = st.platforms[i.k], was = p.len, sides = st.tracks.filter((t) => t.plats.some((q) => q.i === i.k)), done = [false, false];
+    for (const t of sides) { // both faces: where a switch stops one track, the other may go on
+      const reach = reachOf(st, t, [i.k], 12, ends); if (reach.some((r) => r.last < 0)) continue;
+      const at = ends.map((q) => reach.map(({ tr }) => tr.pts.reduce((m, o) => { const d = G.dist(o.p, q); return d < m.d ? { d, s: o.s } : m; }, { d: Infinity, s: 0 }))), flip = at[0][0].d + at[1][1].d > at[0][1].d + at[1][0].d;
+      reach.forEach(({ tr, last }, w) => {
+        const e = flip ? 1 - w : w, want = at[e][w]; if (done[w] || want.d > 14) return;
+        if (want.s > last + 2) { const g = endOf(tr, last, p); if (g && carryOn(p, tr, last, want.s - last, g)) done[w] = true; }
+        else { if (want.s < last - 2) { const q = tr.pts.find((o) => o.s >= want.s)!; p.rings = p.rings.map((r) => cutAt(r, q)).filter((r) => r.length > 3); } done[w] = true; }
+      });
+    }
+    Object.assign(p, axisOf(p.rings.flat())); fixed.set(p, p.len - was);
+    if (Math.abs(p.len - x.m) > 6) shy.push(`${name}${p.ref ?? ''} ${Math.round(p.len)}/${x.m}`);
+  }
+  for (const st of built.values()) for (const p of st.platforms) if (p.src === 'photo') fixed.set(p, p.len);
+  console.log(`platforms measured on aerial photographs: ${fixed.size}; not found: ${off.join('、') || 'none'}; drawn other than measured: ${shy.join('、') || 'none'}`);
+}
+// Where the photographs show no platform (under ground, under a building), one drawn shorter than the trains that stand at it
+// (data/platform-need.json, worked out from the timetables by platform-need.ts) is carried on along its tracks as far as the next
+// switch, level crossing, tunnel mouth or platform allows. An estimate, marked as one.
 /** Room left over beyond the longest train, and the most a platform grows at one end, in metres. */
 const MARGIN = 8, GROW_MAX = 160;
 /** Metres to the next track on the platform side below which a platform would be under 2 m wide. */
@@ -178,34 +219,29 @@ const ROOMY = 2 * 1.65 + 2;
 const needFile = `${root}data/platform-need.json`, need: Record<string, Record<string, number>> = existsSync(needFile) ? JSON.parse(readFileSync(needFile, 'utf8')) : {};
 const crossingsAt = [...G.nodeTag].filter(([, t]) => t === 'level_crossing' || t === 'crossing').map(([n]) => G.nodePos(n)).filter((p): p is V => !!p);
 const grown = new Map<Platform, number>(), notGrown: string[] = [];
-/** Across the platform `p` at the track point `q`: where its outline lies, in metres to the left of the track. */
-const width = (q: Step, p: Platform) => across(p.rings, q.p, q.d, [-q.d[1], q.d[0]]).filter((y) => Math.abs(y) < 16);
 /** The nearest other rail on side `k` of the track at `q`, metres off it. */
 const railBeside = (q: Step, k: 1 | -1) => Math.min(Infinity, ...G.crossSection(q.p, q.d, 25).filter((h) => h.e !== q.e && h.y * k > 1).map((h) => h.y * k));
 for (const st of built.values()) for (const t of st.tracks) {
-  const L = need[st.code]?.[t.id]; if (!L || !t.plats.length) continue;
+  const L = need[st.code]?.[t.id]; if (!L || !t.plats.length || t.plats.some((x) => fixed.has(st.platforms[x.i])) || !(measured.unseen[st.code] || G.edges[t.e].st === 't')) continue;
   const ends = reachOf(st, t, t.plats.map((x) => x.i), 12); if (ends.some((x) => x.last < 0)) continue;
-  const short = L + MARGIN - ends[0].last - ends[1].last; if (short < 3) continue;
+  const drawn = ends[0].last + ends[1].last, short = L + MARGIN - drawn; if (L <= drawn + 2) continue; // the longest train fits as it is
   const tube = G.edges[t.e].st === 't', grow = ends.map(({ tr, last, plat }) => { // how wide the platform is just inside its end, and how far it can go on
-    let ys: number[] = [], k: 1 | -1 = 1;
-    for (let back = 3; back <= 15 && !ys.length; back += 3) { const q = tr.pts.find((x) => x.s >= last - back); if (q) { ys = width(q, st.platforms[plat]); k = ys.reduce((a, b) => a + b, 0) > 0 ? 1 : -1; } }
-    if (!ys.length) return null;
+    const g = endOf(tr, last, st.platforms[plat]); if (!g) return null;
     let stop = tr.end === 'switch' ? tr.at - 8 : tr.end === 'end' ? tr.at - 4 : tr.at;
     for (const q of tr.pts) {
       if (q.s <= last + 2 || q.s >= stop) continue;
       if ((q.st === 't') !== tube) stop = q.s - 1; // a tunnel mouth
       else if (crossingsAt.some((c) => G.dist(c, q.p) < 6)) stop = q.s - 4;
       else if (st.platforms.some((p) => besides(q, p.rings, 4))) stop = q.s - 3; // the next platform
-      else if (railBeside(q, k) < ROOMY) stop = q.s - 4; // another track comes so close that there is no room for a platform
+      else if (railBeside(q, g.k) < ROOMY) stop = q.s - 4; // another track comes so close that there is no room for a platform
     }
-    return { lo: Math.min(...ys), hi: Math.max(...ys), room: Math.max(0, Math.min(GROW_MAX, stop - last)) };
+    return { ...g, room: Math.max(0, Math.min(GROW_MAX, stop - last)) };
   });
   const room = grow.map((g) => g?.room ?? 0), add = room.map((r) => Math.min(r, short / 2)); for (const i of [0, 1]) add[i] += Math.min(room[i] - add[i], short - add[0] - add[1]);
   if (short - add[0] - add[1] > 5) notGrown.push(`${byCode.get(st.code)!.name}股${t.id} 差 ${Math.round(short - add[0] - add[1])} m`);
   ends.forEach(({ tr, last, plat }, i) => {
     const g = grow[i]; if (!g || add[i] < 1) return;
-    const on = tr.pts.filter((q) => q.s >= last - 4 && q.s <= last + add[i] + 1), side = (y: number) => on.map((q): V => [q.p[0] - q.d[1] * y, q.p[1] + q.d[0] * y]); if (on.length < 2) return;
-    const p = st.platforms[plat], left = side(g.hi), right = side(g.lo).reverse(); p.rings.push([...left, ...right, left[0]]); grown.set(p, (grown.get(p) ?? 0) + add[i]);
+    const p = st.platforms[plat]; if (carryOn(p, tr, last, add[i], g)) grown.set(p, (grown.get(p) ?? 0) + add[i]);
   });
 }
 for (const p of grown.keys()) Object.assign(p, axisOf(p.rings.flat()));
@@ -389,7 +425,7 @@ for (const s of stations) {
   const file = JSON.stringify({
     code: s.code, level: levelOf(s.code), issues: audit.get(s.code)?.issues ?? [], axis: st.axis.map((v) => +v.toFixed(5)), base: ll(st.base),
     tracks: st.tracks.map((t) => { const b = ([-1, 1] as const).map((w) => { const r = trace(t.e, t.x, w, 600, 50); return r.end === 'far' ? -1 : r1(r.at); }); return { id: t.id, e: t.e, x: r1(t.x), c: t.cls, y: r1(t.y), z: r1(G.heightAt(G.edges[t.e], t.x)), plats: t.plats.map((p) => [p.i, p.side]), ...(t.plats.length && b.some((x) => x >= 0) ? { b } : {}) }; }),
-    platforms: st.platforms.map((p) => ({ ref: p.ref, src: p.src, z: r1(p.z), len: Math.round(p.len), ...(grown.has(p) ? { add: Math.round(grown.get(p)!) } : {}), p: p.rings[0].map(ll7), ...(p.z < -5 ? { b: backs({ z: p.z, ring: p.rings[0] }, decks).map((l) => l.map(ll7)) } : {}) })),
+    platforms: st.platforms.map((p) => ({ ref: p.ref, src: p.src, z: r1(p.z), len: Math.round(p.len), ...(grown.has(p) ? { add: Math.round(grown.get(p)!) } : {}), ...(fixed.has(p) ? { fix: Math.round(fixed.get(p)!) } : {}), p: p.rings[0].map(ll7), ...(p.z < -5 ? { b: backs({ z: p.z, ring: p.rings[0] }, decks).map((l) => l.map(ll7)) } : {}) })),
     in: tabs('in'), out: tabs('out'), switches: sw, edges: Object.fromEntries([...used].map((id) => [id, edgeOut(G.edges[id])])), over: overOf.get(s.code) ?? [],
   });
   const price = (r: Route) => r.cost + DIVERGE * diverging(r);

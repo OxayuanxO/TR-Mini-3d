@@ -5,7 +5,7 @@ type V = G.V;
 
 /** From the middle of the track to the platform edge, in metres: a car is at most 2.9 m wide. */
 export const GAP = 1.65;
-const STEP = 3, REACH = 4.6, THIN = 1.2, SIDE = 2.5, FLOOR = 3, SLOPE = 0.2, TURN = 0.085;
+const STEP = 3, REACH = 4.6, THIN = 0.8, SIDE = 2.5, FLOOR = 3, SLOPE = 0.2, TURN = 0.085;
 /** A point on a track found beside a platform, and the direction from the platform to it. */
 export interface Seed { p: V; to: V }
 export interface Fit { pts: V[]; /** Largest move of an edge and length lost, in metres. */ moved: number; lost: number }

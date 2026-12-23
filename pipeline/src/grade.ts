@@ -9,7 +9,7 @@ const done = new Map<string, { level: string; issues: string[]; notes: string[];
 for (const s of net.stations) {
   const path = `data/rail/stations/${s.c}.json`, f = read(path) as File, row = audit.stations.find((r) => r.code === s.c)!, tracksOf = (i: number) => f.tracks.filter((t) => t.plats.some(([n]) => n === i)).map((t) => t.id);
   const across = (p: File['platforms'][number]) => { const k = Math.cos((f.base[1] * Math.PI) / 180); return p.p.reduce((t, q) => t - f.axis[1] * (q[0] - f.base[0]) * k + f.axis[0] * (q[1] - f.base[1]), 0) / p.p.length; };
-  const real = f.platforms.map((p, i) => ({ p, i, on: tracksOf(i) })).filter((x) => x.p.src === 'osm');
+  const real = f.platforms.map((p, i) => ({ p, i, on: tracksOf(i) })).filter((x) => x.p.src !== 'synthetic');
   // scraps of platform shorter than three cars beside a track that a proper platform already serves
   const whole = real.filter((x) => x.p.len >= 60 || !x.on.every((t) => real.some((o) => o !== x && o.p.len >= 60 && o.on.includes(t)))), bare = whole.filter((x) => !x.p.ref), notes = [...row.notes];
   for (const x of real) if (!whole.includes(x) && !x.p.ref) x.p.scrap = true;

@@ -26,7 +26,20 @@ for (const f of readdirSync(`${root}data/rail/stations`)) {
 }
 assert(lost <= edges * 0.01, `${lost} of ${edges} platform edges were not found`);
 
-// trains stand on their platforms: platforms the map data draws too short are lengthened for the longest set seen there (data/platform-need.json)
+// platforms are as long as they were measured on aerial photographs (data/platform-measured.json); lengths are estimated only where those show nothing
+{
+  type P = [number, number]; const m = JSON.parse(readFileSync(`${root}data/platform-measured.json`, 'utf8')) as { stations: Record<string, { ends: [P, P]; m: number }[]>; missing: Record<string, unknown[]>; unseen: Record<string, string> }, off: string[] = []; let n = 0, est = 0;
+  for (const [c, l] of Object.entries(m.stations)) for (const { ends: [a, b], m: long } of l) {
+    const k = Math.cos((a[1] * Math.PI) / 180) * 111320, u = [(b[0] - a[0]) * k, (b[1] - a[1]) * 110800], d = Math.hypot(u[0], u[1]), at = (q: P) => [((q[0] - a[0]) * k * u[0] + (q[1] - a[1]) * 110800 * u[1]) / d, Math.abs((q[0] - a[0]) * k * u[1] - (q[1] - a[1]) * 110800 * u[0]) / d];
+    const by = Math.min(...zoneAt.get(c)!.f.platforms.filter((p) => p.fix !== undefined && Math.min(...p.p.map((q) => at(q)[1])) < 14).map((p) => { const s = p.p.map((q) => at(q)[0]); return Math.max(Math.abs(Math.min(...s)), Math.abs(Math.max(...s) - d)); })); n++;
+    if (!(by < 9)) off.push(`${net.stations.get(c)!.n} ${long} m 差 ${by.toFixed(0)} m`);
+  }
+  for (const [c, z] of zoneAt) for (const p of z.f.platforms) if (p.add) { est++; assert(m.unseen[c] || p.z < -5, `${net.stations.get(c)!.n}: the length of a platform that can be measured is an estimate`); }
+  console.log(`platform lengths: ${n} measured, ${est} estimated; ends other than measured: ${off.join('、') || 'none'}`);
+  assert(off.length <= 2, 'platforms are not as long as they were measured');
+}
+
+// trains stand on them
 const day = loadDays().at(-1)!, v = day.versions.at(-1)!, trains = applyPlan(trainsOf(v), planOf(v)), formations = JSON.parse(readFileSync(`${root}data/formations.json`, 'utf8')), raw = JSON.parse(readFileSync(`${root}data/rail/network.json`, 'utf8'));
 {
   const rolling = new Rolling({ net: { data: raw, stations: new Map(raw.stations.map((s: { c: string }) => [s.c, s])) } } as never, formations), got = assign(yards, trains), over = new Map<string, number>(); let stood = 0, out = 0, wall = 0;

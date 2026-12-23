@@ -5,6 +5,7 @@
 | 資料 | 來源 | 授權 |
 |---|---|---|
 | `data/rail/`、`data/inferred-crossovers.json`、`data/station-audit.json`、`data/plans.json` | © OpenStreetMap contributors，經本專案整理；時刻部分來自臺鐵開放資料 | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+| `data/platform-measured.json` | 本專案對照[內政部國土測繪中心](https://maps.nlsc.gov.tw/)正射影像與 OpenStreetMap 量得的月台座標，不含影像 | 座標依 ODbL 1.0；影像權利屬內政部國土測繪中心 |
 | `data/archive/`、`data/fares/` | 臺鐵開放資料 | [政府資料開放授權條款第 1 版](https://data.gov.tw/license) |
 | `data/platform-signs.json` 的警示燈資料 | [臺鐵公司開放資料](https://data.gov.tw/dataset/44081) | 政府資料開放授權條款第 1 版 |
 | `data/formations.json` | 編組運用整理自[臺灣鐵道維基館](https://taiwanrailwiki.miraheze.org/)，經本專案改寫 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
