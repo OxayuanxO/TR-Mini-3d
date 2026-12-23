@@ -295,7 +295,8 @@ const edgeMade = (e: G.Edge) => {
   if (e.st !== 'g' || G.isRamp(e)) { for (let x = 60; x < e.len; x += 60) s.add(x); for (const x of G.bends(e)) s.add(x); } // extra points so slopes are visible on long straight spans
   const w = space(e, decks);
   const ends = line.ends.get(e.id), held = line.hooks.get(e.id) ?? []; // the overhead line: where masts hold it and how far off the middle (both in 0.1 m), and its height at both ends (cm)
-  return { c: e.cls, t: e.st, ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
+  const loose = line.held.get(e.id); // ends of the wire that nothing would hold
+  return { c: e.cls, t: e.st, ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)), ...(loose ? { h: loose.map(Number) } : {}) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
 };
 
 rmSync(out, { recursive: true, force: true });

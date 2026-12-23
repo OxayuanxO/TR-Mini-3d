@@ -17,7 +17,7 @@ export interface StationFile {
   platforms: { ref: string | null; /** Number deduced, not mapped. */ est?: true; /** Short leftover piece beside a platform that already has a label. */ scrap?: true; src: 'osm' | 'synthetic'; z: number; len: number; p: [number, number][]; /** Walls behind an underground platform. */ b?: [number, number][][] }[];
   in: Record<string, Record<string, RouteRow>>; out: Record<string, Record<string, RouteRow>>;
   switches: { p: [number, number]; z: number; stem: number; legs: number[]; osm: boolean }[];
-  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; p: P3[] }>;
+  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; /** 0 where the wire ends at that end of the track with nothing to hold it, so that the page stops it at the last support. */ h?: [number, number]; p: P3[] }>;
   over?: Row[];
 }
 /** Mercator coordinates in 0..1, as used by the map's custom layers. */

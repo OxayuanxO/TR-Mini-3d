@@ -86,19 +86,24 @@ export function wires(z: Zone, id: number, l: Line, o: Origin, put: (p: number[]
   // a city tunnel carries a rail on its ceiling (see tunnel.ts); where it is still an open ramp, the line comes down to the mouth at the rail's height
   for (const [a, b, k] of z.roof.get(id) ?? []) if (k === 3 && b - a > 1) hang(e, l, o, put, a, b, a < 0.1 ? e.n[0] / 100 : MOUTH, b > l.len - 0.1 ? e.n[1] / 100 : MOUTH);
 }
+/** Longest span drawn between two holds, m: as in pipeline/src/overhead.ts. */
+const SPAN_MAX = 75;
 /** Where a ramp meets the box, the messenger wire comes to the height of the conductor rail inside. */
 const MOUTH = WIRE + 0.32;
 function hang(e: Zone['f']['edges'][string], l: Line, o: Origin, put: (p: number[]) => { w: Wires }, from: number, to: number, h0: number, h1: number) {
-  const tunnel = e.t === 't' && e.w?.k !== 'box', grips: [number, number, number][] = [[from, 0, h0]];
-  if (tunnel) for (let s = HOLD / 2; s < l.len - 5; s += HOLD) grips.push([s, 0, LOW]); else for (let i = 0; i < (e.k?.length ?? 0); i += 2) if ((from === 0 && to === l.len) || (e.k![i] / 10 > from + 0.5 && e.k![i] / 10 < to - 0.5)) grips.push([e.k![i] / 10, e.k![i + 1] / 10, HIGH]);
-  grips.push([to, 0, h1]);
+  // each grip: where, how far off the middle, height of the messenger wire, and whether something holds the wire there (a support, a tunnel, the wire of the next track)
+  const tunnel = e.t === 't' && e.w?.k !== 'box', grips: [number, number, number, boolean][] = [[from, 0, h0, from > 0.1 || !e.h || !!e.h[0]]];
+  if (tunnel) for (let s = HOLD / 2; s < l.len - 5; s += HOLD) grips.push([s, 0, LOW, true]); else for (let i = 0; i < (e.k?.length ?? 0); i += 2) if ((from === 0 && to === l.len) || (e.k![i] / 10 > from + 0.5 && e.k![i] / 10 < to - 0.5)) grips.push([e.k![i] / 10, e.k![i + 1] / 10, HIGH, true]);
+  grips.push([to, 0, h1, to < l.len - 0.1 || !e.h || !!e.h[1]]);
+  // a span is drawn only when both its ends are held and they are near enough for a wire to hang between them; the rest of the track has no wire
+  const go = grips.map((g, i) => i < grips.length - 1 && g[3] && grips[i + 1][3] && (tunnel || grips[i + 1][0] - g[0] <= SPAN_MAX + 1));
   const spot = (s: number, off: number) => { const p = o.local(at(l, s, [0, 0, 0])); if (!off) return p; const a = o.local(at(l, Math.max(0, s - 0.5), [0, 0, 0])), b = o.local(at(l, Math.min(l.len, s + 0.5), [0, 0, 0])), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - ((b[1] - a[1]) / d) * off, p[1] + ((b[0] - a[0]) / d) * off, p[2]] as P3; };
   for (let i = 1; i < grips.length; i++) { // a long or bent piece without a mast keeps to its track all the same
     const [s0, , h0] = grips[i - 1], [s1, , h1] = grips[i], d = s1 - s0; if (d < 1) continue; const a = spot(s0, 0), b = spot(s1, 0), m = spot((s0 + s1) / 2, 0); if (d < 72 && Math.hypot(m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2) < 0.8) continue;
-    const n = Math.max(2, Math.ceil(d / 36)); grips.splice(i, 0, ...Array.from({ length: n - 1 }, (_, j): [number, number, number] => { const x = (d * (j + 1)) / n; return [s0 + x, 0, Math.max(WIRE + 0.45, h0 + ((h1 - h0) * x) / d - SAG * Math.min(x * (d - x), 900))]; })); i += n - 1;
+    const n = Math.max(2, Math.ceil(d / 36)); grips.splice(i, 0, ...Array.from({ length: n - 1 }, (_, j): [number, number, number, boolean] => { const x = (d * (j + 1)) / n; return [s0 + x, 0, Math.max(WIRE + 0.45, h0 + ((h1 - h0) * x) / d - SAG * Math.min(x * (d - x), 900)), true]; })); go.splice(i, 0, ...Array<boolean>(n - 1).fill(go[i - 1])); i += n - 1;
   }
   for (let i = 1; i < grips.length; i++) {
-    const [s0, o0, h0] = grips[i - 1], [s1, o1, h1] = grips[i], d = s1 - s0; if (d < 0.05) continue; const a = spot(s0, 0), b = spot(s1, 0), ca = spot(s0, o0), cb = spot(s1, o1), { w } = put([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), n = Math.max(1, Math.ceil(d / 7)), low = tunnel ? 0.35 : 1;
+    const [s0, o0, h0] = grips[i - 1], [s1, o1, h1] = grips[i], d = s1 - s0; if (d < 0.05 || !go[i - 1]) continue; const a = spot(s0, 0), b = spot(s1, 0), ca = spot(s0, o0), cb = spot(s1, o1), { w } = put([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]), n = Math.max(1, Math.ceil(d / 7)), low = tunnel ? 0.35 : 1;
     const carry = (t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + h0 + (b[2] + h1 - a[2] - h0) * t - SAG * low * d * d * t * (1 - t)], touch = (t: number) => [ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, a[2] + WIRE + (b[2] - a[2]) * t];
     w.add(touch(0), touch(1), '#6a4f3c', 0.0062); for (let j = 0; j < n; j++) w.add(carry(j / n), carry((j + 1) / n), '#49555a', 0.0058); const k = Math.round(d / 8.5); for (let j = 0; j < k; j++) w.add(carry((j + 0.5) / k), touch((j + 0.5) / k), '#6d787c', 0.0025);
   }
