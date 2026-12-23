@@ -50,6 +50,11 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
         const own = sd === 1 ? w.l : w.r, off = sd === 1 ? w.r : w.l, A = limit(own, marks[i - 1], true), B = limit(own, marks[i], false), OA = limit(off, marks[i - 1], true), OB = limit(off, marks[i], false), wall = A.k === 1 && B.k === 1, lap = wall ? 0 : 0.1, D = A.d + lap, E = B.d + lap; // halves overlap a little, or light would show between them
         const strip = (b: Builder, a0: Pt, a1: Pt, b0: Pt, b1: Pt, hex: string, joint = 0, from_ = mid) => face(b, [spot(fa, a0[0] * sd, a0[1]), spot(fb, b0[0] * sd, b0[1]), spot(fb, b1[0] * sd, b1[1]), spot(fa, a1[0] * sd, a1[1])], from_, hex, [joint, fa.s, joint, fb.s, joint, fb.s, joint, fa.s]);
         const flat = (b: Builder, y0: number, h0: number, y1: number, h1: number, hex: string, joint = 0, from_ = mid) => strip(b, [D - y0, h0], [D - y1, h1], [E - y0, h0], [E - y1, h1], hex, joint, from_); // measured from the wall
+        if (arch || hidden) { // the hill a tunnel runs through: unseen, but from outside it hides the tunnel all along, which would otherwise lie on the plain as a dark band
+          const H = (arch ? CROWN : TOP) + 1.1, Y = wall ? 0.9 : 0, out = spot(fa, (D + 40) * sd, 3);
+          if (wall) strip(sh.hill, [D + Y, FLOOR - 0.4], [D + Y, H], [E + Y, FLOOR - 0.4], [E + Y, H], '#ffffff', 0, out);
+          strip(sh.hill, [0, H], [D + Y, H], [0, H], [E + Y, H], '#ffffff', 0, [mid[0], mid[1], 60]);
+        }
         if (cut) {
           strip(sh.ramp, [0, FLOOR], [D, FLOOR], [0, FLOOR], [E, FLOOR], C.floor); if (!wall) continue;
           const ta = PARAPET - fa.p[2], tb = PARAPET - fb.p[2], far = [0, 1, 2].map((k) => (spot(fa, (D + 30) * sd, 4 - fa.p[2])[k] + spot(fb, (E + 30) * sd, 4 - fb.p[2])[k]) / 2), up = [mid[0], mid[1], 60];
