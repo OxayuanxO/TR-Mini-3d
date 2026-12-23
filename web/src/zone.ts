@@ -13,8 +13,8 @@ type RouteRow = [number, number[], number, number, number, number]; // direction
 export type Row = [dlon: number, dlat: number, turn: number, z: number, bridge: number, legs: number[], beams: number[], posts: number[], arms: number[]];
 export interface StationFile {
   code: string; level: string; issues: string[]; axis: [number, number]; base: [number, number];
-  tracks: { id: number; e: number; x: number; c: string; y: number; z: number; plats: [number, string][] }[];
-  platforms: { ref: string | null; /** Number deduced, not mapped. */ est?: true; /** Short leftover piece beside a platform that already has a label. */ scrap?: true; src: 'osm' | 'synthetic'; z: number; len: number; p: [number, number][]; /** Walls behind an underground platform. */ b?: [number, number][][] }[];
+  tracks: { id: number; e: number; x: number; c: string; y: number; z: number; plats: [number, string][]; /** Metres from the stop point to where the plain track ends at a switch or a buffer stop, against and along the edge; -1 = far. */ b?: [number, number] }[];
+  platforms: { ref: string | null; /** Number deduced, not mapped. */ est?: true; /** Short leftover piece beside a platform that already has a label. */ scrap?: true; /** Metres added to what the map data draws, so that the trains that stop here fit: an estimate. */ add?: number; src: 'osm' | 'synthetic'; z: number; len: number; p: [number, number][]; /** Walls behind an underground platform. */ b?: [number, number][][] }[];
   in: Record<string, Record<string, RouteRow>>; out: Record<string, Record<string, RouteRow>>;
   switches: { p: [number, number]; z: number; stem: number; legs: number[]; osm: boolean }[];
   edges: Record<string, { c: string; t: 'g' | 'b' | 't'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; /** 0 where the wire ends at that end of the track with nothing to hold it, so that the page stops it at the last support. */ h?: [number, number]; p: P3[] }>;
@@ -28,7 +28,7 @@ export const unit = (lat: number) => 1 / (40075016.686 * Math.cos((lat * Math.PI
 
 export interface Line { p: Float64Array; cum: Float64Array; len: number } // x, y (mercator), z (m)
 /** Half of a leg, always in travel order: out = stop point → hand-over point, in = hand-over point → stop point. */
-export interface Half extends Line { sw: { at: number; i: number; leg: number }[]; roof: Roof; zone: Zone; ext: Line }
+export interface Half extends Line { sw: { at: number; i: number; leg: number }[]; roof: Roof; zone: Zone; ext: Line; /** The track goes no further past the stop point than `ext`: a buffer stop, or rails no train is routed over. */ wall: boolean }
 export interface Leg { a: Half; b: Half; len: number }
 
 /** The projection the rail data was measured in: positions along an edge must mean the same point in every station file. */
@@ -95,7 +95,7 @@ export class Zone {
     const other = Object.values(this.f[way === 'in' ? 'out' : 'in']).map((t) => t[track]).filter((q) => q && q[0] === r[0]).sort((p, q) => p[4] - q[4])[0];
     const stop = this.f.tracks.find((t) => t.id === track)!, e = this.edges.get(stop.e)!, forward = !(r[0] & 1);
     const beyond = other ? this.walk(other[1], other[2], other[3]).pts : this.walk([stop.e * 2 + r[0]], way === 'in' ? stop.x : forward ? 0 : e.len, way === 'in' ? (forward ? e.len : 0) : stop.x).pts;
-    const h: Half = { ...line(pts, this.u), sw, roof, zone: this, ext: line(beyond, this.u) };
+    const h: Half = { ...line(pts, this.u), sw, roof, zone: this, ext: line(beyond, this.u), wall: !other };
     this.halves.set(key, h);
     return h;
   }

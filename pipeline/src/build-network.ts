@@ -1,5 +1,5 @@
 // Builds data/rail: the national network (macro view) and one file per station with tracks, platforms and every legal route (micro view).
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as G from './track-graph.ts';
 import type { V, Source, Hit, Path } from './track-graph.ts';
 import { fitPlatform, type Seed } from './fit-platform.ts';
@@ -145,6 +145,71 @@ function buildStation(s: typeof stations[number]): Station {
   return { code: s.code, tracks, platforms, axis, base, warn };
 }
 const built = new Map(stations.map((s) => [s.code, buildStation(s)]));
+
+// --- platforms drawn shorter than the trains that stand at them (data/platform-need.json, worked out from the timetables by
+// platform-need.ts) are
+// carried on along their tracks as far as the next switch, level crossing, tunnel mouth or platform allows. An estimate, marked as one.
+interface Step { s: number; p: V; d: V; e: number; x: number; st: string }
+/** Points every `step` metres along a track from `x` on edge `e`, `way` 1 = with the edge, on through plain joins; what stopped it, and where. */
+function trace(e0: number, x0: number, way: 1 | -1, max: number, step = 2): { pts: Step[]; end: 'far' | 'switch' | 'end'; at: number } {
+  const pts: Step[] = []; let q = e0 * 2 + (way > 0 ? 0 : 1), x = x0, s = 0, next = 0;
+  for (let n = 0; n < 200; n++) {
+    const e = G.edges[q >> 1], fw = !(q & 1), room = fw ? e.len - x : x;
+    for (; next <= s + room && next <= max; next += step) { const at = fw ? x + next - s : x - (next - s), o = G.pointAt(e, at); pts.push({ s: next, p: o.p, d: fw ? o.d : [-o.d[0], -o.d[1]], e: e.id, x: at, st: e.st }); }
+    if (s + room >= max) return { pts, end: 'far', at: max };
+    s += room; const on = (G.starts.get(G.endNode(q)) ?? []).filter((r) => r !== G.rev(q));
+    if (on.length !== 1) return { pts, end: on.length ? 'switch' : 'end', at: s };
+    q = on[0]; x = q & 1 ? G.edges[q >> 1].len : 0;
+  }
+  return { pts, end: 'far', at: s };
+}
+/** Does the line across the track at `q` meet the outline within `near` metres of the track? */
+const besides = (q: Step, rings: V[][], near: number) => across(rings, q.p, q.d, [-q.d[1], q.d[0]]).some((y) => Math.abs(y) <= near);
+/** How far the platforms `mine` reach along a track from its stop point, each way, and which one is at each end; pieces up to 30 m apart count as one. */
+const reachOf = (st: Station, t: Track, mine: number[], near: number) => ([1, -1] as const).map((way) => {
+  const tr = trace(t.e, t.x, way, 500); let last = -1, plat = -1;
+  for (const q of tr.pts) { const i = mine.find((j) => besides(q, st.platforms[j].rings, near)); if (i !== undefined) { last = q.s; plat = i; } else if (q.s - Math.max(last, 0) > 30) break; }
+  return { way, tr, last, plat };
+});
+/** Room left over beyond the longest train, and the most a platform grows at one end, in metres. */
+const MARGIN = 8, GROW_MAX = 160;
+/** Metres to the next track on the platform side below which a platform would be under 2 m wide. */
+const ROOMY = 2 * 1.65 + 2;
+const needFile = `${root}data/platform-need.json`, need: Record<string, Record<string, number>> = existsSync(needFile) ? JSON.parse(readFileSync(needFile, 'utf8')) : {};
+const crossingsAt = [...G.nodeTag].filter(([, t]) => t === 'level_crossing' || t === 'crossing').map(([n]) => G.nodePos(n)).filter((p): p is V => !!p);
+const grown = new Map<Platform, number>(), notGrown: string[] = [];
+/** Across the platform `p` at the track point `q`: where its outline lies, in metres to the left of the track. */
+const width = (q: Step, p: Platform) => across(p.rings, q.p, q.d, [-q.d[1], q.d[0]]).filter((y) => Math.abs(y) < 16);
+/** The nearest other rail on side `k` of the track at `q`, metres off it. */
+const railBeside = (q: Step, k: 1 | -1) => Math.min(Infinity, ...G.crossSection(q.p, q.d, 25).filter((h) => h.e !== q.e && h.y * k > 1).map((h) => h.y * k));
+for (const st of built.values()) for (const t of st.tracks) {
+  const L = need[st.code]?.[t.id]; if (!L || !t.plats.length) continue;
+  const ends = reachOf(st, t, t.plats.map((x) => x.i), 12); if (ends.some((x) => x.last < 0)) continue;
+  const short = L + MARGIN - ends[0].last - ends[1].last; if (short < 3) continue;
+  const tube = G.edges[t.e].st === 't', grow = ends.map(({ tr, last, plat }) => { // how wide the platform is just inside its end, and how far it can go on
+    let ys: number[] = [], k: 1 | -1 = 1;
+    for (let back = 3; back <= 15 && !ys.length; back += 3) { const q = tr.pts.find((x) => x.s >= last - back); if (q) { ys = width(q, st.platforms[plat]); k = ys.reduce((a, b) => a + b, 0) > 0 ? 1 : -1; } }
+    if (!ys.length) return null;
+    let stop = tr.end === 'switch' ? tr.at - 8 : tr.end === 'end' ? tr.at - 4 : tr.at;
+    for (const q of tr.pts) {
+      if (q.s <= last + 2 || q.s >= stop) continue;
+      if ((q.st === 't') !== tube) stop = q.s - 1; // a tunnel mouth
+      else if (crossingsAt.some((c) => G.dist(c, q.p) < 6)) stop = q.s - 4;
+      else if (st.platforms.some((p) => besides(q, p.rings, 4))) stop = q.s - 3; // the next platform
+      else if (railBeside(q, k) < ROOMY) stop = q.s - 4; // another track comes so close that there is no room for a platform
+    }
+    return { lo: Math.min(...ys), hi: Math.max(...ys), room: Math.max(0, Math.min(GROW_MAX, stop - last)) };
+  });
+  const room = grow.map((g) => g?.room ?? 0), add = room.map((r) => Math.min(r, short / 2)); for (const i of [0, 1]) add[i] += Math.min(room[i] - add[i], short - add[0] - add[1]);
+  if (short - add[0] - add[1] > 5) notGrown.push(`${byCode.get(st.code)!.name}股${t.id} 差 ${Math.round(short - add[0] - add[1])} m`);
+  ends.forEach(({ tr, last, plat }, i) => {
+    const g = grow[i]; if (!g || add[i] < 1) return;
+    const on = tr.pts.filter((q) => q.s >= last - 4 && q.s <= last + add[i] + 1), side = (y: number) => on.map((q): V => [q.p[0] - q.d[1] * y, q.p[1] + q.d[0] * y]); if (on.length < 2) return;
+    const p = st.platforms[plat], left = side(g.hi), right = side(g.lo).reverse(); p.rings.push([...left, ...right, left[0]]); grown.set(p, (grown.get(p) ?? 0) + add[i]);
+  });
+}
+for (const p of grown.keys()) Object.assign(p, axisOf(p.rings.flat()));
+console.log(`platforms lengthened for the trains that stop at them: ${grown.size}, ${Math.round([...grown.values()].reduce((a, b) => a + b, 0))} m in all; still short: ${notGrown.join('、') || 'none'}`);
 
 // --- platforms are level, so the tracks along them are too: at the height nearest the ground that they have anywhere along the platform
 {
@@ -323,8 +388,8 @@ for (const s of stations) {
   const tabs = (w: 'in' | 'out') => Object.fromEntries(Object.entries(z[w]).map(([nb, tab]) => [nb, Object.fromEntries(Object.entries(tab).map(([k, r]) => [k, route(r)]))]));
   const file = JSON.stringify({
     code: s.code, level: levelOf(s.code), issues: audit.get(s.code)?.issues ?? [], axis: st.axis.map((v) => +v.toFixed(5)), base: ll(st.base),
-    tracks: st.tracks.map((t) => ({ id: t.id, e: t.e, x: r1(t.x), c: t.cls, y: r1(t.y), z: r1(G.heightAt(G.edges[t.e], t.x)), plats: t.plats.map((p) => [p.i, p.side]) })),
-    platforms: st.platforms.map((p) => ({ ref: p.ref, src: p.src, z: r1(p.z), len: Math.round(p.len), p: p.rings[0].map(ll7), ...(p.z < -5 ? { b: backs({ z: p.z, ring: p.rings[0] }, decks).map((l) => l.map(ll7)) } : {}) })),
+    tracks: st.tracks.map((t) => { const b = ([-1, 1] as const).map((w) => { const r = trace(t.e, t.x, w, 600, 50); return r.end === 'far' ? -1 : r1(r.at); }); return { id: t.id, e: t.e, x: r1(t.x), c: t.cls, y: r1(t.y), z: r1(G.heightAt(G.edges[t.e], t.x)), plats: t.plats.map((p) => [p.i, p.side]), ...(t.plats.length && b.some((x) => x >= 0) ? { b } : {}) }; }),
+    platforms: st.platforms.map((p) => ({ ref: p.ref, src: p.src, z: r1(p.z), len: Math.round(p.len), ...(grown.has(p) ? { add: Math.round(grown.get(p)!) } : {}), p: p.rings[0].map(ll7), ...(p.z < -5 ? { b: backs({ z: p.z, ring: p.rings[0] }, decks).map((l) => l.map(ll7)) } : {}) })),
     in: tabs('in'), out: tabs('out'), switches: sw, edges: Object.fromEntries([...used].map((id) => [id, edgeOut(G.edges[id])])), over: overOf.get(s.code) ?? [],
   });
   const price = (r: Route) => r.cost + DIVERGE * diverging(r);

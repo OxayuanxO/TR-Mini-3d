@@ -2,7 +2,7 @@
 // Which stations have warning lights is TRA's own open data; the moments below are estimates (see data/platform-signs.json).
 import type { Call, Where } from '../../shared/engine.ts';
 import signs from '../../data/platform-signs.json' with { type: 'json' };
-import { at, mx, my, type Half, type Zone } from './zone.ts';
+import { at, mx, my, unit, type Half, type Zone } from './zone.ts';
 
 type P3 = [number, number, number];
 const LIGHTS = new Set(signs.lights.stations), ONLY: Record<string, string[]> = signs.lights.only, STAFFED = new Set(signs.staffed.stations);
@@ -45,6 +45,31 @@ export function faces(z: Zone, local: (p: P3) => P3): Face[] {
   }
   // with platforms on both sides, the numbered and longer one comes first: that is where the doors open
   const worth = (f: Face) => (z.f.platforms[f.plat].ref && !z.f.platforms[f.plat].scrap ? 1000 : 0) + f.spots.length; return out.sort((a, b) => a.track - b.track || worth(b) - worth(a));
+}
+
+const found = new WeakMap<Zone, Face[]>();
+/** The platform edges of a station, worked out once. */
+export function facesOf(z: Zone): Face[] {
+  let f = found.get(z); if (f) return f;
+  const u = unit(z.f.base[1]), x = mx(z.f.base[0]), y = my(z.f.base[1]); f = faces(z, (p) => [(p[0] - x) / u, -(p[1] - y) / u, p[2]]); found.set(z, f); return f;
+}
+/** Where the middle of a train `len` metres long stands, in metres past the stop point in the way it is going. Where it fits beside the platform
+ * from the stop point, there; where it does not, in the middle of the platform (`reach`: behind and ahead); and never nearer than 4 m to a
+ * buffer stop ahead (`wall`, as it comes in) or behind (`back`, as it leaves after turning round). */
+export function stand(len: number, reach: [number, number] | null, wall = Infinity, back = Infinity): number {
+  const h = len / 2, o = reach && h > Math.min(reach[0], reach[1]) + 1 ? (reach[1] - reach[0]) / 2 : 0;
+  return Math.max(Math.min(o, wall - 4 - h), h - (back - 4));
+}
+/** `stand` for a train on track `k` of a station, coming in from (`in`) or going out to (`out`) the neighbour `nb`. */
+export function standAt(z: Zone, k: number, way: 'in' | 'out', nb: string, len: number): number {
+  const r = z.f[way][nb]?.[k]; if (!r) return 0;
+  const f = facesOf(z).find((x) => x.track === k), reach: [number, number] | null = f ? (f.dir === r[0] ? f.reach : [f.reach[1], f.reach[0]]) : null, wall = wallAt(z, k, way, nb);
+  return way === 'in' ? stand(len, reach, wall) : stand(len, reach, Infinity, wall);
+}
+/** How far past the stop point a train on track `k` can go where no route leads on: ahead as it comes in, behind as it leaves. */
+export function wallAt(z: Zone, k: number, way: 'in' | 'out', nb: string): number {
+  const r = z.f[way][nb]?.[k], h = r && z.half(way, nb, k); if (!h?.wall) return Infinity;
+  const d = z.f.tracks.find((t) => t.id === k)?.b?.[(way === 'in') === !r[0] ? 1 : 0]; return d !== undefined && d >= 0 ? d : h.ext.len;
 }
 
 /** Seconds the doors take to open or close. */

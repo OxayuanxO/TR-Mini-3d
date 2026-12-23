@@ -14,7 +14,7 @@ import { support, wirePaint, wires, Wires } from './overhead.ts';
 import { EYE, hall, inTunnel, lay, type Shell } from './tunnel.ts';
 import { setNight } from './cars/material.ts';
 import { Signs } from './signs.ts';
-import { DOOR_TIME, faces, hasStaff, standing, WARN, warns, type Face } from './platform.ts';
+import { DOOR_TIME, faces, hasStaff, standAt, standing, WARN, warns, type Face } from './platform.ts';
 import { STOCK, type Lod } from './cars/stock.ts';
 import type { Rolling } from './rolling.ts';
 import type { Course } from './course.ts';
@@ -308,7 +308,9 @@ export class Micro implements CustomLayerInterface {
     if (!now) return null;
     const prev = i > 0 && !this.turns(run, i, k) ? this.span(run, i - 1, k).leg : null, next = i + 2 < c.length && !this.turns(run, i + 1, k) ? this.span(run, i + 1, k).leg : null;
     const on = (l: Leg, s: number, o: P3): P3 => (s < 0 ? at(l.a.ext, l.a.ext.len + s, o) : s <= l.a.len ? at(l.a, s, o) : s <= l.len ? at(l.b, s - l.a.len, o) : at(l.b.ext, s - l.len, o));
-    const s = end ? now.len : w.kind === 'run' ? w.frac * now.len : 0;
+    // trains too long for where the stop point is stand in the middle of the platform, and clear of a buffer stop
+    const L = this.consist(this.rolling.of(run).id, false).len, alt = c[i + 1].alt ? '~' : '', oA = standAt(now.a.zone, k[i], 'out', c[i + 1].c + alt, L), oB = standAt(now.b.zone, k[i + 1], 'in', c[i].c + alt, L);
+    const s = end ? now.len + oB : w.kind === 'run' ? oA + w.frac * (now.len + oB - oA) : oA;
     const legs = [{ l: now, off: 0 }]; if (next) legs.push({ l: next, off: now.len }); if (prev) legs.push({ l: prev, off: -prev.len });
     const over = (l: Leg, s: number) => (s <= l.a.len ? roofAt(l.a, s) : roofAt(l.b, s - l.a.len));
     return { s, legs, roof: (x) => (x < 0 && prev ? over(prev, prev.len + x) : x > now.len && next ? over(next, x - now.len) : over(now, x)), at: (x, o) => (x < 0 && prev ? on(prev, prev.len + x, o) : x > now.len && next ? on(next, x - now.len, o) : on(now, x, o)) };
@@ -370,7 +372,7 @@ export class Micro implements CustomLayerInterface {
       // Switches: set before the train arrives, held until its tail has cleared. The nearest train decides.
       const v = a.where.kind === 'run' ? a.where.speed : 0, ahead = total / 2 + Math.max(180, v * 45), take = (h: Half, start: number) => { for (const x of h.sw) { const d = start + x.at - path.s; if (d > ahead || d < -total / 2 - 12) continue; const key = `${h.zone.code}/${x.i}`, far = Math.abs(d), old = wants.get(key); if (!old || far < old.d) wants.set(key, { d: far, leg: x.leg }); } };
       const starting = a.where.kind === 'stop' && a.t < calls[i].dep - 40;
-      for (const { l, off } of path.legs) { if (starting && off >= 0 && i < calls.length - 1 && path.s === 0) continue; take(l.a, off); take(l.b, off + l.a.len); }
+      for (const { l, off } of path.legs) { if (starting && off >= 0 && i < calls.length - 1) continue; take(l.a, off); take(l.b, off + l.a.len); }
       if (starting && i > 0) { const l = this.span(a.run, i - 1, k).leg; if (l) { take(l.a, -l.len); take(l.b, -l.len + l.a.len); } }
     }
     { const u = this.wirePaint.uniforms; u.px.value = this.centreW * this.scale; u.ratio.value = this.map.getPixelRatio(); { const gl = this.renderer.getContext(); u.res.value.set(gl.drawingBufferWidth, gl.drawingBufferHeight); } u.far.value.set(cab ? 0.9 : 1.5, cab ? 2.6 : 5); u.tint.value = 1 + 0.6 * this.night; }
