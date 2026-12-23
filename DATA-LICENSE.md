@@ -6,6 +6,9 @@
 |---|---|---|
 | `data/rail/`、`data/inferred-crossovers.json`、`data/station-audit.json`、`data/plans.json` | © OpenStreetMap contributors，經本專案整理；時刻部分來自臺鐵開放資料 | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
 | `data/platform-measured.json` | 本專案對照[內政部國土測繪中心](https://maps.nlsc.gov.tw/)正射影像與 OpenStreetMap 量得的月台座標，不含影像 | 座標依 ODbL 1.0；影像權利屬內政部國土測繪中心 |
+| `data/track-calibration.json`、`data/crossings-measured.json` | 本專案對照國土測繪中心正射影像與 OpenStreetMap 量得的軌道位移、平交道路面位置，不含影像 | 同上 |
+| `data/crossings-official.json` | 臺鐵公司開放資料：[平交道遠端監控系統設置地點](https://data.gov.tw/dataset/161254)、[平交道公開資料](https://data.gov.tw/dataset/11970) | 政府資料開放授權條款第 1 版 |
+| `data/crossings.json` | 上列平交道資料與 © OpenStreetMap contributors 的道路配對而成 | ODbL 1.0；名稱、編號、里程與種類為政府資料開放授權條款第 1 版 |
 | `data/archive/`、`data/fares/` | 臺鐵開放資料 | [政府資料開放授權條款第 1 版](https://data.gov.tw/license) |
 | `data/platform-signs.json` 的警示燈資料 | [臺鐵公司開放資料](https://data.gov.tw/dataset/44081) | 政府資料開放授權條款第 1 版 |
 | `data/formations.json` | 編組運用整理自[臺灣鐵道維基館](https://taiwanrailwiki.miraheze.org/)，經本專案改寫 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |

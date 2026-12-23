@@ -1,5 +1,6 @@
 // Finds stations where the official timetable has two trains side by side but the mapped tracks offer only one way through,
 // and adds the shortest crossovers that would make it possible. Results are marked as inferred everywhere they appear.
+import './uncalibrated.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import * as G from './track-graph.ts';

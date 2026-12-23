@@ -46,3 +46,9 @@ console.log('tracks', ways.length, '| platforms', platformWays.length, '| relati
 for (const k of ['railway', 'gauge', 'service', 'usage', 'operator', 'name', 'railway:track_ref', 'ref', 'tunnel', 'layer', 'electrified']) console.log(' track', k, '→', count(ways, k));
 for (const k of ['railway', 'ref', 'local_ref', 'layer', 'level', 'operator']) console.log(' platform', k, '→', count([...platformWays, ...rels.filter((r) => isPlatform(r.tags))], k));
 console.log(' nodes', count(tagged, 'railway'));
+
+// roads and paths over the level crossings, with a few points either side
+const over = new Set(tagged.filter((n) => n.tags.railway === 'level_crossing' || n.tags.railway === 'crossing').map((n) => n.id)), roads: OsmWay[] = [], bends = new Set<number>();
+readOsm(file, { way: (w) => { if (!w.tags.highway || !w.refs.some((r) => over.has(r))) return; roads.push(w); w.refs.forEach((r, k) => { if (over.has(r)) for (let j = Math.max(0, k - 6); j <= Math.min(w.refs.length - 1, k + 6); j++) bends.add(w.refs[j]); }); } });
+const spots: Record<number, [number, number]> = {}; readOsm(file, { node: (n) => { if (bends.has(n.id)) spots[n.id] = [+n.lon.toFixed(7), +n.lat.toFixed(7)]; } });
+writeFileSync(new URL('../../raw/crossing-roads.json', import.meta.url).pathname, JSON.stringify({ ways: roads, nodes: spots })); console.log('roads over crossings', roads.length);

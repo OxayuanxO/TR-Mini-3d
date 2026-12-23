@@ -5,6 +5,7 @@ import type { V, Source, Hit, Path } from './track-graph.ts';
 import { fitPlatform, type Seed } from './fit-platform.ts';
 import { backs, space, type Deck } from './tunnels.ts';
 import { overhead, type Support } from './overhead.ts';
+import { crossings } from './crossings.ts';
 
 const root = new URL('../../', import.meta.url).pathname, out = `${root}data/rail/`;
 const stationsRaw = G.readRaw('stations.json') as { stationCode: string; stationName: string; stationEName: string; gps: string }[];
@@ -260,7 +261,7 @@ console.log(`platforms lengthened for the trains that stop at them: ${grown.size
       for (const t of st.tracks) if (t.plats.some((x) => x.i === i)) {
         const wide = Math.max(4, off(G.pointAt(G.edges[t.e], t.x).p) + 1.5), from = new Map<number, number>([[G.edges[t.e].a, t.x], [G.edges[t.e].b, G.edges[t.e].len - t.x]]), seen = new Set([t.e]), q = [...from.keys()];
         for (let k = 0; k < q.length; k++) for (const s of G.starts.get(q[k])!) { const e = G.edges[s >> 1], d = from.get(q[k])!, to = G.endNode(s); if (d > len) continue; seen.add(e.id); if (d + e.len < (from.get(to) ?? Infinity)) { from.set(to, d + e.len); q.push(to); } }
-        for (const id of seen) { const e = G.edges[id], on: number[] = []; for (let k = 0, n = Math.ceil(e.len / 5); k <= n; k++) { const s = (e.len * k) / n, at = G.pointAt(e, s).p; if (Math.abs(al(at)) <= len / 2 && off(at) <= wide) on.push(s); } if (on.length) out.push({ e: id, s0: on[0], s1: on.at(-1)! }); }
+        for (const id of seen) { const e = G.edges[id], on: number[] = []; for (let k = 0, n = Math.ceil(e.len / 5); k <= n; k++) { const s = (e.len * k) / n, at = G.pointAt(e, s).p; if (Math.abs(al(at)) <= len / 2 && off(at) <= (id === t.e ? wide + 2.5 : wide)) on.push(s); } if (on.length) out.push({ e: id, s0: on[0], s1: on.at(-1)! }); }
       }
       return out;
     });
@@ -360,8 +361,8 @@ for (const st of built.values()) {
   zones.set(st.code, z);
 }
 
-// --- the main line is the way through a station that does not turn off at any switch; how often a route does
-const heading = (s: number) => { const e = G.edges[s >> 1], n = Math.min(35, e.len), p = G.pointAt(e, s & 1 ? e.len : 0).p, q = G.pointAt(e, s & 1 ? e.len - n : n).p; return Math.atan2(q[1] - p[1], q[0] - p[0]); };
+// --- the main line is the way through a station that does not turn off at any switch; how often a route does. The two legs of a switch run side by side at first, so the way each heads is taken over 60 m
+const heading = (s: number) => { const e = G.edges[s >> 1], n = Math.min(60, e.len), p = G.pointAt(e, s & 1 ? e.len : 0).p, q = G.pointAt(e, s & 1 ? e.len - n : n).p; return Math.atan2(q[1] - p[1], q[0] - p[0]); };
 const bendAt = (s: number, t: number) => { const a = heading(t) - heading(G.rev(s)) - Math.PI; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
 const turnsOff = (s: number, t: number) => { const l = G.next[s]; return l.length > 1 && bendAt(s, t) > Math.min(...l.map((x) => bendAt(s, x))) + 0.02; };
 const diverging = (r: Route) => r.s.reduce((n, s, i) => (i ? n + Number(turnsOff(r.s[i - 1], s)) + Number(turnsOff(G.rev(s), G.rev(r.s[i - 1]))) : 0), 0);
@@ -389,7 +390,8 @@ export const pathPoints = (p: { states: number[]; from: number; to: number }): V
 const decks: Deck[] = [...built.values()].flatMap((st) => st.platforms.filter((p) => p.z < -1).map((p) => ({ z: p.z, ring: p.rings[0] })));
 // the tracks that go into every station's file: all that its trains use, and everything near it
 const usedBy = new Map(stations.map((s) => { const base = built.get(s.code)!.base, z = zones.get(s.code)!, used = new Set<number>(); for (const tab of [...Object.values(z.in), ...Object.values(z.out)]) for (const r of Object.values(tab)) r.s.forEach((q) => used.add(q >> 1)); for (const e of G.edges) if (!used.has(e.id) && e.pts.some((p) => G.dist(p, base) < 900)) used.add(e.id); return [s.code, used] as const; }));
-const line = overhead([...built.values()].flatMap((st) => st.platforms.filter((p) => p.z > -1).map((p) => ({ z: p.z, ring: p.rings[0] }))), new Set([...usedBy.values()].flatMap((u) => [...u])));
+const shown = new Set([...usedBy.values()].flatMap((u) => [...u])), level = crossings(shown, [...built.values()].flatMap((st) => st.platforms.filter((p) => p.z > -1).map((p) => p.rings[0])));
+const line = overhead([...built.values()].flatMap((st) => st.platforms.filter((p) => p.z > -1).map((p) => ({ z: p.z, ring: p.rings[0] }))), shown, level.road);
 const edgeDone = new Map<number, unknown>(), edgeOut = (e: G.Edge) => edgeDone.get(e.id) ?? edgeDone.set(e.id, edgeMade(e)).get(e.id);
 const edgeMade = (e: G.Edge) => {
   const s = new Set(e.cum);
@@ -397,7 +399,7 @@ const edgeMade = (e: G.Edge) => {
   const w = space(e, decks);
   const ends = line.ends.get(e.id), held = line.hooks.get(e.id) ?? []; // the overhead line: where masts hold it and how far off the middle (both in 0.1 m), and its height at both ends (cm)
   const loose = line.held.get(e.id); // ends of the wire that nothing would hold
-  return { c: e.cls, t: e.st, ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)), ...(loose ? { h: loose.map(Number) } : {}) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
+  return { c: e.cls, t: e.st, ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)), ...(loose ? { h: loose.map(Number) } : {}) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), ...(level.on.has(e.id) ? { x: level.on.get(e.id) } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
 };
 
 rmSync(out, { recursive: true, force: true });
@@ -453,6 +455,8 @@ const sections = [...pairs.values()].filter(({ a, b }) => direct.has(`${a}>${b}`
 const network = { source: '© OpenStreetMap contributors (ODbL 1.0)；臺鐵開放資料', stations: stations.map((s) => ({ c: s.code, n: s.name, en: s.en, p: ll(built.get(s.code)!.base), level: levelOf(s.code), ...(SIGNAL.has(s.code) ? { signal: true } : {}) })), lines, sections };
 writeFileSync(`${out}network.json`, JSON.stringify(network));
 writeFileSync(`${out}yard.json`, JSON.stringify(yard));
+const roads = JSON.stringify({ source: '平交道名稱、編號、種類：臺鐵公司開放資料；位置與路寬：量測自國土測繪中心正射影像；道路走向 © OpenStreetMap contributors (ODbL 1.0)', list: level.list }).replace(/\{"n":/g, '\n{"n":'); writeFileSync(`${out}crossings.json`, roads);
+console.log(`level crossings ${level.list.length} (with barriers ${level.list.filter((c) => c.g).length}), over ${level.list.reduce((t, c) => t + c.t.length, 0)} tracks, ${(roads.length / 1e3).toFixed(0)} kB; width estimated: ${level.list.filter((c) => c.est).length}; things without room: ${level.list.reduce((t, c) => t + (c.x?.length ?? 0), 0)}; left out: ${level.notes.join('、') || 'none'}`);
 console.log('yard', (JSON.stringify(yard).length / 1e3).toFixed(0), 'kB; shared rails:', Object.entries(yard).filter(([, y]) => (y as { x?: unknown }).x).map(([c, y]) => byCode.get(c)!.name + JSON.stringify((y as { x: unknown }).x)).join(' '));
 
 // --- report

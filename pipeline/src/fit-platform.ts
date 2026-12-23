@@ -24,6 +24,8 @@ export function fitPlatform(rings: V[][], c: V, u: V, len: number, z: number, fo
   if (far && run) for (const [k0, d] of [[far, -1], [K - far, 1]] as const) for (let j = 1; j <= far; j++) { const k = k0 + d * j, on = (l: number[]) => l[k0] + ((l[k0] - l[k0 - d * run]) / run) * j; hi[k] = Number.isNaN(hi[k]) ? on(hi) : Math.max(hi[k], on(hi)); lo[k] = Number.isNaN(lo[k]) ? on(lo) : Math.min(lo[k], on(lo)); }
   if ([...lo, ...hi].some(Number.isNaN)) return null;
   const rails = lo.map((_, k) => G.crossSection(put(al(k), 0), u, 40).filter((h) => Math.abs(G.heightAt(G.edges[h.e], h.s) - z) < FLOOR).map((h) => { const d = G.pointAt(G.edges[h.e], h.s).d; return { y: h.y, g: GAP / Math.max(0.5, Math.abs(d[0] * u[0] + d[1] * u[1])) }; }));
+  // a track that ends beside the platform keeps its room for one step more: the platform only grows wider past its end
+  const ended = rails.map((r, k) => [rails[k - 1], rails[k + 1]].flatMap((o) => (o ?? []).filter((x) => !r.some((y) => Math.abs(y.y - x.y) < 1.5)))); ended.forEach((o, k) => rails[k].push(...o));
   const served = (s: 1 | -1) => seeds.some((q) => q.side === s), both = served(1) && served(-1);
   const drawn = (k: number, s: 1 | -1) => (s === 1 ? hi[k] : -lo[k]); // edges count outwards on both sides from here on
   const room = (k: number, m: number, s: 1 | -1) => Math.min(...rails[k].filter((r) => s * (r.y - m) > 0).map((r) => s * r.y - r.g), Infinity);

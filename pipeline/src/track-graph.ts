@@ -41,7 +41,7 @@ export const otherRail = osm.tracks.filter((w) => w.tags.railway === 'rail' && !
 export interface Inferred { station: string; from: V; to: V; why: string }
 const inferredFile = new URL('../../data/inferred-crossovers.json', import.meta.url);
 export const inferred: Inferred[] = existsSync(inferredFile) ? (JSON.parse(readFileSync(inferredFile, 'utf8')) as Inferred[]) : [];
-let nextId = -1;
+let nextId = -1; const spliced: { id: number; w: Way }[] = [];
 for (const x of inferred) {
   const ends = [x.from, x.to].map(([lon, lat]) => {
     const p = proj(lon, lat);
@@ -54,10 +54,45 @@ for (const x of inferred) {
     }
     if (!best) return null;
     const id = nextId--;
-    pos.set(id, best.q); best.w.refs.splice(best.i, 0, id);
+    pos.set(id, best.q); best.w.refs.splice(best.i, 0, id); spliced.push({ id, w: best.w });
     return id;
   });
   if (ends[0] !== null && ends[1] !== null) tra.push({ id: nextId--, tags: { railway: 'rail', service: 'crossover', inferred: 'yes' }, refs: [ends[0]!, ends[1]!] }); else console.warn(`推估渡線無法接上軌道：${x.station}`);
+}
+
+// --- tracks put where the official aerial photographs show the rails (data/track-calibration.json: centimetres east and north for each map node,
+// and points between two nodes where the map draws a straight line through a bend)
+interface Calibration { nodes: Record<string, [number, number]>; between: Record<string, number[]> }
+const calibrationFile = new URL('../../data/track-calibration.json', import.meta.url);
+/** Where the map draws a node that has been moved. */
+export const drawn = new Map<number, V>();
+export let calibrated = false;
+const shifts = new Map<string, { p: V; v: V }[]>(), SHIFT_CELL = 60, noteShift = (p: V, q: V) => { const k = `${Math.floor(p[0] / SHIFT_CELL)},${Math.floor(p[1] / SHIFT_CELL)}`; (shifts.get(k) ?? shifts.set(k, []).get(k)!).push({ p, v: [q[0] - p[0], q[1] - p[1]] }); };
+/** A place drawn on the map, moved as far as the tracks around it have been: platforms are drawn beside the tracks and go with them. */
+export function withTracks(p: V): V {
+  const cx = Math.floor(p[0] / SHIFT_CELL), cy = Math.floor(p[1] / SHIFT_CELL); let w = 0, x = 0, y = 0, near = Infinity;
+  for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of shifts.get(`${cx + i},${cy + j}`) ?? []) { const d = dist(p, s.p); if (d > 40) continue; near = Math.min(near, d); const k = 1 / (d * d + 9) ** 2; w += k; x += s.v[0] * k; y += s.v[1] * k; }
+  const k = Math.max(0, Math.min(1, (24 - near) / 12)) / (w || 1); // what stands further away belongs to another railway
+  return [p[0] + x * k, p[1] + y * k];
+}
+if (existsSync(calibrationFile) && !process.env.UNCALIBRATED) {
+  const c = JSON.parse(readFileSync(calibrationFile, 'utf8')) as Calibration, moved = new Set(spliced.map((s) => s.id)), was = (n: number) => drawn.get(n) ?? pos.get(n)!; calibrated = true;
+  for (const [k, [x, y]] of Object.entries(c.nodes)) { const p = pos.get(+k); if (!p) continue; drawn.set(+k, p); pos.set(+k, [p[0] + x / 100, p[1] + y / 100]); }
+  for (const w of tra) {
+    const refs: number[] = [], on = w.refs.filter((r) => pos.has(r));
+    for (let i = 0; i < on.length; i++) {
+      refs.push(on[i]); if (on[i] < 0 && moved.has(on[i])) continue; // up to the next node of the map, with the ends of inferred crossovers in between
+      let j = i + 1; while (j < on.length && moved.has(on[j])) j++; if (j >= on.length) { for (let k = i + 1; k < on.length; k++) refs.push(on[k]); break; }
+      const a = on[i], b = on[j], A = was(a), B = was(b), l = dist(A, B) || 1, f = c.between[`${a}_${b}`], g = f ? null : c.between[`${b}_${a}`], pts: { t: number; p: V; id: number }[] = [];
+      const add = (q: number[], back: boolean) => { for (let k = 0; k < q.length; k += 3) { const t = back ? 1 - q[k] : q[k], p = lerp(A, B, t); pts.push({ t, p: [p[0] + q[k + 1] / 100, p[1] + q[k + 2] / 100], id: nextId-- }); } }; if (f) add(f, false); else if (g) add(g, true);
+      pts.sort((x, y) => x.t - y.t); const line = [{ t: 0, p: pos.get(a)! }, ...pts, { t: 1, p: pos.get(b)! }];
+      for (let k = i + 1; k < j; k++) { const t = dist(A, was(on[k])) / l; let q = 1; while (q < line.length - 1 && line[q].t < t) q++; const u = (t - line[q - 1].t) / (line[q].t - line[q - 1].t || 1); if (!drawn.has(on[k])) drawn.set(on[k], pos.get(on[k])!); pts.push({ t, p: lerp(line[q - 1].p, line[q].p, Math.max(0, Math.min(1, u))), id: on[k] }); }
+      for (const q of pts.sort((x, y) => x.t - y.t)) { pos.set(q.id, q.p); refs.push(q.id); }
+      for (let k = 1; k < line.length; k++) { const u = line[k - 1], v = line[k], n = Math.max(1, Math.ceil(l * (v.t - u.t) / 8)); for (let o = 0; o < n; o++) { const t = u.t + (v.t - u.t) * o / n; noteShift(lerp(A, B, t), lerp(u.p, v.p, o / n)); } }
+      i = j - 1;
+    }
+    w.refs = refs;
+  }
 }
 
 // --- contract ways into edges between junctions
@@ -273,7 +308,7 @@ export function heightAt(e: Edge, s: number): number {
 
 // --- platforms
 const relWay = new Map(osm.relationWays.map((w) => [w.id, w]));
-const ring = (refs: number[]) => refs.map((r) => pos.get(r)).filter((p): p is V => !!p);
+const ring = (refs: number[]) => refs.map((r) => drawn.get(r) ?? pos.get(r)).filter((p): p is V => !!p).map(withTracks);
 export const platforms = [
   ...osm.platforms.map((w) => ({ id: `w${w.id}`, tags: w.tags, pts: ring(w.refs) })),
   ...osm.platformRelations.filter((r) => r.tags.railway === 'platform' || r.tags.public_transport === 'platform').map((r) => ({ id: `r${r.id}`, tags: r.tags, pts: ring(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').flatMap((m) => relWay.get(m.ref)?.refs ?? [])) })),

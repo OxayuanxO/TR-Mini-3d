@@ -161,10 +161,11 @@ async function boot() {
     const finger = (e.originalEvent as PointerEvent).pointerType === 'touch';
     if (app.pick) { const { station } = macro.hit(e.point.x, e.point.y, finger, true); if (station) app.pick(station); return; }
     const hit = under(e.point.x, e.point.y, finger); tip.hide();
-    if (hit.train) { app.selectRun(hit.train.run); reveal(hit.train); } else if (app.spot?.([e.lngLat.lng, e.lngLat.lat], hit.station)) return; else if (hit.station) app.selectStation(hit.station); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
+    if (hit.train) { app.selectRun(hit.train.run); reveal(hit.train); } else if (app.spot?.([e.lngLat.lng, e.lngLat.lat], hit.station)) return; else if (hit.station) app.selectStation(hit.station); else if (gateAt(e.point.x, e.point.y)) tip.gate(e.point.x, e.point.y, gateAt(e.point.x, e.point.y)!, true); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
   });
+  const gateAt = (x: number, y: number) => (app.micro && map.getZoom() >= 15.5 ? app.micro.gates.pick(x, y, (p) => app.micro!.screen(p)) : null);
   const tip = new HoverTip(app, under); map.getContainer().after(tip.el);
-  map.on('mousemove', (e) => { if (cab.run) return tip.hide(); const hit = app.pick ? macro.hit(e.point.x, e.point.y, false, true) : under(e.point.x, e.point.y, false); map.getCanvas().style.cursor = hit.train || hit.station ? 'pointer' : ''; tip.move(e.point.x, e.point.y, hit.train, e.originalEvent.buttons > 0); });
+  map.on('mousemove', (e) => { if (cab.run) return tip.hide(); const hit = app.pick ? macro.hit(e.point.x, e.point.y, false, true) : under(e.point.x, e.point.y, false); map.getCanvas().style.cursor = hit.train || hit.station ? 'pointer' : ''; const gate = !hit.train && !hit.station && !app.pick && !e.originalEvent.buttons ? gateAt(e.point.x, e.point.y) : null; if (gate) tip.gate(e.point.x, e.point.y, gate); else tip.move(e.point.x, e.point.y, hit.train, e.originalEvent.buttons > 0); });
   map.on('mouseout', () => tip.hide());
 
   let repaintUntil = 0;
