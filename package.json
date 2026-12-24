@@ -14,7 +14,7 @@
     "scene": "node pipeline/src/scene.ts",
     "build": "npm run data && npm run build -w web",
     "dev": "npm run data && npm run dev -w web",
-    "check": "npm run typecheck && node pipeline/src/check-network.ts && node pipeline/src/check-trains.ts && node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts && node pipeline/src/test-tools.ts && node pipeline/src/test-doing.ts && node pipeline/src/test-stock.ts && node pipeline/src/test-platform.ts && node pipeline/src/test-lamps.ts && node pipeline/src/test-crossings.ts && node pipeline/src/test-scene.ts",
+    "check": "npm run typecheck && node pipeline/src/check-network.ts && node pipeline/src/check-trains.ts && node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts && node pipeline/src/test-tools.ts && node pipeline/src/test-doing.ts && node pipeline/src/test-stock.ts && node pipeline/src/test-platform.ts && node pipeline/src/test-lamps.ts && node pipeline/src/test-crossings.ts && node pipeline/src/test-scene.ts && node pipeline/src/test-tunnel.ts",
     "check:events": "node pipeline/src/check-events.ts",
     "check:dispatch": "node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts",
     "check:secrets": "node pipeline/src/check-secrets.ts",

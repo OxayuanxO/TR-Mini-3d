@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 export type V = [number, number];
 export type Tags = Record<string, string>;
 interface Way { id: number; tags: Tags; refs: number[] }
-export interface Edge { id: number; a: number; b: number; pts: V[]; cum: number[]; len: number; cls: 'm' | 's' | 'c' | 'y' | 'p'; st: 'g' | 'b' | 't'; layer: number; /** Not in OSM: inferred from the timetable. */ inf: boolean; wrongF: number; wrongB: number; twin: number; /** Has an overhead line. */ wire: boolean }
+export interface Edge { id: number; a: number; b: number; pts: V[]; cum: number[]; len: number; cls: 'm' | 's' | 'c' | 'y' | 'p'; st: 'g' | 'b' | 't'; layer: number; /** Not in OSM: inferred from the timetable, or taken from a track diagram. */ inf: boolean; wrongF: number; wrongB: number; twin: number; /** Has an overhead line. */ wire: boolean }
 export interface Hit { e: number; s: number; y: number; along: boolean }
 export interface Path { states: number[]; from: number; to: number; cost: number; len: number }
 
@@ -37,13 +37,13 @@ const traIds = new Set(tra.map((w) => w.id));
 /** Other railways (HSR, metro, sugar), used only to reject their platforms. */
 export const otherRail = osm.tracks.filter((w) => w.tags.railway === 'rail' && !traIds.has(w.id)).map((w) => w.refs.map((r) => pos.get(r)).filter((p): p is V => !!p));
 
-// --- crossovers that OSM lacks but the timetable proves must exist (see infer-crossovers.ts)
+// --- crossovers that OSM lacks but the timetable proves must exist (see infer-crossovers.ts), or that a published track diagram shows
 export interface Inferred { station: string; from: V; to: V; why: string }
 const inferredFile = new URL('../../data/inferred-crossovers.json', import.meta.url);
 export const inferred: Inferred[] = existsSync(inferredFile) ? (JSON.parse(readFileSync(inferredFile, 'utf8')) as Inferred[]) : [];
 let nextId = -1; const spliced: { id: number; w: Way }[] = [];
 for (const x of inferred) {
-  const ends = [x.from, x.to].map(([lon, lat]) => {
+  const on: Way[] = [], ends = [x.from, x.to].map(([lon, lat]) => {
     const p = proj(lon, lat);
     let best: { d: number; w: Way; i: number; q: V } | null = null;
     for (const w of tra) for (let i = 1; i < w.refs.length; i++) {
@@ -54,10 +54,10 @@ for (const x of inferred) {
     }
     if (!best) return null;
     const id = nextId--;
-    pos.set(id, best.q); best.w.refs.splice(best.i, 0, id); spliced.push({ id, w: best.w });
+    pos.set(id, best.q); best.w.refs.splice(best.i, 0, id); spliced.push({ id, w: best.w }); on.push(best.w);
     return id;
   });
-  if (ends[0] !== null && ends[1] !== null) tra.push({ id: nextId--, tags: { railway: 'rail', service: 'crossover', inferred: 'yes' }, refs: [ends[0]!, ends[1]!] }); else console.warn(`推估渡線無法接上軌道：${x.station}`);
+  if (ends[0] !== null && ends[1] !== null) tra.push({ id: nextId--, tags: { railway: 'rail', service: 'crossover', inferred: 'yes', ...(on.every((w) => w.tags.tunnel === 'yes') ? { tunnel: 'yes', layer: on[0].tags.layer ?? '-1' } : {}) }, refs: [ends[0]!, ends[1]!] }); else console.warn(`推估渡線無法接上軌道：${x.station}`);
 }
 
 // --- tracks put where the official aerial photographs show the rails (data/track-calibration.json: centimetres east and north for each map node,

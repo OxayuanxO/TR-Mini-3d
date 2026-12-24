@@ -4,6 +4,7 @@ import { Color, DoubleSide, ShaderMaterial, Vector3, type Side, type Texture } f
 import type { Builder } from './builder.ts';
 import type { Origin } from './zone.ts';
 import { HOLD, LOW, WIRE } from './overhead.ts';
+import { PILLAR, pillars } from './station/pillars.ts';
 import { at, mx, my, ROOF, type Line, type Limit, type Zone } from './zone.ts';
 
 type P3 = [number, number, number];
@@ -79,9 +80,10 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
       }
       if (box) for (const h of [WIRE, WIRE + 0.32]) { const strip = (a: Pt, b: Pt, from_: number[]) => face(sh.lid, [spot(fa, a[0], a[1]), spot(fb, a[0], a[1]), spot(fb, b[0], b[1]), spot(fa, b[0], b[1])], from_, C.steel, [0, fa.s, 0, fb.s, 0, fb.s, 0, fa.s]); strip([-0.03, h], [0.03, h], [mid[0], mid[1], mid[2] - 20]); strip([-0.03, h], [-0.03, h + 0.07], spot(fa, -9, h)); strip([0.03, h], [0.03, h + 0.07], spot(fa, 9, h)); } // the conductor
     }
-    // where the space gets wider or narrower from one metre to the next, the wall runs straight across
+    // where the space gets wider or narrower from one metre to the next, the wall runs straight across: but only if there is a wall where it is narrower.
+    // At a switch it is narrower because the other track begins, and a wall there would stand on the rails.
     for (let i = 1; i < marks.length - 1; i++) for (const sd of [1, -1]) {
-      const own = sd === 1 ? w.l : w.r, a = limit(own, marks[i], false), b = limit(own, marks[i], true), lo = Math.min(a.d, b.d), hi = Math.max(a.d, b.d); if (hi - lo < 0.3 || a.k === 2 || b.k === 2) continue; const f = frames[i], top = cut ? PARAPET - f.p[2] : arch ? CROWN : TOP;
+      const own = sd === 1 ? w.l : w.r, a = limit(own, marks[i], false), b = limit(own, marks[i], true), lo = Math.min(a.d, b.d), hi = Math.max(a.d, b.d); if (hi - lo < 0.3 || (a.d < b.d ? a : b).k !== 1 || a.k === 2 || b.k === 2) continue; const f = frames[i], top = cut ? PARAPET - f.p[2] : arch ? CROWN : TOP;
       face(cut ? sh.ramp : arch || hidden ? sh.lid : sh.walls, [spot(f, lo * sd, FLOOR), spot(f, hi * sd, FLOOR), spot(f, hi * sd, top), spot(f, lo * sd, top)], along(f, a.d > b.d ? -5 : 5, ((lo + hi) / 2) * sd, 2), C.wall);
     }
     // the mouth, seen from outside
@@ -136,12 +138,9 @@ export function hall(p: Zone['f']['platforms'][number], axis: [number, number], 
     const [a, b] = area < 0 ? [flat(line[i]), flat(line[i - 1])] : [flat(line[i - 1]), flat(line[i])], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / l) * turn, ny = ((b[0] - a[0]) / l) * turn, see = [(a[0] + b[0]) / 2 + nx * 4, (a[1] + b[1]) / 2 + ny * 4, deck + 1.5], put = (h0: number, h1: number, hex: string) => face(sh.walls, [[...a, h0], [...b, h0], [...b, h1], [...a, h1]], see, hex);
     put(deck, deck + 0.22, C.skirt); put(deck + 0.22, roof, C.panel); const back = [(a[0] + b[0]) / 2 - nx * 4, (a[1] + b[1]) / 2 - ny * 4, z + 3]; face(sh.lid, [[...a, z + FLOOR], [...b, z + FLOOR], [...b, z + TOP], [...a, z + TOP]], back, C.wall);
   }
-  // columns stand where the platform is wide enough, half way between its two edges
-  const [ux, uy] = axis, at_ = ring.map((q) => q[0] * ux + q[1] * uy), lo = Math.min(...at_), hi = Math.max(...at_);
-  for (let s = lo + 12; s < hi - 8; s += 10) {
-    const ys: number[] = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n; if ((at_[i] <= s) === (at_[j] <= s)) continue; const t = (s - at_[i]) / (at_[j] - at_[i]), x = ring[i][0] + (ring[j][0] - ring[i][0]) * t, y = ring[i][1] + (ring[j][1] - ring[i][1]) * t; ys.push(-x * uy + y * ux); } if (ys.length < 2) continue;
-    const y0 = Math.min(...ys), y1 = Math.max(...ys), y = (y0 + y1) / 2; if (y1 - y0 < 5.2) continue; const f: Frame = { p: [s * ux - y * uy, s * uy + y * ux, z], n: [-uy, ux], s: 0 };
-    block(sh.walls, f, -0.55, 0.55, -0.45, 0.45, DECK, CLEAR, C.panel, true); block(sh.walls, f, -0.57, 0.57, -0.47, 0.47, DECK, DECK + 0.2, C.skirt, true);
+  for (const [x, y] of pillars(ring, axis)) {
+    const f: Frame = { p: [x, y, z], n: [-axis[1], axis[0]], s: 0 };
+    block(sh.walls, f, 0.02 - PILLAR.x, PILLAR.x - 0.02, 0.02 - PILLAR.y, PILLAR.y - 0.02, DECK, CLEAR, C.panel, true); block(sh.walls, f, -PILLAR.x, PILLAR.x, -PILLAR.y, PILLAR.y, DECK, DECK + 0.2, C.skirt, true);
   }
 }
 

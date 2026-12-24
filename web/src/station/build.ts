@@ -1,9 +1,10 @@
 // Platforms with what stands on them: name boards, roofs, columns, benches, bins, lamps, platform numbers, footbridges with stairs and lifts.
 // Shapes follow photographs of TRA stations; what is taken from the map and what is estimated is said in layout.ts.
-import { Group, Mesh, MeshBasicMaterial, type Material } from 'three';
+import { Mesh, MeshBasicMaterial, type Group, type Material, type ShaderMaterial } from 'three';
 import names from '../../../data/station-names.json' with { type: 'json' };
 import use from '../../../data/boards.json' with { type: 'json' };
 import scenes from '../../../data/scene.json' with { type: 'json' };
+import doors from '../../../data/platform-doors.json' with { type: 'json' };
 import { Builder } from '../builder.ts';
 import type { Origin } from '../zone.ts';
 import { bar } from '../overhead.ts';
@@ -11,13 +12,14 @@ import { hasStaff, type Face as Edge } from '../platform.ts';
 import type { Mids } from '../track/mid.ts';
 import { mx, my, type Zone } from '../zone.ts';
 import { says, Ways, type Lines, type Say } from './boards.ts';
-import { back, inside, on, plans, spot, type P3, type Plan, type Row, type Scene } from './layout.ts';
-import { board, number, type Name } from './sign.ts';
+import { ABREAST, back, inside, on, plans, spot, type P3, type Plan, type Row, type Scene } from './layout.ts';
+import { above, climbs, legs, LIFT, OVER, STAIR } from './stand.ts';
+import { RopeDoor, SHEET, type Spec } from './rope.ts';
+import { board, number, posts, type Name } from './sign.ts';
 
 type V = [number, number];
 const C = { frame: '#1d2022', post: '#24282a', steel: '#8f979a', white: '#e4e7e4', roof: '#c3ccca', under: '#eceeea', seat: '#3f7f8f', seat2: '#c9cfd0', bin: '#4d8a5b', bin2: '#4a6f9e', bin3: '#7c8487', lamp: '#fff7e2', wall: '#d3d6cf', floor: '#b7b8b1', step: '#c4c3bb', glass: '#a9c0c6', vend: '#c8352f', vend2: '#e9ebea', yellow: '#e2a51f' };
 /** Height of the floor of a footbridge above the rails' base: clear of the wires. */
-const OVER = 7.5;
 export interface Info { lines: Lines; en: Map<string, { n: string; en: string }> }
 const NAMES = names.stations as unknown as Record<string, { ja: string; ko: string; at?: [string, string] }>, USE = use.stations as unknown as Record<string, Record<string, [0 | 1, string | null, string | null][]>>, SCENE = scenes as unknown as Record<string, Scene>;
 let ways: Ways | null = null;
@@ -25,16 +27,23 @@ let ways: Ways | null = null;
 /** What the boards along one platform edge say, the usual way first. */
 export function sayings(z: Zone, face: Edge, info: Info): Say[] { ways ??= new Ways(info.lines); const u = USE[z.code]?.[face.track]; return u?.length ? u.map(([dir, prev, next]) => ({ dir, prev, next, south: ways!.bound(prev, z.code, next) })) : says(z.f, face.track, ways); }
 
+/** How many boards stand side by side: two on a main line where trains use the track both ways. */
+export function abreast(z: Zone, a: Edge, b: Edge | null, info: Info): number { ways ??= new Ways(info.lines); return ways.main.has(z.code) ? Math.max(1, sayings(z, a, info).length, b ? sayings(z, b, info).length : 0) : 1; }
+
 /** Painted faces in use, with how many pieces show each: thrown away with the last one, for each takes three megabytes. */
 export type Faces = Map<string, { m: MeshBasicMaterial; n: number }>;
 interface Piece { x: number; y: number; r: number; low: boolean; make: () => Mesh[]; on: Mesh[] | null; faces: Set<string> }
 /** Everything around the platforms of one station. */
 export class Station {
-  plans: Plan[]; private pieces: Piece[] = []; private z: Zone; private o: Origin; private info: Info; private faces: Faces; private using = new Set<string>(); private m: Mids; private scene: { roofs: number[][][]; shelter: number[] } | null;
-  constructor(z: Zone, o: Origin, edges: Edge[], m: Mids, info: Info, faces: Faces) {
+  plans: Plan[]; /** Platform doors made of ropes, with the track each stands along. */ gates: { track: number; door: RopeDoor; up?: number }[] = []; private pieces: Piece[] = []; private z: Zone; private o: Origin; private info: Info; private faces: Faces; private using = new Set<string>(); private m: Mids; private scene: { roofs: number[][][]; shelter: number[] } | null;
+  constructor(z: Zone, o: Origin, edges: Edge[], m: Mids, info: Info, faces: Faces, ropes: ShaderMaterial) {
     this.z = z; this.o = o; this.info = info; this.faces = faces; this.m = m; const s = SCENE[z.code], at = ([lon, lat]: V) => { const p = o.local([mx(lon), my(lat), 0]); return [p[0], p[1]] as V; }; this.scene = s ? { roofs: s.roofs.map((r) => r.map(at)), shelter: s.shelter } : null;
-    const rings = z.f.platforms.map((p) => p.p.map(at)); this.plans = plans(z.f, edges, rings, hasStaff(z.code), this.scene);
+    const rings = z.f.platforms.map((p) => p.p.map(at)); this.plans = plans(z.f, edges, rings, hasStaff(z.code), this.scene, above(z.f, s ?? null, at), (a, b) => abreast(z, a, b, info));
     for (const p of this.plans) for (let x = 0; x < p.len; x += 60) { const c = on(p, Math.min(p.len, x + 30)).p; this.pieces.push({ x: c[0], y: c[1], r: 40, low: p.kind === 'low', faces: new Set(), make: () => this.furnish(p, x, x + 60 >= p.len ? p.len + 1 : x + 60), on: null }); }
+    for (const spec of (doors.stations as unknown as Record<string, Spec[]>)[z.code] ?? []) { // the door is there as long as the platform is the one it was put up on
+      const f = edges.find((e) => e.track === spec.track && z.f.platforms[e.plat].ref === spec.platform); if (!f) continue; const door = new RopeDoor(spec, f); this.gates.push({ track: f.track, door });
+      this.pieces.push({ x: door.mid[0], y: door.mid[1], r: door.half, low: z.f.platforms[f.plat].z < -2, faces: new Set(), make: () => door.make(this.mat(`rope|${z.code}|${spec.track}`, () => new MeshBasicMaterial({ map: posts(door.labels(), SHEET) })), ropes), on: null });
+    }
   }
   /** Roofs, footbridges and lifts: seen from further off as well. `put` takes a finished piece, its paint, and whether it is below the ground. */
   coarse(put: (b: Builder, k: 'plat' | 'rail' | 'roof') => void) {
@@ -64,11 +73,11 @@ export class Station {
         for (const s of [1, -1]) { b.quad(q(0, W * s, z(0) - 0.45), q(1, W * s, z(1) - 0.45), q(1, W * s, z(1) + 1.1), q(0, W * s, z(0) + 1.1), C.wall); const posts = Math.max(1, Math.round(d / 3)); if (covered) for (let j = 0; j <= posts; j++) bar(b, q(j / posts, W * s, z(j / posts) + 1.1), q(j / posts, W * s, z(j / posts) + 2.55), 0.05, C.steel); }
         if (covered) { const O = W + 0.25; roof.quad(q(0, -O, z(0) + 2.55), q(1, -O, z(1) + 2.55), q(1, 0, z(1) + 2.85), q(0, 0, z(0) + 2.85), C.roof); roof.quad(q(0, 0, z(0) + 2.85), q(1, 0, z(1) + 2.85), q(1, O, z(1) + 2.55), q(0, O, z(0) + 2.55), C.roof); }
       }
-      if (!stairs) { const legs = Math.max(2, Math.round(L / 14) + 1); for (let j = 0; j < legs; j++) { const x = (L * j) / (legs - 1); let i = 1; while (i < pts.length - 1 && cum[i] < x) i++; const t = (x - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), p: V = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; if (this.free(p, 2.4)) for (const s of [1, -1]) { const e: P3 = [p[0] + n[i][0] * W * 0.8 * s, p[1] + n[i][1] * W * 0.8 * s, ground(p)]; if (this.free([e[0], e[1]], 2.1)) bar(b, e, [e[0], e[1], OVER - 0.4], 0.22, C.wall, 6); } } }
+      if (!stairs) for (const { p, pair } of legs(pts, w)) if (this.free(p, 2.4)) for (const e of pair) if (this.free(e, 2.1)) bar(b, [e[0], e[1], ground(p)], [e[0], e[1], OVER - 0.4], 0.22, C.wall, 6);
     };
     for (const x of s.bridges) walk(x.p.map(at), x.w, x.roof === 1 || !!s.roofs.length, () => OVER, false);
-    for (const x of s.stairs) { const p = x.p.map(at), foot = ground(p[0]); let L = 0; p.forEach((q, i) => { if (i) L += Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]); }); if ((OVER - foot) / L > 0.95) continue; walk(p, Math.min(x.w, 3), true, (t) => foot + (OVER - foot) * t, true); }
-    const bridge = s.bridges.flatMap((x) => x.p.map(at)); for (const e of s.lifts) { const p = at(e); if (!bridge.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 14) || !this.free(p, 2.6)) continue; const z0 = ground(p), top = OVER + 3.2, r = 1.15, c = (x: number, y: number, h: number): P3 => [p[0] + x * r, p[1] + y * r, h]; for (const [x0, y0, x1, y1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) { b.quad(c(x0, y0, z0), c(x1, y1, z0), c(x1, y1, top), c(x0, y0, top), C.glass); bar(b, c(x0, y0, z0), c(x0, y0, top), 0.09, C.steel); } b.quad(c(-1.1, -1.1, top), c(1.1, -1.1, top), c(1.1, 1.1, top), c(-1.1, 1.1, top), C.white); }
+    for (const x of s.stairs) { const p = x.p.map(at), foot = ground(p[0]); if (!climbs(p, foot)) continue; walk(p, Math.min(x.w, STAIR), true, (t) => foot + (OVER - foot) * t, true); }
+    const bridge = s.bridges.flatMap((x) => x.p.map(at)); for (const e of s.lifts) { const p = at(e); if (!bridge.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 14) || !this.free(p, 2.6)) continue; const z0 = ground(p), top = OVER + 3.2, r = LIFT, c = (x: number, y: number, h: number): P3 => [p[0] + x * r, p[1] + y * r, h]; for (const [x0, y0, x1, y1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) { b.quad(c(x0, y0, z0), c(x1, y1, z0), c(x1, y1, top), c(x0, y0, top), C.glass); bar(b, c(x0, y0, z0), c(x0, y0, top), 0.09, C.steel); } b.quad(c(-1.1, -1.1, top), c(1.1, -1.1, top), c(1.1, 1.1, top), c(-1.1, 1.1, top), C.white); }
   }
   /** No track on the ground within `d` metres. */
   private free(p: V, d: number) { for (const n of [[1, 0], [0, 1]] as V[]) if (this.m.beside({ s: 0, p: [p[0], p[1], 0], n }, d * 1.42).some((x) => x.z > -3)) return false; return true; }
@@ -78,11 +87,13 @@ export class Station {
   dispose() { for (const q of this.pieces) if (q.on) this.drop(q); }
   private name(c: string): Name { const n = this.info.en.get(c)!, x = NAMES[c]; return { zh: n.n, en: n.en, ja: x.ja, ko: x.ko, at: x.at }; }
   private furnish(p: Plan, from: number, to: number): Mesh[] {
-    const b = new Builder(), out: Mesh[] = [], panels = new Map<Material, Builder>(), panel = (m: Material) => panels.get(m) ?? panels.set(m, new Builder()).get(m)!, here = (s: number) => s >= from && s < to, staffed = hasStaff(this.z.code), ref = this.z.f.platforms[p.plat].ref;
+    const b = new Builder(), out: Mesh[] = [], panels = new Map<Material, Builder>(), panel = (m: Material) => panels.get(m) ?? panels.set(m, new Builder()).get(m)!, here = (s: number) => s >= from && s < to, ref = this.z.f.platforms[p.plat].ref;
     const w = (ways ??= new Ways(this.info.lines)), main = w.main.has(this.z.code), A = sayings(this.z, p.a, this.info), B = p.b ? sayings(this.z, p.b, this.info) : A;
-    for (const s of p.boards) if (here(s)) { const n = main ? Math.max(A.length, B.length) : 1; for (let i = 0; i < n; i++) this.board(b, panel, on(p, Math.max(1, Math.min(p.len - 1, s + (i - (n - 1) / 2) * 2.15))), p, A[Math.min(i, A.length - 1)], B[Math.min(i, B.length - 1)], main); }
+    for (const s of p.boards) if (here(s)) for (let i = 0; i < p.abreast; i++) { const r = on(p, s); this.board(b, panel, { ...r, p: spot(r, 0, (i - (p.abreast - 1) / 2) * ABREAST) }, p, A[Math.min(i, A.length - 1)], B[Math.min(i, B.length - 1)], main); }
     p.columns.forEach((s, i) => { if (!here(s) || i % 2 || !ref) return; const r = on(p, s), y = p.b ? r.w / 2 : back(p, r); for (const k of [1, -1] as const) this.plate(panel, r, y, k, ref, A[0], main); });
-    p.benches.forEach((s, i) => { if (!here(s)) return; const r = on(p, s); this.bench(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, !!p.b); if (i % 3 === 1) this.bins(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, 2.6); if (staffed && i === 1) this.vending(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, -2.9); });
+    p.benches.forEach((s) => { if (!here(s)) return; const r = on(p, s); this.bench(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, !!p.b); });
+    for (const s of p.bins) if (here(s)) { const r = on(p, s); this.bins(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, 0); }
+    for (const s of p.vending) if (here(s)) { const r = on(p, s); this.vending(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, 0.53); }
     for (const s of p.lamps) if (here(s)) this.lamp(b, on(p, s), p);
     for (const [e, x] of [[0, 0], [1, p.len]] as const) if (here(x)) this.fence(b, on(p, x), e ? 1 : -1);
     for (const [a, z] of p.roof) for (let s = a + 3; s < z - 1; s += 6) if (here(s)) { const r = on(p, s), high = p.kind === 'high', h = high ? 4.55 : 3.5, y = p.b ? r.w / 2 : back(p, r); for (const d of p.b ? [-1.5, 1.5] : [-1.2]) if (y + d > 0.5 && y + d < r.w - 0.4) { box(b, r, y + d, 0, 0.09, 0.62, h - 0.12, h, C.white); b.quad(spot(r, y + d - 0.07, -0.6, h - 0.125), spot(r, y + d + 0.07, -0.6, h - 0.125), spot(r, y + d + 0.07, 0.6, h - 0.125), spot(r, y + d - 0.07, 0.6, h - 0.125), C.lamp); } }

@@ -1,0 +1,15 @@
+{
+ "note": "月台門。official：公告或報導寫明的；measured：由營運中照片量出的；estimated：沒有公開資料，推估的。",
+ "checked": "2026-12-24",
+ "stations": {
+  "4400": [
+   {
+    "kind": "rope", "platform": "2", "side": "B", "track": 0, "length": 300, "sections": 14,
+    "official": "升降索式，長 300 公尺，2026-11-16 啟用；列車停妥開車門後月台門升起，發車前月台門先降下再關車門",
+    "measured": "每段兩格、中間一根立柱（控制盤 14 組按鈕）；立柱、繩索與夾板的尺寸和顏色；段號往西遞增",
+    "estimated": "整排以停車位置為中心、立柱等距；升起與降下各 3.6 秒（廠商型錄同類產品為 3 至 4.5 秒）",
+    "sources": ["https://news.ltn.com.tw/news/Kaohsiung/breakingnews/5642244", "https://udn.com/news/story/7266/9882288", "https://www.storm.mg/lifestyle/11182206", "https://rsd.bg/wp-content/uploads/2024/09/RSD-katalog-2023.pdf"]
+   }
+  ]
+ }
+}

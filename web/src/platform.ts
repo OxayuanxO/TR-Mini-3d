@@ -83,9 +83,20 @@ export const DOOR_TIME = 2.8;
  */
 export function standing(c: Call, t: number, first: boolean, last: boolean, held = false): { open: boolean; go: boolean } {
   if (c.pass || c.hold) return { open: false, go: false };
-  const dwell = first ? 60 : Math.max(0, c.dep - c.arr), lead = Math.max(7, Math.min(13, dwell * 0.35)), shut = c.dep - lead;
-  if (held) return { open: true, go: false };
-  return { open: (first || t >= c.arr + Math.min(4, dwell * 0.12)) && (last || t < shut), go: !last && t >= shut + DOOR_TIME + 0.8 };
+  if (held) return { open: true, go: false }; const { open, shut } = doorTimes(c, first);
+  return { open: (first || t >= open) && (last || t < shut), go: !last && t >= shut + DOOR_TIME + 0.8 };
+}
+/** When the doors of a train start to open and to close at a call, in timetable seconds. */
+function doorTimes(c: Call, first: boolean): { open: number; shut: number } { const dwell = first ? 60 : Math.max(0, c.dep - c.arr); return { open: c.arr + Math.min(4, dwell * 0.12), shut: c.dep - Math.max(7, Math.min(13, dwell * 0.35)) }; }
+/** Seconds a platform door made of ropes takes to go up or down. */
+export const ROPE_TIME = 3.6;
+/**
+ * How far such a door is up for a train standing at call `c`: 0 shut, 1 open. It goes up once the doors of the train are open, and is down again before they close.
+ * It stays shut for a train that runs through.
+ */
+export function ropesUp(c: Call, t: number, first: boolean, last: boolean, held = false): number {
+  if (c.pass || c.hold) return 0; if (held) return 1; const { open, shut } = doorTimes(c, first), part = (from: number) => Math.max(0, Math.min(1, (t - from) / ROPE_TIME)), v = Math.min(first ? 1 : part(open + DOOR_TIME), last ? 1 : 1 - part(shut - ROPE_TIME - 0.5));
+  return v * v * (3 - 2 * v); // starts and stops gently
 }
 /** Seconds before a train reaches a platform that its edge lights start: staff say a train follows within about a minute. */
 export const WARN = 45;

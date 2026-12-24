@@ -17,7 +17,7 @@ import { support, wirePaint, wires, Wires } from './overhead.ts';
 import { BEAM, EYE, hall, inTunnel, lay, type Shell } from './tunnel.ts';
 import { setNight } from './cars/material.ts';
 import { Signs } from './signs.ts';
-import { DOOR_TIME, faces, hasStaff, standAt, standing, WARN, warns, type Face } from './platform.ts';
+import { DOOR_TIME, faces, hasStaff, ROPE_TIME, ropesUp, standAt, standing, WARN, warns, type Face } from './platform.ts';
 import { STOCK, type Lod } from './cars/stock.ts';
 import { legOf, turnsAt, wayOf, type Way } from './way.ts';
 import { endsOf, headlights, type End } from './headlamp.ts';
@@ -141,7 +141,7 @@ export class Micro implements CustomLayerInterface {
         this.owned.add(id); lay(z, id, l, o, shell); wires(z, id, l, o, deep ? () => pipe : square);
         const ramp = z.roof.get(id)?.find((x) => x[2] === 3), pieces: [number, number, Builder, Builder][] = ramp ? [[0, ramp[0], bed, rail], [ramp[0], ramp[1], low.bed, low.rail], [ramp[1], l.len, bed, rail]] : [[0, l.len, bed, rail]], slab = e.w?.k === 'box';
         for (const [from, to, on, steel] of pieces) if (to - from > 0.05) {
-          on.band(part(track.mids.of(id), from, to), slab ? 1.3 : 1.55, 0.06 + (e.c === 'm' ? 0.03 : 0), e.inf ? '#e8c987' : slab ? '#a3a59f' : BED[e.c]); track.far(id, from, to, steel);
+          on.band(part(track.mids.of(id), from, to), slab ? 1.3 : 1.55, 0.06 + (e.c === 'm' ? 0.03 : 0), e.inf ? (slab ? '#c6b58c' : '#e8c987') : slab ? '#a3a59f' : BED[e.c]); track.far(id, from, to, steel);
         }
         decks.lay(id, under_); if (e.t !== 't') track.farGround(id, bed, BED[e.c]);
       }
@@ -206,11 +206,19 @@ export class Micro implements CustomLayerInterface {
   /** What stands on the platforms comes in a file of its own, once the first station is in sight. */
   private furnish(d: Drawn): boolean {
     if (!this.kit) { if (!this.asked) { this.asked = true; void import('./station/build.ts').then((k) => { this.kit = k; this.stale = true; }, () => { this.asked = false; }); } return false; } const { net } = this.data; this.lines ??= { lines: net.data.lines, en: net.stations };
-    d.station = new this.kit.Station(d.zone, d.o, d.faces, d.track.mids, { lines: this.lines, en: this.lines.en }, this.signsOn); d.station.coarse((b, k) => { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData.k = k; if (k === 'roof') m.renderOrder = 4; d.group.add(m); } }); return true;
+    d.station = new this.kit.Station(d.zone, d.o, d.faces, d.track.mids, { lines: this.lines, en: this.lines.en }, this.signsOn, this.ropePaint); d.station.coarse((b, k) => { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData.k = k; if (k === 'roof') m.renderOrder = 4; d.group.add(m); } }); return true;
   }
-  private wirePaint = wirePaint(); /** Which trains near here have their headlights on. */ private lit = new Map<string, boolean>();
+  private wirePaint = wirePaint(); /** Ropes of platform doors: many side by side, so that further off each may only show as much as it covers. */ private ropePaint = this.thin(); /** Which trains near here have their headlights on. */ private lit = new Map<string, boolean>();
   /** The level crossings. */ gates: Gates;
   private signs: Signs; private swing = new Map<string, number>(); /** No flashing for people who asked for less motion. */ private calm = matchMedia('(prefers-reduced-motion: reduce)');
+  private thin() { const m = wirePaint(), u = this.wirePaint.uniforms; Object.assign(m.uniforms, { px: u.px, ratio: u.ratio, res: u.res, tint: u.tint }); m.uniforms.far.value.set(1e6, 2e6); return m; }
+  /** Platform doors go up for a train that stands there with its doors open. */
+  private raise(trains: Active[], tracksOf: (r: Run) => Int8Array, selected: string | null, hidden: Set<Kind>, dt: number) {
+    for (const d of this.drawn.values()) for (const g of d.station?.gates ?? []) {
+      let want = 0; for (const a of trains) { if (a.where.kind !== 'stop' || (hidden.has(a.run.kind) && a.run.key !== selected)) continue; const c = a.run.train.calls, i = a.where.at; if (c[i].c === d.zone.code && tracksOf(a.run)[i] === g.track) want = Math.max(want, ropesUp(c[i], a.t, i === 0, i === c.length - 1, this.kept(a))); }
+      const was = g.up ?? want, step = Math.max(dt / ROPE_TIME, 0) * 1.6; g.up = was + Math.sign(want - was) * Math.min(Math.abs(want - was), step); g.door.lift(g.up); // no jump when a train is taken away or held
+    }
+  }
   /** Is this train being kept where it is, rather than running to its timetable? */
   private kept(a: Active) { return (this.data.rate?.(a.run) ?? 1) < 0.2; }
   /** The platform a train stands at: which side of it, going the way it leaves (or came, at its last station). */
@@ -400,7 +408,7 @@ export class Micro implements CustomLayerInterface {
     }
     { const u = this.wirePaint.uniforms; u.px.value = this.centreW * this.scale; u.ratio.value = this.map.getPixelRatio(); { const gl = this.renderer.getContext(); u.res.value.set(gl.drawingBufferWidth, gl.drawingBufferHeight); } u.far.value.set(cab ? 0.9 : 1.5, cab ? 2.6 : 5); u.tint.value = 1 + 0.6 * this.night; }
     { const on = zoom > 15 && !this.glass && (gloom < 1 || depth > -2.5), beat = this.calm.matches ? 2 : dt > 0 ? ((Math.floor(performance.now() / 667) & 1) as 0 | 1) : 1; this.gates.draw(origin, (p, r) => this.view(p, r), on ? this.closed(trains, tracksOf, selected, hidden) : new Map(), on, this.thrift, beat); }
-    this.light_(trains, tracksOf, selected, hidden, zoom, dt > 0, cab, depth); this.fleet.end(); this.lamps.end(this.scale); if (!cab) this.side?.hide();
+    this.raise(trains, tracksOf, selected, hidden, dt); this.light_(trains, tracksOf, selected, hidden, zoom, dt > 0, cab, depth); this.fleet.end(); this.lamps.end(this.scale); if (!cab) this.side?.hide();
     const col = new Color(); let built = false;
     for (const d of this.drawn.values()) {
       d.group.position.set((d.o.x - origin.x) / origin.u, -(d.o.y - origin.y) / origin.u, 0); d.group.scale.setScalar(d.o.u / origin.u);

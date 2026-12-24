@@ -381,6 +381,7 @@ const heading = (s: number) => { const e = G.edges[s >> 1], n = Math.min(60, e.l
 const bendAt = (s: number, t: number) => { const a = heading(t) - heading(G.rev(s)) - Math.PI; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
 const turnsOff = (s: number, t: number) => { const l = G.next[s]; return l.length > 1 && bendAt(s, t) > Math.min(...l.map((x) => bendAt(s, x))) + 0.02; };
 const diverging = (r: Route) => r.s.reduce((n, s, i) => (i ? n + Number(turnsOff(r.s[i - 1], s)) + Number(turnsOff(G.rev(s), G.rev(r.s[i - 1]))) : 0), 0);
+const CROSSOVER = 260; // metres: longer ways round between two tracks in use are sidings
 const DIVERGE = 400; // what one such switch counts for when tracks are handed out
 
 // --- write
@@ -405,6 +406,18 @@ export const pathPoints = (p: { states: number[]; from: number; to: number }): V
 const decks: Deck[] = [...built.values()].flatMap((st) => st.platforms.filter((p) => p.z < -1).map((p) => ({ z: p.z, ring: p.rings[0] })));
 // the tracks that go into every station's file: all that its trains use, and everything near it
 const usedBy = new Map(stations.map((s) => { const base = built.get(s.code)!.base, z = zones.get(s.code)!, used = new Set<number>(); for (const tab of [...Object.values(z.in), ...Object.values(z.out)]) for (const r of Object.values(tab)) r.s.forEach((q) => used.add(q >> 1)); for (const e of G.edges) if (!used.has(e.id) && e.pts.some((p) => G.dist(p, base) < 900)) used.add(e.id); return [s.code, used] as const; }));
+// crossovers out on the line, far from any station: short tracks between two tracks in use. No train is routed over them, but they are there. The hand-over
+// point between two stations may lie right beside one, so the other end may be a track of the next station; what meets at both its switches goes along
+const online = new Set<number>(); // the switches at their ends
+{
+  const drawn = new Set([...usedBy.values()].flatMap((u) => [...u])), all = new Set(drawn), touching = new Map<number, number[]>(); for (const e of drawn) for (const q of [e * 2, e * 2 + 1]) { const n = G.startNode(q); (touching.get(n) ?? touching.set(n, []).get(n)!).push(e); }
+  for (const used of usedBy.values()) {
+    const more = new Set<number>(), go = (q: number, chain: number[], left: number) => { for (const t of G.next[q]) { const e = t >> 1; if (drawn.has(e)) { if (chain.length) { const a = G.startNode(chain[0]), b = G.startNode(t); online.add(a).add(b); for (const x of [...chain.map((c) => c >> 1), ...(touching.get(a) ?? []), ...(touching.get(b) ?? [])]) more.add(x); } continue; } if (chain.length < 4 && !chain.some((c) => c >> 1 === e) && G.edges[e].len <= left) go(t, [...chain, t], left - G.edges[e].len); } };
+    for (const e of [...used]) for (const q of [e * 2, e * 2 + 1]) go(q, [], CROSSOVER);
+    for (const e of more) { used.add(e); all.add(e); }
+  }
+  console.log(`站間渡線：${all.size - drawn.size} 段軌道補進車站檔`);
+}
 const shown = new Set([...usedBy.values()].flatMap((u) => [...u])), level = crossings(shown, [...built.values()].flatMap((st) => st.platforms.filter((p) => p.z > -1).map((p) => p.rings[0])));
 const line = overhead([...built.values()].flatMap((st) => st.platforms.filter((p) => p.z > -1).map((p) => ({ z: p.z, ring: p.rings[0] }))), shown, level.road);
 const edgeDone = new Map<number, unknown>(), edgeOut = (e: G.Edge) => edgeDone.get(e.id) ?? edgeDone.set(e.id, edgeMade(e)).get(e.id);
@@ -436,7 +449,7 @@ let bytes = 0;
 const yard: Record<string, unknown> = {}; // just enough of every station to assign tracks for a whole day without loading the station files
 for (const s of stations) {
   const st = built.get(s.code)!, z = zones.get(s.code)!, used = usedBy.get(s.code)!;
-  const sw = G.junctions.filter((n) => G.nodeTag.get(n) !== 'railway_crossing' && G.dist(G.nodePos(n), st.base) < 2500).flatMap((n) => {
+  const sw = G.junctions.filter((n) => G.nodeTag.get(n) !== 'railway_crossing' && (online.has(n) || G.dist(G.nodePos(n), st.base) < 2500)).flatMap((n) => {
     const ends = [...used].flatMap((id) => [id * 2, id * 2 + 1]).filter((q) => G.startNode(q) === n); // states leaving the node
     const stem = ends.find((q) => { const to = G.next[G.rev(q)]; return to.length >= 2 && ends.every((o) => o === q || to.includes(o)); });
     return stem === undefined ? [] : [{ p: ll(G.nodePos(n)), z: r1(G.heightAt(G.edges[stem >> 1], stem & 1 ? G.edges[stem >> 1].len : 0)), stem, legs: ends.filter((q) => q !== stem), osm: G.nodeTag.get(n) === 'switch' }];

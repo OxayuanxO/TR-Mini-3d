@@ -50,3 +50,13 @@ export const number = (ref: string, me: Name, say: { south: boolean; ring: strin
   g.fillStyle = '#3a3b3f'; g.fillRect(0, 0, 256, 416); text(g, ref, 128, 118, 170, { align: 'center', max: 210, color: '#fff' }); g.fillStyle = say.south ? '#27a055' : '#3f86dd'; g.fillRect(34, 208, 188, 22); const t = say.south ? '南下' : '北上', w = text(g, t, say.ring ? 98 : 128, 276, 50, { font: HAN, align: 'center', color: '#fff' }); if (say.ring) text(g, `(${say.ring})`, 98 + w / 2 + 6, 282, 26, { font: HAN, color: '#fff' });
   text(g, say.south ? 'Southbound' : 'Northbound', 128, 326, 27, { align: 'center', max: 214, color: '#e8e9ea' }); if (say.ring) text(g, say.south ? 'Counterclockwise' : 'Clockwise', 128, 358, 21, { align: 'center', max: 214, color: '#d4d6d8' });
 });
+/** The fronts of the posts of a rope door (rope.ts), side by side: two doors with a handle and warning signs, and orange plates that name the sections. */
+export const posts = (labels: string[][], o: { across: number; w: number; h: number; W: number; H: number }) => paint(o.W, o.H, (g) => {
+  g.fillStyle = '#dcdfdd'; g.fillRect(0, 0, o.W, o.H); const m = o.w / 0.56; // points to a metre
+  labels.forEach((l, i) => {
+    const x = (i % o.across) * o.w, y = Math.floor(i / o.across) * o.h, k = o.h / 2.57, at = (h: number) => y + o.h - h * k; g.fillStyle = '#b3b8b6'; g.fillRect(x + o.w / 2 - 0.75, y, 1.5, o.h); for (const e of [x, x + o.w - 1.5]) g.fillRect(e, y, 1.5, o.h);
+    const w = 0.23 * m, h = 0.085 * k; l.forEach((t, j) => { const c = x + o.w / 2 + (l.length === 1 ? 0 : (j - 0.5) * o.w * 0.5); g.fillStyle = '#e4632f'; g.fillRect(c - w / 2, at(2.49), w, h); text(g, t, c, at(2.49) + h / 2, h * 0.78, { font: ARIAL, align: 'center', max: w * 0.88, color: '#fff' }); });
+    g.fillStyle = '#7e8586'; g.fillRect(x + o.w * 0.4, at(1.45), 0.045 * m, 0.16 * k); g.fillStyle = '#f4f5f4'; g.fillRect(x + o.w * 0.4 + 1.5, at(1.45) + 2, 0.045 * m - 3, 0.11 * k); g.fillStyle = '#2c3032'; for (const [a, b] of [[0.44, 1.62], [0.58, 1.62], [0.44, 0.62], [0.58, 0.62]]) { g.beginPath(); g.arc(x + o.w * a, at(b), 1.6, 0, 7); g.fill(); }
+    for (const a of [0.27, 0.73]) for (let j = 0; j < 4; j++) { const c = x + o.w * a, d = at(1.2 - j * 0.13), r = 0.042 * m; g.strokeStyle = '#c23a34'; g.lineWidth = 1.8; g.beginPath(); g.arc(c, d, r, 0, 7); g.moveTo(c - r * 0.7, d - r * 0.7); g.lineTo(c + r * 0.7, d + r * 0.7); g.stroke(); g.fillStyle = '#3a4042'; g.fillRect(c - 1.5, d - r * 0.55, 3, r * 1.1); g.fillStyle = '#9aa0a0'; g.fillRect(c - 8, d + r + 2, 16, 1.5); }
+  });
+});
