@@ -2,7 +2,7 @@
 // by pipeline/src/overhead.ts. Shapes follow photographs of TRA's 25 kV line: concrete poles on older lines, white steel tubes on viaducts, beams over several tracks.
 import { BufferAttribute, Color, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector2 } from 'three';
 import { cantAt, lean } from '../../shared/cant.ts';
-import type { Builder } from './builder.ts';
+import { tone, type Builder } from './builder.ts';
 import type { Origin } from './zone.ts';
 import { at, mx, my, type Line, type Row, type Zone } from './zone.ts';
 
@@ -14,16 +14,17 @@ export const HOLD = 50;
 const C = { pole: '#b1aea4', poleFoot: '#9c9a92', white: '#e6e9e7', steel: '#8e979b', tube: '#a3abae', clay: '#7b4a39', weight: '#8b8880', dark: '#4c5458' };
 /** A bar from one point to another. */
 export function bar(b: Builder, p: number[], q: number[], r: number, hex: string, sides = 4, r2 = r) {
-  const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(...d) || 1, t = d.map((v) => v / l), a = Math.abs(t[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1];
-  let u = [t[1] * a[2] - t[2] * a[1], t[2] * a[0] - t[0] * a[2], t[0] * a[1] - t[1] * a[0]]; const n = Math.hypot(...u) || 1; u = u.map((v) => v / n); const v = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]];
-  const ring = (o: number[], k: number, i: number) => { const g = ((i + 0.5) / sides) * Math.PI * 2, c = Math.cos(g) * k, s = Math.sin(g) * k; return [o[0] + u[0] * c + v[0] * s, o[1] + u[1] * c + v[1] * s, o[2] + u[2] * c + v[2] * s]; };
-  for (let i = 0; i < sides; i++) b.quad(ring(p, r, i), ring(p, r, i + 1), ring(q, r2, i + 1), ring(q, r2, i), hex);
+  const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, x = dx / l, y = dy / l, z = dz / l, flat = Math.abs(z) > 0.9; // u and v: across the bar
+  let ux = flat ? 0 : y, uy = flat ? z : -x, uz = flat ? -y : 0; const n = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1; ux /= n; uy /= n; uz /= n; const vx = y * uz - z * uy, vy = z * ux - x * uz, vz = x * uy - y * ux;
+  let a: number[] = [], c: number[] = []; for (let i = 0; i <= sides; i++) {
+    const g = ((i + 0.5) / sides) * Math.PI * 2, C = Math.cos(g), S = Math.sin(g), ox = ux * C + vx * S, oy = uy * C + vy * S, oz = uz * C + vz * S, a2 = [p[0] + ox * r, p[1] + oy * r, p[2] + oz * r], c2 = [q[0] + ox * r2, q[1] + oy * r2, q[2] + oz * r2]; if (i) b.quad(a, a2, c2, c, hex); a = a2; c = c2;
+  }
 }
 /** Wires as thin ribbons turned to face the eye: as thick as they really are close by, and further off at least a pixel wide but only as dark as the little they cover. */
 export class Wires {
-  pos: number[] = []; ends: number[] = []; col: number[] = []; rad: number[] = []; private c = new Color();
+  pos: number[] = []; ends: number[] = []; col: number[] = []; rad: number[] = [];
   /** From a to b, `r` metres thick each way. */
-  add(a: number[], b: number[], hex: string, r = 0.006) { this.pos.push(a[0], a[1], a[2]); this.ends.push(b[0], b[1], b[2]); this.c.set(hex); this.col.push(this.c.r, this.c.g, this.c.b); this.rad.push(r); }
+  add(a: number[], b: number[], hex: string, r = 0.006) { this.pos.push(a[0], a[1], a[2]); this.ends.push(b[0], b[1], b[2]); const c = tone(hex); this.col.push(c.r, c.g, c.b); this.rad.push(r); }
   mesh(m: ShaderMaterial): Mesh | null {
     const n = this.rad.length; if (!n) return null; const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute('a', new InstancedBufferAttribute(new Float32Array(this.pos), 3)); g.setAttribute('b', new InstancedBufferAttribute(new Float32Array(this.ends), 3)); g.setAttribute('tone', new InstancedBufferAttribute(new Float32Array(this.col), 3)); g.setAttribute('r', new InstancedBufferAttribute(new Float32Array(this.rad), 1)); g.instanceCount = n;

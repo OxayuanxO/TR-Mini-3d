@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- the site's own mark: a train as the map draws it, on a double line with a stop behind it -->
+  <rect width="512" height="512" fill="#0f2530"/>
+  <g transform="rotate(24 256 256)" fill="none">
+    <path d="M256-120V632" stroke="#8ea3ab" stroke-width="54"/><path d="M256-120V632" stroke="#0f2530" stroke-width="26"/>
+    <circle cx="256" cy="470" r="34" fill="#0f2530" stroke="#dce7e9" stroke-width="15"/>
+    <path d="M256 92 348 198V382H164V198Z" fill="#d11f3d" stroke="#fff" stroke-width="20" stroke-linejoin="round"/>
+  </g>
+</svg>

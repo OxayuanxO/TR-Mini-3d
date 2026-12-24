@@ -37,9 +37,10 @@ export class LiveControl {
     app.data.hinter = (t, i) => {
       const c = t.calls[i], y = app.data.yards[c.c], key = `${c.c}|${t.no}`, live = this.active() ? app.liveState!.platforms[key] : undefined, past = live ? null : usual(this.history, key), p = live ?? past;
       if (!p || !y) return null;
-      const tracks = y.t.flatMap((x, k) => (x.slice(1).some((r) => r.split('、').includes(p)) ? [k] : []));
+      const tracks = y.t.flatMap((x, k) => (x.slice(1).some((r) => r.split('、').some((n) => n === p || (/^\d+$/.test(p) && n.replace(/[A-Z]$/, '') === p))) ? [k] : []));
       return tracks.length ? { tracks, src: live ? 'live' : 'history', weight: live ? 50000 : 8000 } : null;
     };
+    app.data.learned = () => !!this.history && Object.keys(this.history.items ?? {}).length > 0;
     app.data.livePlatform = (run, i) => (this.active() && this.today(run) ? app.liveState!.platforms[`${run.train.calls[i].c}|${run.train.no}`] ?? null : null);
     app.data.skip = (run) => this.cancelled(run) || this.ended(run);
     app.data.dim = (run) => this.held(run); app.data.rate = (run) => this.rateOf(run); app.data.solid = (run) => this.solid(run);
@@ -179,10 +180,11 @@ export class LiveControl {
   }
   private options(): LiveOptions { try { return { seconds: 60, platforms: false, ...JSON.parse(localStorage.getItem('tra-live') ?? '{}') }; } catch { return { seconds: 60, platforms: false }; } }
   get serverHasKey() { return this.serverReady; }
+  /** Served by the edition on one's own computer. */ local = false;
   async init() {
     getJson<History>('platform-history.json').then((x) => { this.history = x; this.app.data.forget(); }).catch(() => undefined);
     if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) try {
-      const s = (await (await fetch('/api/status')).json()) as { live?: boolean }; this.serverReady = !!s.live;
+      const s = (await (await fetch('/api/status')).json()) as { live?: boolean; edition?: string }; this.serverReady = !!s.live; this.local = s.edition === 'local';
       const x = (await (await fetch('/api/platform-history')).json()) as History; if (Object.keys(x.items ?? {}).length) { this.history = x; this.app.data.forget(); }
     } catch { /* static hosting or dev server: no local service */ }
     this.use(this.serverReady ? 'server' : savedKey() ? 'tdx' : 'none');
@@ -359,7 +361,7 @@ export class LiveControl {
     app.open('即時資料', h('div.live', {}, usage,
       this.serverReady ? h('p', {}, '本機伺服器已設定金鑰，會自動提供即時誤點與營運公告。') : h('div', {},
         h('p', {}, '填入自己的 TDX 金鑰就能看到即時誤點、營運通阻公告與停駛班次。金鑰只存在這個瀏覽器，只會送往 TDX。在共用電腦上請記得清除。'),
-        this.keyForm(() => this.panel()), h('p.note', {}, h('button.link', { type: 'button', onclick: () => welcome(app, this, 'guide') }, '怎麼申請金鑰？'))),
+        this.keyForm(() => this.panel()), h('p.note', {}, h('button.link', { type: 'button', onclick: () => welcome(app, this, 'key') }, '怎麼申請金鑰？'))),
       h('label', {}, '誤點查詢間隔', h('select', { onchange: (e: Event) => save({ seconds: +(e.target as HTMLSelectElement).value }) }, ...[[60, '60 秒'], [120, '2 分鐘'], [300, '5 分鐘']].map(([v, t]) => h('option', { value: String(v), selected: o.seconds === v }, String(t))))),
       h('label.switch', {}, h('input', { type: 'checkbox', checked: o.platforms, onchange: (e: Event) => save({ platforms: (e.target as HTMLInputElement).checked }) }), '同時查詢月台看板（用量約加倍；目前 TDX 多半沒有月台資料）'),
       h('p.note', {}, '為了讓免費額度撐過整個月：只在頁面看得到、時間軸停在「現在」時查詢；深夜沒有列車時暫停；十分鐘沒有操作會放慢；同一個瀏覽器開多個分頁只查一次；本月用量超前時自動拉長間隔。營運公告每 5 分鐘查一次。免費額度每月 3 點，以 60 秒查一次估算，大約夠看 50 小時（不含閒置與深夜放慢省下的部分）。'),

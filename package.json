@@ -12,11 +12,16 @@
     "platforms": "node pipeline/src/platform-need.ts",
     "boards": "node pipeline/src/boards.ts",
     "scene": "node pipeline/src/scene.ts",
+    "fares": "node pipeline/src/build-fares.ts",
+    "duties": "node pipeline/src/duty-trains.ts",
+    "platform-use": "node pipeline/src/platform-use.ts",
     "build": "npm run data && npm run build -w web",
     "dev": "npm run data && npm run dev -w web",
-    "check": "npm run typecheck && node pipeline/src/check-network.ts && node pipeline/src/check-trains.ts && node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts && node pipeline/src/test-tools.ts && node pipeline/src/test-doing.ts && node pipeline/src/test-stock.ts && node pipeline/src/test-platform.ts && node pipeline/src/test-lamps.ts && node pipeline/src/test-crossings.ts && node pipeline/src/test-scene.ts && node pipeline/src/test-tunnel.ts && node pipeline/src/test-seams.ts && node pipeline/src/test-curves.ts && node pipeline/src/test-ride.ts",
+    "check": "npm run typecheck && node pipeline/src/check-network.ts && node pipeline/src/check-trains.ts && node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts && node pipeline/src/test-tools.ts && node pipeline/src/test-doing.ts && node pipeline/src/test-stock.ts && node pipeline/src/test-platform.ts && node pipeline/src/test-lamps.ts && node pipeline/src/test-crossings.ts && node pipeline/src/test-scene.ts && node pipeline/src/test-rails.ts && node pipeline/src/test-tunnel.ts && node pipeline/src/test-seams.ts && node pipeline/src/test-curves.ts && node pipeline/src/test-ride.ts && node pipeline/src/test-auto.ts && node pipeline/src/test-use.ts",
     "check:events": "node pipeline/src/check-events.ts",
     "check:dispatch": "node pipeline/src/check-dispatch.ts && node pipeline/src/check-micro.ts && node pipeline/src/test-live.ts",
+    "smoke": "node tools/smoke.mjs",
+    "check:data": "node pipeline/src/check-data.ts",
     "check:secrets": "node pipeline/src/check-secrets.ts",
     "typecheck": "tsc --noEmit -p pipeline && tsc --noEmit -p web && tsc --noEmit -p server"
   }

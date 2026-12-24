@@ -1,6 +1,7 @@
 // The page of one train. What it is doing now comes first: the next stop and when, where it stands or runs, and whom it waits for.
 import { h } from './dom.ts';
 import { basis, type App } from './app.ts';
+import { hms } from '../../shared/engine.ts';
 import type { Run } from './data.ts';
 import { fullName } from './rolling.ts';
 import { iconSvg } from './macro.ts';
@@ -121,7 +122,8 @@ function stockRow(app: App, run: Run): HTMLElement {
     const c = rolling.of(run), set = rolling.sets[c.id], art = h('button.stock-art', { type: 'button', title: '在車輛圖鑑打開', onclick: () => app.gallery(c.id) }), change = h('details.change-stock', {}, h('summary', {}, '依據與更換'));
     const pick = h('select', { 'aria-label': '車型', onchange: () => { rolling.choose(run.train.no, pick.value || null); fill(); } }, h('option', { value: '' }, `依規則（${fullName(rolling.sets[rolling.guess(run).id])}）`), ...[...new Set(Object.values(rolling.sets).map((s) => s.group))].map((g) => h('optgroup', { label: g }, ...Object.entries(rolling.sets).filter(([, s]) => s.group === g).map(([k, s]) => h('option', { value: k, selected: c.src === 'manual' && k === c.id }, fullName(s))))));
     change.append(h('p.note', {}, `${c.why}。${c.tone ? `${c.tone}。當天實際派哪一組，臺鐵沒有公布。` : ''}`), pick, h('p.note', {}, `${run.train.no} 次每天都會照這個選擇顯示，只存在這個瀏覽器。`));
-    box.replaceChildren(art, h('p', {}, h('b', {}, set.name), ' ', set.tone ? `${set.tone} ` : '', basis(c.src === 'official' && c.tone ? 'estimate' : c.src)), change);
+    const mate = ([['前一趟', -1], ['下一趟', 1]] as const).flatMap(([say, way]) => { const m = app.data.mate(run, way); if (!m?.sure) return []; const t = m.run.train, end = way < 0 ? t.calls.at(-1)! : t.calls[0]; return [h('span', {}, `${say} `, h('button.link', { type: 'button', onclick: () => app.selectRun(m.run, { fly: false }) }, `${t.no} 次`), way < 0 ? `（${hms(end.arr)} 到${app.name(end.c)}）` : `（${hms(end.dep)} 往${app.name(t.calls.at(-1)!.c)}）`)]; });
+    box.replaceChildren(art, h('p', {}, h('b', {}, set.name), ' ', set.tone ? `${set.tone} ` : '', basis(c.src === 'official' && c.tone ? 'estimate' : c.src)), mate.length ? h('p.mates', {}, '同一組車 ', ...mate, ' ', basis('estimate')) : '', change);
     // the pictures need the 3D code; on a slow or metered line they wait until it is there anyway
     const net = (navigator as { connection?: { saveData?: boolean } }).connection; if (app.micro || !net?.saveData) void import('./sprites.ts').then((m) => art.replaceChildren(m.strip(set, 314, 4.4))).catch(() => art.remove());
   };

@@ -1,10 +1,16 @@
 // Final completeness of every station, after the track network has been built. Runs at the end of build-network.ts.
 // A platform number is filled in only when one platform lacks it and exactly one number fits: 139 of 143 fully numbered stations count 1, 2, 3… without gaps.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { loadPatterns } from './archive.ts';
+import { fitUse, type Tables } from './use.ts';
+import type { Network } from '../../shared/engine.ts';
+import type { Yard } from '../../shared/yard.ts';
 const root = new URL('../../', import.meta.url).pathname, read = (f: string) => JSON.parse(readFileSync(root + f, 'utf8'));
 interface Row { code: string; name: string; level: string; underground: boolean; terminal: boolean; tracks: number; platformTracks: number; switches: number; inferredSwitches: number; overtakesPerDay: number; issues: string[]; notes: string[] }
 interface File { level: string; issues: string[]; axis: [number, number]; base: [number, number]; tracks: { id: number; plats: [number, number][] }[]; platforms: { ref: string | null; est?: true; scrap?: true; src: string; len: number; p: [number, number][] }[]; in: Record<string, Record<string, unknown>>; out: Record<string, Record<string, unknown>> }
-const audit = read('data/station-audit.json') as { sources: { osm: string; timetable: string }; stations: Row[] }, net = read('data/rail/network.json') as { stations: { c: string; level: string }[] }, yard = read('data/rail/yard.json') as Record<string, { t: string[][] }>, crossings = read('data/inferred-crossovers.json') as { station: string }[];
+const audit = read('data/station-audit.json') as { sources: { osm: string; timetable: string }; stations: Row[] }, net = read('data/rail/network.json') as { stations: { c: string; level: string }[] }, yard = read('data/rail/yard.json') as Record<string, Yard & { t: string[][] }>, crossings = read('data/inferred-crossovers.json') as { station: string }[];
+// Then the published tables of what each platform is for: they give numbers where the map has none, sides (A, B) everywhere, and the tracks trains of each kind use.
+const known = fitUse(net as unknown as Network, yard, loadPatterns(), (read('data/platform-use.json') as { stations: Tables }).stations), against: string[] = [];
 const done = new Map<string, { level: string; issues: string[]; notes: string[]; refs: string[] }>();
 for (const s of net.stations) {
   const path = `data/rail/stations/${s.c}.json`, f = read(path) as File, row = audit.stations.find((r) => r.code === s.c)!, tracksOf = (i: number) => f.tracks.filter((t) => t.plats.some(([n]) => n === i)).map((t) => t.id);
@@ -20,6 +26,12 @@ for (const s of net.stations) {
       if (new Set(step).size === 1) { bare[0].p.ref = String(missing[0]); bare[0].p.est = true; notes.push(`第 ${missing[0]} 月台編號為推估`); yard[s.c].t.forEach((t, k) => { if (bare[0].on.includes(k)) { const at = f.tracks[k].plats.findIndex(([n]) => n === bare[0].i); t[at + 1] = String(missing[0]); } }); }
     }
   }
+  const told = known.get(s.c); if (told) {
+    for (const x of whole) { const n = new Set(x.on.flatMap((k) => told.names.get(k) ?? []).map((l) => l.replace(/\D/g, ''))); if (n.size !== 1 || (x.p.ref && !told.against) || (!told.against && whole.some((o) => o !== x && o.p.ref === [...n][0]))) continue; const [no] = n; if (x.p.ref !== no) { if (x.p.ref) notes.push(`圖資寫第 ${x.p.ref} 月台，公開的月台配置表是第 ${no} 月台`); else notes.push(`第 ${no} 月台編號依公開的月台配置表`); x.p.ref = no; x.p.est = true; } }
+    if (told.against) against.push(row.name); for (const [k, l] of told.names) yard[s.c].t[k] = [yard[s.c].t[k][0], ...l]; yard[s.c].u = told.use;
+  }
+  // "2A、2B" is one platform with two sides: which track has which side is only known from a table
+  const one = (r: string) => r.replace(/^(\d+)A[、,]\s*\1B$/, '$1'); for (const x of f.platforms) if (x.ref) x.ref = one(x.ref); yard[s.c].t.forEach((t, k) => { yard[s.c].t[k] = [t[0], ...new Set(t.slice(1).map(one))] as typeof t; });
   // the first pass looks for platforms close to the official coordinates; the network build may still have found them a little further on
   const found = real.length > 0 && row.level === '示意' && row.issues.every((i) => i === '無月台圖資'), first = found ? '部分' : row.level;
   const issues = row.issues.filter((i) => !/^月台缺編號|無法不折返進出$/.test(i) && !(found && i === '無月台圖資')), left = whole.filter((x) => !x.p.ref).length;
@@ -41,7 +53,7 @@ ${ORDER.map((l) => `${l} ${[...done.values()].filter((r) => r.level === l).lengt
 
 - **完整**：有月台、編號、道岔，每條靠月台的股道都能順向進出。只有一座月台的站不要求編號。
 - **部分**：可以使用，但有「缺漏」欄列出的缺口。**示意**：圖資沒有月台，或股道少於實際需要，畫面上的月台是示意。
-- 月台欄為 OpenStreetMap 上的編號，\`?\` 表示沒有編號；只剩一個號碼可填時才補上，並標「推估」。
+- 月台欄為 OpenStreetMap 上的編號，\`?\` 表示沒有編號；缺的編號依各站公開的月台配置表（中文維基百科）對照股道順序與列車方向補上，或只剩一個號碼可填時補上，都標「推估」。
 - 推估渡線：圖資沒有，但官方時刻證明必須存在的渡線。待避為每日中位數，含推估的通過時刻。
 
 | 代碼 | 站名 | 完整度 | 股道（靠月台） | 月台 | 每日待避 | 缺漏 | 備註 |
@@ -49,4 +61,5 @@ ${ORDER.map((l) => `${l} ${[...done.values()].filter((r) => r.level === l).lengt
 ${list.map((r) => { const d = done.get(r.code)!; return `| ${r.code} | ${r.name}${r.underground ? '（地下）' : ''} | ${d.level} | ${r.tracks}（${r.platformTracks}） | ${d.refs.join(' / ') || '無'} | ${r.overtakesPerDay || ''} | ${d.issues.join('；')} | ${d.notes.join('；')} |`; }).join('\n')}
 `);
 console.log('grades:', ORDER.map((l) => `${l} ${[...done.values()].filter((r) => r.level === l).length}`).join('、'));
+console.log(`platform tables: ${known.size} stations; numbered the other way on the map: ${against.join(' ')}`);
 console.log('部分:', list.filter((r) => done.get(r.code)!.level === '部分').map((r) => `${r.name}(${done.get(r.code)!.issues.join('、')})`).join(' '));

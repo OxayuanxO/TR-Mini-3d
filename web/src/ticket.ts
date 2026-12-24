@@ -4,13 +4,13 @@ import type { Run } from './data.ts';
 import { getJson } from './http.ts';
 import { cardFare, type CardRates } from '../../shared/fare.ts';
 
-export interface Rules { checked: string; effective: string; source: string; url: string; no: { typeCodes: Record<string, string>; typeNames: Record<string, string>; notes: Record<string, string> }; notForSale: { notes: string[] }; express: string[]; rates: CardRates; fare: string; tpass: string }
+export interface Rules { checked: string; /** Day the fare table was last fetched; done by itself every week. */ fares?: string; effective: string; source: string; url: string; no: { typeCodes: Record<string, string>; typeNames: Record<string, string>; notes: Record<string, string> }; notForSale: { notes: string[] }; express: string[]; rates: CardRates; fare: string; tpass: string }
 /** One train of a journey: from its i-th to its j-th call. */
 export interface Part { run: Run; i: number; j: number }
 let rules: Rules | null = null, asked: Promise<Rules | null> | null = null;
 export const loadRules = () => (asked ??= getJson<Rules>('ticket-rules.json').then((x) => (rules = x)).catch(() => { asked = null; return null; }));
 
-const code = (app: App, run: Run) => app.data.types[run.train.cls]?.code ?? '', table = new Map<string, Promise<Record<string, number[]> | null>>();
+const code = (app: App, run: Run) => app.data.types[app.data.known(run.train.cls)]?.code ?? '', table = new Map<string, Promise<Record<string, number[]> | null>>();
 const fares = (from: string) => table.get(from) ?? table.set(from, getJson<Record<string, number[]>>(`fares/${from}.json`).catch(() => { table.delete(from); return null; })).get(from)!;
 /** Which column of the fare table: 0 自強, 1 莒光, 2 區間車, 3 普快車. */
 export const grade = (app: App, run: Run): number | undefined => ({ 11: 0, 1: 0, 2: 0, 3: 0, 4: 1, 5: 2, 6: 2, 10: 2, 7: 3 } as Record<string, number>)[code(app, run)];
@@ -43,6 +43,7 @@ export async function ticketPrice(app: App, parts: Part[]): Promise<{ price: num
 /** The same with a card, from gate to gate; null when one of the trains does not take it. */
 export async function cardPrice(app: App, parts: Part[]): Promise<{ price: number; about: boolean } | null> {
   if (!rules || parts.some((p) => noCard(app, p.run) !== '')) return null; const a = parts[0], b = parts.at(-1)!, row = (await fares(a.run.train.calls[a.i].c))?.[b.run.train.calls[b.j].c]; if (!row) return null;
+  if (rules.rates.unknown && parts.some((p) => rules!.express.includes(code(app, p.run))) && Math.min(row[0] || Infinity, row[5] || Infinity) > rules.rates.whole) return null; // the fares have changed and what a card pays on top is not known
   const at = row[3] && row[8] ? (row[0] <= row[5] ? 0 : 5) : row[3] ? 0 : 5, local = row[at + 3], own = rules.express; if (!local) return null; // cards are charged by the shortest way
   return cardFare(rules.rates, local, row[at], parts.map((p) => ({ km: kmOf(app, p), express: own.includes(code(app, p.run)) })));
 }

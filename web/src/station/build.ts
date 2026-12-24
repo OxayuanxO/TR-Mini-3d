@@ -5,7 +5,7 @@ import names from '../../../data/station-names.json' with { type: 'json' };
 import use from '../../../data/boards.json' with { type: 'json' };
 import scenes from '../../../data/scene.json' with { type: 'json' };
 import doors from '../../../data/platform-doors.json' with { type: 'json' };
-import { Builder } from '../builder.ts';
+import { Builder, handOver } from '../builder.ts';
 import type { Origin } from '../zone.ts';
 import { bar } from '../overhead.ts';
 import { hasStaff, type Face as Edge } from '../platform.ts';
@@ -129,7 +129,7 @@ export class Station {
   keep(eye: number[], range: number, group: Group, under: Group): boolean {
     let made = 0, more = false; for (const q of this.pieces) {
       const d = Math.hypot(q.x - eye[0], q.y - eye[1]) - q.r; if (q.on && d > range + 60) this.drop(q);
-      if (!q.on && d < range) { if (made >= 2) { more = true; continue; } made++; this.using = q.faces; q.on = q.make(); for (const m of q.on) (q.low ? under : group).add(m); }
+      if (!q.on && d < range) { if (made >= 2) { more = true; continue; } made++; this.using = q.faces; q.on = q.make(); for (const m of q.on) (q.low ? under : group).add(m); handOver(...q.on); }
     } return more;
   }
 }

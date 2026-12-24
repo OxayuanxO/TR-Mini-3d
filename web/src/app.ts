@@ -36,6 +36,14 @@ export interface App {
   route(legs: { run: Run; i: number; j: number }[] | null, fit?: boolean): void;
   /** Rides in the cab of a train. */
   ride(r: Run): void;
+  /** Whether one is riding inside a train, and getting off again. */
+  riding(): boolean; leave(): void;
+  /** Id of the panel on show, '' without one. */
+  showing(): string;
+  /** The whole island, seen from above. */
+  overview(): void;
+  /** Shows a newcomer around, step by step. */
+  tour(): void;
   /** Brings the whole way of the selected train into view. */
   showCourse(): void;
   /** On a phone: how much of the screen the panel takes. 0 low, 1 half, 2 nearly all. */

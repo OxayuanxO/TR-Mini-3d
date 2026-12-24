@@ -1,8 +1,10 @@
 import { Net, makeTrain, locate, type Network, type Pattern, type Train, type Where } from '../../shared/engine.ts';
-import { applyPlan, type Plan } from '../../shared/dispatch.ts';
+import { applyPlan } from '../../shared/dispatch.ts';
+import { unpack, type Version } from '../../shared/ttpack.ts';
 import { events, type Event } from '../../shared/events.ts';
-import { applyOverride, assign, platformOf, ruleFor, type Assigned, type Hinter, type Override, type Yard } from '../../shared/yard.ts';
-import { dateOf, shift } from './clock.ts';
+import { listed, turns, type Turns } from '../../shared/turns.ts';
+import { applyOverride, assign, platformOf, ruleFor, tracksFrom, type Assigned, type Hinter, type Override, type Yard } from '../../shared/yard.ts';
+import { dateOf, msOf, secOf, shift } from './clock.ts';
 import { getJson } from './http.ts';
 import { Rolling } from './rolling.ts';
 
@@ -18,7 +20,7 @@ export const KINDS: { id: Kind; name: string; color: string; paint: string; rank
   { id: 'other', name: '其他', color: '#4e5d66', paint: '#4e5d66', rank: 1 },
 ];
 export const kindInfo = new Map(KINDS.map((k) => [k.id, k]));
-export interface DayVersion { seen: string; updated: string; trains: number[]; notes: Record<string, string>; plan?: Plan }
+export type DayVersion = Version;
 export interface Status { lastFetch: string; published: string; from: string; to: string; patterns: number }
 export interface Run { key: string; date: string; train: Train; kind: Kind; note?: string }
 export interface Active { run: Run; where: Where; t: number; delay: number; /** Position is a guess: drawn faint. */ dim?: boolean; /** Below 1 while it fades out of one place and into another. */ solid?: number }
@@ -32,6 +34,8 @@ export class Data {
   patterns!: Record<string, Pattern>;
   types!: Record<string, { code: string; name: string; icon: Kind }>;
   dates: string[] = [];
+  /** Dates past the end of the timetable, and the day of the same weekday whose trains stand in for them. Only when the site has not been updated for two months. */
+  lent = new Map<string, string>();
   /** Which train set every run is drawn with. */
   rolling!: Rolling;
   /** Tracks and platforms of every station, as mapped and after hand corrections. */
@@ -41,6 +45,8 @@ export class Data {
   local: Record<string, Override> = {};
   /** Extra knowledge about tracks (live board, history); set by the live module. */
   hinter: Hinter | null = null;
+  /** Whether platforms seen on earlier days are known: then tracks are worked out here instead of taken from the timetable file. */
+  learned: () => boolean = () => false;
   /** Live platform of a call, when the board has one. */
   livePlatform: (run: Run, i: number) => string | null = () => null;
   /** Delay per train for choosing tracks; `liveOn` says whether the clock shows the present. */
@@ -57,26 +63,40 @@ export class Data {
   private trains = new Map<number, Train | null>();
   private days = new Map<string, Run[]>();
   async load() {
-    const [yards, shipped, net, tt, types, forms] = await Promise.all([getJson<Record<string, Yard>>('yard.json'), getJson<Record<string, Override>>('overrides.json'), getJson<Network>('network.json'), getJson<{ status: Status; patterns: Record<string, Pattern>; days: Record<string, DayVersion[]> }>('timetable.json'), getJson<{ types: Data['types'] }>('train-types.json'), getJson<ConstructorParameters<typeof Rolling>[1]>('formations.json')]);
+    const [yards, shipped, net, tt, types, forms] = await Promise.all([getJson<Record<string, Yard>>('yard.json'), getJson<Record<string, Override>>('overrides.json'), getJson<Network>('network.json'), getJson<Parameters<typeof unpack<Status>>[0]>('timetable.json').then(unpack), getJson<{ types: Data['types'] }>('train-types.json'), getJson<ConstructorParameters<typeof Rolling>[1]>('formations.json')]);
     this.net = new Net(net); this.status = tt.status; this.patterns = tt.patterns; this.versions = tt.days; this.types = types.types;
-    this.dates = Object.keys(tt.days).sort();
-    this.rolling = new Rolling(this, forms);
+    this.dates = Object.keys(tt.days).sort(); this.lend(dateOf(Date.now()));
+    this.rolling = new Rolling(this, forms); this.duty = [forms.tones, forms.duties];
     this.rawYards = yards; this.shipped = shipped;
     try { this.local = JSON.parse(localStorage.getItem('tra-overrides') ?? '{}'); } catch { this.local = {}; }
     this.correct();
   }
+  /** An old copy of the site goes on with the last week it knows, weekday by weekday, instead of showing nothing. */
+  private lend(today: string) {
+    const last = this.dates.at(-1)!; if (today <= last) return; const week = this.dates.slice(-7), day = (d: string) => new Date(msOf(d, 43200)).getUTCDay();
+    for (let d = shift(today, -1), n = 0; n < 9; n++, d = shift(d, 1)) { const from = d > last && week.find((x) => day(x) === day(d)); if (!from) continue; this.versions[d] = this.versions[from].slice(-1); this.lent.set(d, from); }
+    this.dates = Object.keys(this.versions).sort();
+  }
   /** Hand corrections: those made in this browser win over those shipped with the site. */
-  correct() { this.yards = Object.fromEntries(Object.entries(this.rawYards).map(([c, y]) => [c, applyOverride(y, this.local[c] ?? this.shipped[c])])); this.assigned.clear(); }
+  correct() { this.yards = Object.fromEntries(Object.entries(this.rawYards).map(([c, y]) => [c, applyOverride(y, this.local[c] ?? this.shipped[c])])); this.corrected = Object.keys(this.local).length > 0; this.assigned.clear(); }
+  /** Whether this browser has corrections of its own. */ private corrected = false;
   saveLocal(c: string, o: Override | null) { if (o) this.local[c] = o; else delete this.local[c]; localStorage.setItem('tra-overrides', JSON.stringify(this.local)); this.correct(); }
   forget() { this.assigned.clear(); this.liveTracks = null; }
   private hint: Hinter = (t, i) => { const c = t.calls[i].c, k = ruleFor(this.yards[c], t); return k !== null ? { tracks: [k], src: 'manual', weight: 60000 } : this.hinter?.(t, i) ?? null; };
-  /** Re-plans today's tracks around late trains, changing as little as possible. */
+  private duty: Parameters<typeof listed>[0] = []; private linked = new Map<string, Turns & { prev: Int32Array; at: Map<string, number> }>();
+  /** Which train goes on with whose cars on a day. */
+  turns(day: string) { let t = this.linked.get(day); if (!t) { const runs = this.day(...this.split(day)), got = turns(this.net, runs.map((r) => r.train), listed(this.duty, runs[0]?.date ?? '')), prev = new Int32Array(runs.length).fill(-1); got.next.forEach((j, i) => { if (j >= 0) prev[j] = i; }); this.linked.set(day, (t = { ...got, prev, at: new Map(runs.map((r, i) => [r.key, i])) })); if (this.linked.size > 4) this.linked.delete(this.linked.keys().next().value!); } return t; }
+  /** The train the same cars run next (1) or ran before (-1); `sure` when the duties say so. */
+  mate(run: Run, way: 1 | -1): { run: Run; sure: boolean } | null { if (!run.key) return null; const day = run.key.slice(0, run.key.indexOf('/')), t = this.turns(day), i = t.at.get(run.key) ?? -1, j = i < 0 ? -1 : way > 0 ? t.next[i] : t.prev[i]; return j < 0 ? null : { run: this.day(...this.split(day))[j], sure: !!t.sure[way > 0 ? i : j] }; }
+  private split(day: string): [string, number | undefined] { const [date, version] = day.split('#'); return [date, version === undefined ? undefined : +version]; }
+  /** Re-plans today's tracks around late trains, changing as little as possible: from a quarter of an hour ago to an hour and a half from now, further ahead the timetable is as good a guess. */
   refreshLive() {
     const today = dateOf(Date.now()), shiftOf = this.liveShift;
     if (!shiftOf || !this.has(today)) { this.liveTracks = null; return; }
     const runs = this.day(today), was = this.liveTracks, late = runs.map((r) => { const d = shiftOf(r); return d ? { ...r.train, calls: r.train.calls.map((c) => ({ ...c, arr: c.arr + d, dep: c.dep + d })) } : r.train; }), index = new Map(late.map((t, i) => [t, i]));
-    const got = assign(this.yards, late, (t, i) => { const r = runs[index.get(t)!], k = (was?.get(r.key) ?? this.tracks(r, true)).k[i]; return this.hint(t, i) ?? (k >= 0 ? { tracks: [k], src: 'estimate', weight: 1500 } : null); });
-    this.liveTracks = new Map(runs.map((r, i) => [r.key, got[i]]));
+    const now = secOf(Date.now()), plan = runs.map((r) => this.tracks(r, true));
+    const got = assign(this.yards, late, (t, i) => { const n = index.get(t)!, k = (was?.get(runs[n].key) ?? plan[n]).k[i]; return this.hint(t, i) ?? (k >= 0 ? { tracks: [k], src: 'estimate', weight: 1500 } : null); }, this.turns(today).next, [now - 900, now + 5400]);
+    this.liveTracks = new Map(runs.map((r, n) => { const { k, src } = got[n], p = was?.get(r.key) ?? plan[n]; k.forEach((x, i) => { if (x < 0) { k[i] = p.k[i]; src[i] = p.src[i]; } }); return [r.key, got[n]]; }));
   }
   /** Track of every call of a train, solved for the whole day so that no two trains share one. */
   tracks(run: Run, planned = false): Assigned {
@@ -84,8 +104,8 @@ export class Data {
     const day = run.key.slice(0, run.key.indexOf('/'));
     let m = this.assigned.get(day);
     if (!m) {
-      const [date, version] = day.split('#'), runs = this.day(date, version === undefined ? undefined : +version);
-      const got = assign(this.yards, runs.map((r) => r.train), this.hint);
+      const [date, version] = this.split(day), runs = this.day(date, version), ready = this.versions[date]?.at(version ?? -1)?.tracks?.filter((x) => x);
+      const got = ready?.length === runs.length && !this.corrected && !this.learned() ? ready.map(tracksFrom) : assign(this.yards, runs.map((r) => r.train), this.hint, this.turns(day).next);
       m = new Map(runs.map((r, i) => [r.key, got[i]]));
       if (this.assigned.size > 4) this.assigned.delete(this.assigned.keys().next().value!);
       this.assigned.set(day, m);
@@ -100,8 +120,11 @@ export class Data {
     const ref = platformOf(y.t[k]);
     return { text: ref ? `${ref}月台` : `股道${k + 1}`, src: a.src[i] === 'manual' || y.manual?.includes(k) ? 'manual' : a.src[i] === 'live' ? 'official' : 'estimate' };
   }
-  kind(cls: string): Kind { return this.types[cls]?.icon ?? 'other'; }
-  typeName(cls: string) { return this.types[cls]?.name ?? `車種代碼 ${cls}`; }
+  /** A class TRA has added since is treated as the plain one of its family (110x 自強, 111x 莒光, 113x 區間車): the table of classes is only as new as the site. */
+  known(cls: string): string { if (this.types[cls]) return cls; let k = this.kin.get(cls); if (k === undefined) this.kin.set(cls, (k = Object.keys(this.types).sort().find((c) => c.slice(0, 3) === cls.slice(0, 3) && !/專開|郵輪|觀光/.test(this.types[c].name)) ?? cls)); return k; }
+  private kin = new Map<string, string>();
+  kind(cls: string): Kind { return this.types[this.known(cls)]?.icon ?? 'other'; }
+  typeName(cls: string) { const k = this.known(cls); return k === cls ? this.types[cls]?.name ?? `車種代碼 ${cls}` : `${this.types[k].name.replace(/\(.*/, '')}(新車種，代碼 ${cls})`; }
   train(id: number): Train | null {
     if (!this.trains.has(id)) this.trains.set(id, makeTrain(this.net, id, this.patterns[id]));
     return this.trains.get(id)!;
@@ -140,6 +163,7 @@ export class Data {
   active(date: string, sec: number, delayOf: (r: Run) => number): Active[] {
     const out: Active[] = [];
     for (const [d, add] of [[date, 0], [shift(date, -1), 86400]] as const) for (const run of this.day(d)) {
+      if (sec + add < run.train.start - 1800) continue; // not out yet, however early it may be
       if (this.skip?.(run)) continue;
       const delay = delayOf(run), t = sec + add - delay;
       if (t < run.train.start - 60 || t > run.train.end + 60) continue;

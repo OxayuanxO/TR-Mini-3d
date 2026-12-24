@@ -1,0 +1,28 @@
+{
+  "id": "./",
+  "name": "台鐵 Mini 3D",
+  "short_name": "台鐵 3D",
+  "description": "全台臺鐵列車照時刻表在 3D 地圖上跑，可查班次、月台與轉乘。非臺鐵官方。",
+  "lang": "zh-Hant-TW",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1a1f",
+  "theme_color": "#0f1a1f",
+  "categories": ["travel", "navigation"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "icons/shot-wide.jpg", "sizes": "1280x720", "type": "image/jpeg", "form_factor": "wide", "label": "全台列車與時刻" },
+    { "src": "icons/shot-phone.jpg", "sizes": "780x1560", "type": "image/jpeg", "form_factor": "narrow", "label": "全台列車" },
+    { "src": "icons/shot-phone-3d.jpg", "sizes": "780x1560", "type": "image/jpeg", "form_factor": "narrow", "label": "近看列車" }
+  ],
+  "shortcuts": [
+    { "name": "乘車查詢", "url": "./#open=trip", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "今日特殊車", "url": "./#open=special", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "拍車助手", "url": "./#open=spot", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

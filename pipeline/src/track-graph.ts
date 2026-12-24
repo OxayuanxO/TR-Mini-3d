@@ -97,6 +97,28 @@ if (existsSync(calibrationFile) && !process.env.UNCALIBRATED) {
   }
 }
 
+// --- tracks that the map ends right beside another one, without joining them: there is a switch, only the last metre is missing
+{
+  const near = 1.3, most = 30, steep = Math.cos(25 * R), times = new Map<number, number>(), grid = new Map<string, { w: Way; i: number }[]>(), C = 20, joined: string[] = [];
+  for (const w of tra) { w.refs = w.refs.filter((r, i) => pos.has(r) && r !== w.refs[i - 1]); w.refs.forEach((r, i) => times.set(r, (times.get(r) ?? 0) + (i && i < w.refs.length - 1 ? 2 : 1))); for (let i = 1; i < w.refs.length; i++) { const a = pos.get(w.refs[i - 1])!, b = pos.get(w.refs[i])!, n = Math.ceil(dist(a, b) / 8) || 1, seen = new Set<string>(); for (let k = 0; k <= n; k++) { const q = lerp(a, b, k / n), key = `${Math.floor(q[0] / C)},${Math.floor(q[1] / C)}`; if (!seen.has(key)) { seen.add(key); (grid.get(key) ?? grid.set(key, []).get(key)!).push({ w, i }); } } } }
+  const loose = tra.flatMap((w) => (w.refs.length < 2 ? [] : [{ w, first: true, n: w.refs[0] }, { w, first: false, n: w.refs.at(-1)! }])).filter((x) => times.get(x.n) === 1);
+  for (const { w, first, n } of loose) {
+    const p = pos.get(n)!; if (times.get(n) !== 1 || loose.filter((o) => dist(pos.get(o.n)!, p) < 6).length > 3) continue; // the tracks of a roundhouse end side by side around its turntable
+    const line = (first ? [...w.refs].reverse() : w.refs).map((r) => pos.get(r)!); let k = line.length - 2; while (k > 0 && dist(line[k], p) < 5) k--; const l = dist(line[k], p) || 1, u: V = [(p[0] - line[k][0]) / l, (p[1] - line[k][1]) / l];
+    let best: { d: number; w: Way; a: number; b: number } | null = null; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const g of grid.get(`${Math.floor(p[0] / C) + i},${Math.floor(p[1] / C) + j}`) ?? []) {
+      if (g.w === w) continue; const a = pos.get(g.w.refs[g.i - 1])!, b = pos.get(g.w.refs[g.i])!, m = dist(a, b) || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (m * m))), d = dist(p, lerp(a, b, t)); if (d < near && Math.abs((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / m > steep && (!best || d < best.d)) best = { d, w: g.w, a: g.w.refs[g.i - 1], b: g.w.refs[g.i] };
+    }
+    if (!best) continue; const o = best.w.refs, say = (what: string) => joined.push(`${unproj(p).map((v) => v.toFixed(5)).join(',')} ${what}`);
+    const end = [o[0], o.at(-1)!].find((r) => times.get(r) === 1 && dist(pos.get(r)!, p) < 2); if (end !== undefined) { const from = pos.get(end === o[0] ? o[1] : o.at(-2)!)!, m = dist(from, pos.get(end)!) || 1; if (((pos.get(end)![0] - from[0]) * u[0] + (pos.get(end)![1] - from[1]) * u[1]) / m > 0) continue; /* side by side, not end to end */ w.refs[first ? 0 : w.refs.length - 1] = end; times.set(end, 2); times.set(n, 0); say('two ends'); continue; }
+    // where the track, going straight on, meets the other one; behind its end if it has crossed it
+    let hit: { t: number; at: number; p: V } | null = null; for (let i = 1; i < o.length; i++) { const a = pos.get(o[i - 1])!, b = pos.get(o[i])!, x = b[0] - a[0], y = b[1] - a[1], D = u[0] * y - u[1] * x; if (Math.abs(D) < 1e-6 || Math.min(dist(a, p), dist(b, p)) > most + dist(a, b)) continue; const t = ((a[0] - p[0]) * y - (a[1] - p[1]) * x) / D, v = ((a[0] - p[0]) * u[1] - (a[1] - p[1]) * u[0]) / D; if (v >= 0 && v <= 1 && Math.abs(t) <= most && (!hit || Math.abs(t) < Math.abs(hit.t))) hit = { t, at: i, p: lerp(a, b, v) }; }
+    if (!hit) { if (best.d > 0.7) continue; const i = o.findIndex((r, j) => j > 0 && ((o[j - 1] === best!.a && r === best!.b) || (o[j - 1] === best!.b && r === best!.a))), a = pos.get(o[i - 1])!, b = pos.get(o[i])!, m = dist(a, b) || 1, t = Math.max(0.01, Math.min(0.99, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (m * m))); hit = { t: 0, at: i, p: lerp(a, b, t) }; }
+    const nearNode = [o[hit.at - 1], o[hit.at]].find((r) => dist(pos.get(r)!, hit!.p) < 0.5); while (hit.t < 0 && w.refs.length > 2 && dist(pos.get(first ? w.refs[1] : w.refs.at(-2)!)!, p) < -hit.t + 1) w.refs.splice(first ? 1 : -2, 1);
+    if (nearNode !== undefined) w.refs[first ? 0 : w.refs.length - 1] = nearNode; else { pos.set(n, hit.p); o.splice(hit.at, 0, n); } times.set(n, 3); say(`${best.d.toFixed(2)} m, ${hit.t.toFixed(1)} m on`);
+  }
+  if (joined.length) console.log(`ends of tracks joined to the one beside them: ${joined.join('、')}`);
+}
+
 // --- contract ways into edges between junctions
 interface Seg { /** Electrified: 1 yes, -1 no, 0 not said. */ el: 1 | 0 | -1; a: number; b: number; cls: Edge['cls']; st: Edge['st']; layer: number; inf: boolean; used: boolean }
 const CLS: Record<string, Edge['cls']> = { siding: 's', crossover: 'c', yard: 'y', spur: 'p', alley: 'p' };

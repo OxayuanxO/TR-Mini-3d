@@ -4,16 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>台鐵 Mini 3D</title>
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8fbfa">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16242b">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#eaf0ef">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1a1f">
 <meta name="description" content="全台台鐵列車的即時位置、股道與時刻表">
+<meta name="apple-mobile-web-app-title" content="台鐵 3D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2 26 13v15H6V13z' fill='%23b4122f'/></svg>">
+<link rel="apple-touch-icon" href="./icons/apple-180.png">
+<link rel="manifest" href="./manifest.webmanifest">
 <script src="./theme-early.js"></script>
 </head>
 <body>
 <div id="map"></div>
 <canvas id="overlay" aria-hidden="true"></canvas>
-<div id="ui"></div>
+<div id="ui"><p class="loading" role="status">正在載入全台時刻表與路網</p></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

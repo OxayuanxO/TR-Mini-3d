@@ -2,14 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { locate, type Call } from '../../shared/engine.ts';
-import { applyPlan } from '../../shared/dispatch.ts';
 import { DOOR_TIME, faces, facesOf, hasLights, hasStaff, ropesUp, SPACING, stand, standAt, standing, wallAt, warns } from '../../web/src/platform.ts';
 import { OPEN, PLANE, POST, RopeDoor, SHUT, type Spec } from '../../web/src/station/rope.ts';
 import { mx, my, unit, Zone } from '../../web/src/zone.ts';
 import { isEngine, rawCar, STOCK, type Lod } from '../../web/src/cars/stock.ts';
 import { loadDays } from './archive.ts';
-import { net, planOf, trainsOf, yards } from './plan.ts';
-import { assign } from '../../shared/yard.ts';
+import { net, solve, stock, yards } from './plan.ts';
 import { Rolling } from '../../web/src/rolling.ts';
 
 const root = new URL('../../', import.meta.url).pathname, signs = JSON.parse(readFileSync(`${root}data/platform-signs.json`, 'utf8')), code = (n: string) => net.data.stations.find((s) => s.n === n)!.c;
@@ -41,9 +39,9 @@ assert(lost <= edges * 0.01, `${lost} of ${edges} platform edges were not found`
 }
 
 // trains stand on them
-const day = loadDays().at(-1)!, v = day.versions.at(-1)!, trains = applyPlan(trainsOf(v), planOf(v)), formations = JSON.parse(readFileSync(`${root}data/formations.json`, 'utf8')), raw = JSON.parse(readFileSync(`${root}data/rail/network.json`, 'utf8'));
+const day = loadDays().at(-1)!, v = day.versions.at(-1)!, { trains, got: tracks } = solve(v, day.date), formations = stock(), raw = JSON.parse(readFileSync(`${root}data/rail/network.json`, 'utf8'));
 {
-  const rolling = new Rolling({ net: { data: raw, stations: new Map(raw.stations.map((s: { c: string }) => [s.c, s])) } } as never, formations), got = assign(yards, trains), over = new Map<string, number>(); let stood = 0, out = 0, wall = 0;
+  const rolling = new Rolling({ net: { data: raw, stations: new Map(raw.stations.map((s: { c: string }) => [s.c, s])) } } as never, formations), got = tracks, over = new Map<string, number>(); let stood = 0, out = 0, wall = 0;
   trains.forEach((t, ti) => {
     const len = formations.sets[rolling.of({ date: day.date, train: t } as never).id].cars.reduce((n: number, c: string) => n + STOCK[c.replace('!', '')].len, 0), half = len / 2, k = got[ti].k;
     t.calls.forEach((c, i) => {
@@ -81,7 +79,7 @@ for (const id of Object.keys(STOCK)) for (const lod of [0, 1, 2] as Lod[]) {
   const none = lod === 2 || isEngine(id) || id.startsWith('van-'); assert(none ? !side[0] && !side[1] : side[0] > 0 && side[1] > 0, `${id}/${lod} doors: ${side}`); if (lod === 0 && side[0]) doors++;
 }
 // platform doors made of ropes: they stand on the platform the notice names, clear of the lamps in the floor and of the trains, and move in the right order
-let gates = 0, served = 0; const doorFile = JSON.parse(readFileSync(`${root}data/platform-doors.json`, 'utf8')) as { stations: Record<string, Spec[]> }, tracks = assign(yards, trains);
+let gates = 0, served = 0; const doorFile = JSON.parse(readFileSync(`${root}data/platform-doors.json`, 'utf8')) as { stations: Record<string, Spec[]> };
 for (const [c, specs] of Object.entries(doorFile.stations)) for (const spec of specs) {
   const z = zoneAt.get(c)!, f = facesOf(z).find((x) => x.track === spec.track)!, p = z.f.platforms[f.plat], here = z.f.tracks.find((t) => t.id === spec.track)!, name = `${net.stations.get(c)!.n} ${spec.platform}${spec.side}`; gates++;
   assert.equal(p.ref, spec.platform, `${name}: the track lies at platform ${p.ref}`); assert(z.f.tracks.every((t) => t.id === here.id || (t.y > here.y) === (z.f.tracks.find((q) => q.id !== here.id && q.plats.some(([i]) => i === f.plat))!.y > here.y)), `${name} is not the outer side`);

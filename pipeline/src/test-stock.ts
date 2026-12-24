@@ -24,7 +24,7 @@ for (const [id, car] of Object.entries(STOCK)) {
 const json = read('data/formations.json'), types = read('data/train-types.json').types, net = read('data/rail/network.json');
 for (const [id, s] of Object.entries<{ cars: string[] }>(json.sets)) for (const c of s.cars) assert(STOCK[c.replace('!', '')], `${id} uses ${c}, which does not exist`);
 const lines = new Set(net.lines.map((l: { name: string }) => l.name));
-for (const r of json.rules) { for (const [k] of r.duty ? [] : r.among ?? [[r.set]]) assert(json.sets[k], `a rule names the set ${k}, which does not exist`); for (const l of r.lines ?? []) assert(lines.has(l), `a rule names the line ${l}, which does not exist`); assert(r.why, 'a rule without a reason'); }
+for (const r of json.rules) { for (const [k] of r.duty || r.like ? [] : r.among ?? [[r.set]]) assert(json.sets[k], `a rule names the set ${k}, which does not exist`); for (const l of r.lines ?? []) assert(lines.has(l), `a rule names the line ${l}, which does not exist`); assert(r.why, 'a rule without a reason'); }
 const unused = (json.rules as { cls?: string[] }[]).flatMap((r) => r.cls ?? []).filter((c) => !types[c]);
 const stations = new Map(net.stations.map((s: { c: string }) => [s.c, s])), rolling = new Rolling({ net: { data: net, stations } } as never, json);
 const run = (no: string, cls: string, calls: string[], date = '20261221', note?: string) => ({ date, note, train: { id: Math.random(), no, cls, calls: calls.map((c) => ({ c, pass: false })) } }) as never, at = (n: string) => net.stations.find((s: { n: string }) => s.n === n).c;

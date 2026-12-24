@@ -1,15 +1,14 @@
 // Which way trains use every platform track, for the station name boards: counted over a week of timetables with the tracks this map gives them.
 // An estimate, as those tracks are. Writes data/boards.json: station -> track -> [direction of the track (0 with it, 1 against), station before, station after], the usual way first.
 import { writeFileSync } from 'node:fs';
-import { applyPlan } from '../../shared/dispatch.ts';
-import { assign } from '../../shared/yard.ts';
 import { loadDays } from './archive.ts';
-import { net, planOf, trainsOf, yards } from './plan.ts';
+import { settleAll, solve, yards } from './plan.ts';
 
 type Row = [dir: 0 | 1, prev: string | null, next: string | null];
 const days = loadDays().slice(-7), use = new Map<string, Map<string, { row: Row; n: number }>>();
+await settleAll(days);
 for (const d of days) {
-  const v = d.versions.at(-1)!, trains = applyPlan(trainsOf(v), planOf(v)), got = assign(yards, trains);
+  const { trains, got } = solve(d.versions.at(-1)!, d.date);
   trains.forEach((t, ti) => t.calls.forEach((c, i) => {
     const k = got[ti].k[i], p = t.calls[i - 1], q = t.calls[i + 1]; if (c.pass || k < 0 || yards[c.c].t[k].length < 2) return;
     const a = p && yards[c.c].in[p.c + (c.alt ? '~' : '')]?.[k], b = q && yards[c.c].out[q.c + (q.alt ? '~' : '')]?.[k], add = (row: Row) => { const u = use.get(`${c.c}/${k}`) ?? use.set(`${c.c}/${k}`, new Map()).get(`${c.c}/${k}`)!, id = row.join(); (u.get(id) ?? u.set(id, { row, n: 0 }).get(id)!).n++; };

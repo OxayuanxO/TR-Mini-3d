@@ -2,13 +2,12 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { Zone, Zones, at, roofAt, type Leg, type StationFile } from '../../web/src/zone.ts';
 import { loadDays } from './archive.ts';
-import { net, planOf, trainsOf, yards } from './plan.ts';
-import { applyPlan, timeInSection } from '../../shared/dispatch.ts';
-import { assign } from '../../shared/yard.ts';
+import { net, solve, yards } from './plan.ts';
+import { timeInSection } from '../../shared/dispatch.ts';
 import { hms, locate } from '../../shared/engine.ts';
 const dir = new URL('../../data/rail/stations/', import.meta.url).pathname, zones = new Zones(), nm = (c: string) => net.stations.get(c)!.n, date = process.argv[2] ?? '20261214';
 for (const f of readdirSync(dir)) { const z = new Zone(JSON.parse(readFileSync(dir + f, 'utf8')) as StationFile); zones.all.set(z.code, z); }
-const v = loadDays().find((d) => d.date === date)!.versions.at(-1)!, trains = applyPlan(trainsOf(v), planOf(v)), got = assign(yards, trains);
+const v = loadDays().find((d) => d.date === date)!.versions.at(-1)!, { trains, got } = solve(v, date);
 type P3 = [number, number, number];
 const U = 1 / (40075016.686 * Math.cos(23.7 * Math.PI / 180)), gap = (a: P3, b: P3) => Math.hypot(a[0] - b[0], a[1] - b[1]) / U;
 const jointAt = new Map<string, number>();

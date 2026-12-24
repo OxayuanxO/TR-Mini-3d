@@ -12,11 +12,16 @@
 | `data/scene.json`、`data/boards.json` | © OpenStreetMap contributors 的雨棚、天橋、樓梯、電梯與樹木；股道方向由本專案統計臺鐵開放資料的時刻表 | ODbL 1.0 |
 | `data/station-names.json` | 日文、韓文站名取自臺鐵訂票網站；縣市與鄉鎮取自臺鐵開放資料的車站地址 | 站名屬臺鐵；地址為政府資料開放授權條款第 1 版 |
 | `data/archive/`、`data/fares/` | 臺鐵開放資料 | [政府資料開放授權條款第 1 版](https://data.gov.tw/license) |
+| `data/fare-rates.json` | 由臺鐵開放資料的票價表反推的每公里費率 | 同上 |
 | `data/platform-signs.json` 的警示燈資料 | [臺鐵公司開放資料](https://data.gov.tw/dataset/44081) | 政府資料開放授權條款第 1 版 |
 | `data/formations.json` | 編組運用整理自[臺灣鐵道維基館](https://taiwanrailwiki.miraheze.org/)，經本專案改寫 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `data/duty-trains.json` | 上列車次在臺鐵時刻表裡的起訖站 | 政府資料開放授權條款第 1 版 |
+| `data/platform-use.json` | 整理自[中文維基百科](https://zh.wikipedia.org/)各車站條目的月台配置表 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `data/coast.json` | © OpenStreetMap contributors 的海岸線，經簡化 | ODbL 1.0 |
+| `web/public/hills/` | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 縮小而成，臺灣一帶為 USGS 的 SRTM、GMTED2010 與 NOAA ETOPO1 | 美國政府公開資料，可自由使用；請標示來源 |
 | `data/train-types.json` | 交通部 TDX 運輸資料流通服務 | 依 TDX 的使用規定 |
 | `data/ticket-rules.json` | 依臺鐵公告的乘車規定整理 | 規定內容以臺鐵公告為準 |
 
 建置後的 `web/dist/data/` 是上述資料的整理結果，授權相同。轉用時請保留來源標示；修改後公開 ODbL 或 CC BY-SA 的資料，也要用相同授權釋出。
 
-第三方套件、字型與圖磚依各自的授權。`web/src/assets/tra-sign.woff2` 是 Noto Sans CJK TC 的子集，依 [SIL Open Font License 1.1](web/src/assets/OFL.txt) 釋出。地形圖磚由瀏覽器向 AWS 開放資料的 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 下載，不含在儲存庫裡。本專案不是臺鐵官方產品，授權不包含臺鐵或其他單位的名稱與商標。
+第三方套件、字型與圖磚依各自的授權。`web/src/assets/tra-sign.woff2` 是 Noto Sans CJK TC 的子集，依 [SIL Open Font License 1.1](web/src/assets/OFL.txt) 釋出。電腦版放大時較細的地形，由瀏覽器向 AWS 開放資料的 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 下載，不含在儲存庫裡。本專案不是臺鐵官方產品，授權不包含臺鐵或其他單位的名稱與商標。

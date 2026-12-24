@@ -2,6 +2,8 @@
 // a service date gets a new version only when its content differs from the last one seen.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { site } from '../../shared/engine.ts';
+import type { NewStation } from '../../shared/grow.ts';
 
 /** [hash, train no, car class, line, lineDir, flags, stops], stops = flat [station, arr, dep, ...] in half-minutes from 00:00 of the service day. */
 export type Pattern = [string, string, string, number, number, string, (string | number)[]];
@@ -11,6 +13,9 @@ interface Raw { Train: string; CarClass: string; Line: string; LineDir: string; 
 
 const root = new URL('../../', import.meta.url).pathname, dir = `${root}data/archive/`;
 export const PATTERNS = `${dir}patterns.ndjson`;
+const FRESH = `${dir}new-stations.json`;
+/** Stations in the timetable that are not on the mapped network, with what TRA's open data say about them. */
+export const newStations = (): NewStation[] => (existsSync(FRESH) ? JSON.parse(readFileSync(FRESH, 'utf8')) : []);
 const DEFAULT_NOTE = '每日行駛。';
 
 const half = (t: string) => { const [h, m, s] = t.split(':').map(Number), v = h * 120 + m * 2 + s / 30; if (!Number.isInteger(v)) throw new Error(`Unexpected time ${t}`); return v; };
@@ -40,18 +45,18 @@ export function run(): { days: number; newPatterns: number; newVersions: number 
   const list = JSON.parse(readFileSync(`${root}raw/timetable-list.json`, 'utf8')) as { fetched: string; days: { date: string; updated: string }[] };
   const patterns = loadPatterns(), index = new Map(patterns.map((p, i) => [p[0], i])), before = patterns.length;
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date(list.fetched));
-  let newVersions = 0;
+  let newVersions = 0, failed = 0; const problems: string[] = [];
   for (const { date, updated } of list.days) {
     const raw = JSON.parse(readFileSync(`${root}raw/timetable/${date}.json`, 'utf8').replace(/^﻿/, '')).TrainInfos as Raw[];
-    if (raw.length < 500) throw new Error(`${date}: only ${raw.length} trains, refusing to archive a truncated file`);
+    if (raw.length < 500) { problems.push(`${date}: only ${raw.length} trains, not archived`); failed++; continue; } // one bad file must not keep the other days out
     const notes: Record<string, string> = {};
-    const trains = raw.map((t) => {
-      const p = toPattern(t);
+    const trains = raw.flatMap((t) => {
+      let p: Pattern; try { p = toPattern(t); } catch (e) { problems.push(`${date} ${t.Train}: ${(e as Error).message}`); return []; }
       let i = index.get(p[0]);
       if (i === undefined) { i = patterns.push(p) - 1; index.set(p[0], i); }
       if (t.Note && t.Note !== DEFAULT_NOTE) notes[i] = t.Note;
-      return i;
-    }).sort((a, b) => a - b);
+      return [i];
+    }).sort((a, b) => a - b); if (trains.length < raw.length * 0.98) { problems.push(`${date}: ${raw.length - trains.length} trains cannot be read, not archived`); failed++; continue; }
     const file = `${dir}days/${date}.json`, day: DayFile = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { date, versions: [] };
     const last = day.versions.at(-1);
     if (last && JSON.stringify([last.trains, last.notes]) === JSON.stringify([trains, notes])) continue;
@@ -59,9 +64,20 @@ export function run(): { days: number; newPatterns: number; newVersions: number 
     writeFileSync(file, JSON.stringify(day) + '\n');
     newVersions++;
   }
+  if (failed > list.days.length / 2) throw new Error(`Most days cannot be used:\n${problems.slice(0, 8).join('\n')}`); for (const p of problems.slice(0, 20)) console.warn(`::warning::${p}`);
+  noteStations(patterns);
   writeFileSync(PATTERNS, patterns.map((p) => JSON.stringify(p)).join('\n') + '\n');
   writeFileSync(`${dir}status.json`, JSON.stringify({ lastFetch: list.fetched, published: list.days[0].updated, from: list.days.at(-1)!.date, to: list.days[0].date, patterns: patterns.length }, null, 1) + '\n');
   return { days: list.days.length, newPatterns: patterns.length - before, newVersions };
+}
+
+/** Stations that opened after the tracks were mapped: kept with the archive, so that every later build can put them on the map. */
+function noteStations(patterns: Pattern[]) {
+  const net = JSON.parse(readFileSync(`${root}data/rail/network.json`, 'utf8')) as { stations: { c: string }[] }, had = newStations(), known = new Set([...net.stations.map((s) => s.c), ...had.map((s) => s.c)]), codes = new Set(patterns.flatMap((p) => p[6].filter((_, i) => i % 3 === 0).map((c) => site(String(c)))));
+  const missing = [...codes].filter((c) => !known.has(c)); if (!missing.length) return;
+  const read = <T>(f: string): T[] => { try { return JSON.parse(readFileSync(`${root}raw/${f}`, 'utf8').replace(/^\uFEFF/, '')); } catch { return []; } }, list = read<{ stationCode: string; stationName: string; stationEName: string; gps: string }>('stations.json'), miles = read<{ lineName: string; fkSta: string; staMil: string }>('mileage.json'), found: NewStation[] = [];
+  for (const c of missing) { const s = list.find((x) => x.stationCode === c), [lat, lon] = (s?.gps ?? '').split(/[\s,]+/).map(Number); if (!s || !(lat > 21 && lat < 26 && lon > 119 && lon < 123)) { console.warn(`::warning::station ${c} is in the timetable but TRA's station list has no position for it`); continue; } found.push({ c, n: s.stationName.replaceAll('台', '臺'), en: s.stationEName ?? '', p: [lon, lat], lines: miles.filter((m) => m.fkSta === c).map((m) => [m.lineName, +m.staMil]) }); }
+  if (found.length) { writeFileSync(FRESH, `${JSON.stringify([...had, ...found], null, 1)}\n`); console.log(`new stations: ${found.map((s) => `${s.c} ${s.n}`).join(', ')}`); }
 }
 
 if (import.meta.main) console.log(run());

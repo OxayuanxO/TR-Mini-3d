@@ -1,9 +1,11 @@
 // Simulated time. `ms` is an epoch value; service dates and seconds are always Taiwan time (UTC+8, no daylight saving).
 const TZ = 8 * 3600e3, DAY = 864e5;
-export const dateOf = (ms: number) => new Date(ms + TZ).toISOString().slice(0, 10).replaceAll('-', '');
+const days = new Map<number, string>(); // asked for every train in every frame
+export const dateOf = (ms: number) => { const n = Math.floor((ms + TZ) / DAY); let d = days.get(n); if (d === undefined) { if (days.size > 400) days.clear(); days.set(n, (d = new Date(n * DAY).toISOString().slice(0, 10).replaceAll('-', ''))); } return d; };
 export const secOf = (ms: number) => ((ms + TZ) % DAY) / 1000;
 export const msOf = (date: string, sec: number) => Date.UTC(+date.slice(0, 4), +date.slice(4, 6) - 1, +date.slice(6, 8)) - TZ + sec * 1000;
-export const shift = (date: string, days: number) => dateOf(msOf(date, 43200) + days * DAY);
+const shifted = new Map<string, Map<number, string>>();
+export const shift = (date: string, by: number) => { let m = shifted.get(date); if (!m) { if (shifted.size > 200) shifted.clear(); shifted.set(date, (m = new Map())); } let d = m.get(by); if (d === undefined) m.set(by, (d = dateOf(msOf(date, 43200) + by * DAY))); return d; };
 export const longDate = (d: string) => `${+d.slice(0, 4)}年${+d.slice(4, 6)}月${+d.slice(6, 8)}日（${'日一二三四五六'[new Date(msOf(d, 43200)).getUTCDay()]}）`;
 export const shortDate = (d: string) => `${+d.slice(4, 6)}/${+d.slice(6, 8)}（${'日一二三四五六'[new Date(msOf(d, 43200)).getUTCDay()]}）`;
 

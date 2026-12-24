@@ -1,16 +1,14 @@
 // Headlights: off while running in to a stop, standing, and meeting a train; on again after leaving, once that train is past. Runs a busy part of a real day.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { applyPlan } from '../../shared/dispatch.ts';
 import { hms, locate } from '../../shared/engine.ts';
-import { assign } from '../../shared/yard.ts';
 import { atStop, BESIDE, endsOf, headlights, meeting, SIGHT, type End } from '../../web/src/headlamp.ts';
 import { rawCar, STOCK } from '../../web/src/cars/stock.ts';
 import { Rolling } from '../../web/src/rolling.ts';
 import { wayOf, type Way } from '../../web/src/way.ts';
 import { Origin, Zone, Zones, type P3 } from '../../web/src/zone.ts';
 import { loadDays } from './archive.ts';
-import { net, planOf, trainsOf, yards } from './plan.ts';
+import { net, solve, stock, yards } from './plan.ts';
 
 // on a straight track: a train coming the other way counts from SIGHT metres until its last car is past, and only on a track close by
 {
@@ -28,7 +26,7 @@ for (const [name, set] of Object.entries(formations.sets as Record<string, { car
 }
 
 const zones = new Zones(), dir = new URL('../../data/rail/stations/', import.meta.url); for (const f of readdirSync(dir)) { const z = new Zone(JSON.parse(readFileSync(new URL(f, dir), 'utf8'))); zones.all.set(z.code, z); }
-const day = loadDays().at(-1)!, v = day.versions.at(-1)!, trains = applyPlan(trainsOf(v), planOf(v)), got = assign(yards, trains), raw = JSON.parse(readFileSync(new URL('../../data/rail/network.json', import.meta.url), 'utf8'));
+const day = loadDays().at(-1)!, v = day.versions.at(-1)!, { trains, got } = solve(v, day.date), raw = JSON.parse(readFileSync(new URL('../../data/rail/network.json', import.meta.url), 'utf8'));
 const rolling = new Rolling({ net: { data: raw, stations: new Map(raw.stations.map((s: { c: string }) => [s.c, s])) } } as never, formations), len = trains.map((t) => (formations.sets[rolling.of({ date: day.date, train: t } as never).id].cars as string[]).reduce((n, c) => n + STOCK[c.replace('!', '')].len, 0));
 const o = new Origin(121, 23.7), local = (p: P3) => o.local(p), T0 = 17 * 3600, T1 = 18.25 * 3600, was = new Map<number, { on: boolean; t: number }>(), left = new Map<number, number>(), wait: number[] = [], brief: string[] = []; let seen = 0, on = 0, met = 0, passed = 0, bright = 0, blinks = 0;
 for (let t = T0; t < T1; t++) {

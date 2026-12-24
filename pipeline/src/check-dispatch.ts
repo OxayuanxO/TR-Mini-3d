@@ -1,8 +1,8 @@
 // Replays whole days: no two trains on one track, no head-on meets on single line, no overtaking between stations, official times untouched.
 import { loadDays } from './archive.ts';
-import { net, planOf, trainsOf, yards } from './plan.ts';
+import { net, planOf, solve, trainsOf, yards } from './plan.ts';
 import { applyPlan, settle } from '../../shared/dispatch.ts';
-import { assign, candidates, platformOf } from '../../shared/yard.ts';
+import { type assign, candidates, platformOf } from '../../shared/yard.ts';
 import { events } from '../../shared/events.ts';
 import { hms, locate, type Train } from '../../shared/engine.ts';
 const nm = (c: string) => net.stations.get(c)!.n;
@@ -11,7 +11,7 @@ let fail = 0;
 // Main lines as published (platform tables of the stations' Chinese Wikipedia articles, read 2026-12-20): a train running through takes this platform's track, or one without a platform.
 const code = (n: string) => net.data.stations.find((s) => s.n === n)!.c, MAIN: [string, string, string, string | null, string | null][] = [['宜蘭', '四城', '二結', '2', '1'], ['瑞芳', '四腳亭', '猴硐', '2', '2'], ['隆田', '林鳳營', '拔林', '1', '1'], ['斗六', '石榴', '斗南', '1', '2'], ['員林', '大村', '永靖', '1', '2'], ['二水', '田中', '林內', null, '1'], ['新市', '南科', '永康', '1', null], ['楠梓', '橋頭', '新左營', '1', '2']];
 for (const [n, a, b, down, up] of MAIN) for (const [from, to, want] of [[a, b, down], [b, a, up]] as const) {
-  const y = yards[code(n)], best = candidates(y, code(from), code(to), false).reduce((p, q) => (q.c < p.c ? q : p)), got = platformOf(y.t[best.k]); if (got !== want || (y.t[best.k][0] !== 'm' && n !== '楠梓')) { // OSM tags 楠梓's northbound main line as a siding
+  const y = yards[code(n)], best = candidates(y, code(from), code(to), false).reduce((p, q) => (q.c < p.c ? q : p)), got = platformOf(y.t[best.k])?.replace(/[AB]$/, '') ?? null; if (got !== want || (y.t[best.k][0] !== 'm' && n !== '楠梓')) { // OSM tags 楠梓's northbound main line as a siding
     console.log(`正線不符：${n} ${from}往${to} 選了 ${got ?? '無月台'}，應為 ${want ?? '無月台'}`); fail++; }
 }
 /** Trains that wait belong on the siding, the one overtaking or running through on the main line. Counts where it came out the other way round. */
@@ -23,7 +23,7 @@ const sides = (trains: Train[], got: ReturnType<typeof assign>) => {
   return { overtakes, wrong, through, off, list };
 };
 for (const date of dates) {
-  const v = days.find((d) => d.date === date)!.versions.at(-1)!, raw = trainsOf(v), trains = applyPlan(raw, planOf(v)), t0 = performance.now(), got = assign(yards, trains), ms = performance.now() - t0;
+  const v = days.find((d) => d.date === date)!.versions.at(-1)!, raw = trainsOf(v), trains = applyPlan(raw, planOf(v)), t0 = performance.now(), { got } = solve(v, date), ms = performance.now() - t0;
   let official = 0, backwards = 0, none = 0, noPlat = 0, reverse = 0, stops = 0; const clash: string[] = [], bare: string[] = [], lost: string[] = [];
   const use = new Map<string, { a: number; b: number; t: Train; x: string }[]>();
   trains.forEach((t, ti) => t.calls.forEach((c, i) => {

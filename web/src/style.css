@@ -101,6 +101,10 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .loading { position: fixed; inset: 0; margin: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: var(--paper); } .loading.error { color: var(--now); }
 .maplibregl-ctrl-top-right { top: 6px; right: 4px; } .maplibregl-ctrl-group { border-radius: 3px !important; box-shadow: none !important; border: 1px solid var(--edge); }
 .maplibregl-ctrl-attrib { font-size: 11px; }
+/* where the map comes from: above the words on the data, since at the top the tools would lie over it */
+@media (min-width: 761px) { .maplibregl-ctrl-top-right { top: 40px; } .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { position: fixed; margin: 0; right: var(--pad); bottom: calc(var(--bar) + var(--dock) + 58px); } .cab-on .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { top: 10px; bottom: auto; } }
+@media (min-width: 761px) and (max-width: 1290px) { .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { bottom: calc(var(--bar) + var(--dock) + 100px); } }
+@media (min-width: 761px) and (max-height: 500px) { .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { bottom: calc(var(--bar) + var(--dock) + 60px); } }
 
 .second { min-height: 36px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 3px; font-size: 14px; background: var(--field); white-space: nowrap; } .second:hover { border-color: var(--blue); color: var(--blue); }
 .link { color: var(--blue); text-decoration: underline; min-height: 30px; } .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
@@ -195,16 +199,16 @@ dialog.welcome { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh 
 dialog.welcome::backdrop { background: var(--shade); }
 .welcome h2 { margin: 0 0 6px; font: 700 30px/1.1 var(--num); letter-spacing: .01em; } .welcome h3 { margin: 18px 0 4px; font-size: 16px; }
 .welcome .lead { margin: 0; } .welcome .on { margin: 14px 0 0; padding: 8px 10px; background: var(--hover); }
-.welcome .gains { margin: 6px 0 8px; padding-left: 20px; } .welcome .gains li { margin: 3px 0; }
 .welcome details { margin: 8px 0; border-top: 1px solid var(--rule); } .welcome summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--blue); }
-.welcome .guide ol { margin: 2px 0 6px; padding-left: 22px; } .welcome .guide li { margin: 4px 0; } .welcome a { color: var(--blue); }
+.welcome .guide-key ol { margin: 2px 0 6px; padding-left: 22px; } .welcome .guide-key li { margin: 4px 0; } .welcome a { color: var(--blue); }
+.welcome .ask { margin: 18px 0 14px; padding: 14px 16px 16px; background: var(--hover); border-left: 3px solid var(--ok); } .welcome .ask h3 { margin: 0 0 2px; } .welcome .ask p { margin: 0 0 12px; } .ask-keys { display: flex; flex-wrap: wrap; gap: 8px; } .ask-keys button { min-height: 44px; padding: 0 20px; }
 .welcome > .actions { justify-content: flex-end; margin-bottom: 0; }
 .look { position: relative; } .look-menu { position: absolute; top: 44px; left: 0; width: 318px; padding: 12px; background: var(--sheet); border: 1px solid var(--edge); border-radius: 3px; z-index: 6; } .look-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } .look-row > span { width: 34px; color: var(--muted); } .look-row .tabs { flex: 1; margin: 0; } .look-menu .note { margin: 0; }
 .theme { min-width: 38px; height: 38px; background: var(--sheet); border: 1px solid var(--edge); border-radius: 3px; font-size: 16px; line-height: 1; }
 @media (min-width: 761px) { .has-dock.has-panel .dock, .has-dock.has-panel .legend { left: 376px; } .has-dock.has-panel .legend { max-width: calc(100vw - 400px); } .has-dock .panel { bottom: calc(var(--bar) + 14px); } .has-dock.has-panel .mode { bottom: calc(var(--bar) + var(--dock) + 52px); } .has-dock.dock-big .legend, .has-dock.dock-big .mode, .has-dock.dock-big .glass { display: none; } }
 
 /* between phone and wide screen the legend reaches the right edge, so the status line moves above it */
-@media (min-width: 761px) and (max-width: 1290px) { .mode { bottom: calc(var(--bar) + var(--dock) + 52px); } }
+@media (min-width: 761px) and (max-width: 1290px) { .mode { bottom: calc(var(--bar) + var(--dock) + 60px); } }
 
 @media (max-width: 760px) {
   .glass { top: calc(var(--head, 102px) + 10px); } .has-notice .glass { top: calc(var(--head, 102px) + 58px); }
@@ -228,6 +232,8 @@ dialog.welcome::backdrop { background: var(--shade); }
   dialog.gallery { width: 100vw; height: 100dvh; border: 0; border-radius: 0; margin: 0; } .gallery-in { display: flex; flex-direction: column; } .sets { display: flex; flex: none; overflow-x: auto; padding: 0 8px; border-right: 0; border-bottom: 1px solid var(--rule); } .sets h3 { display: none; } .set { flex: none; width: auto; padding: 8px 8px 6px; font-size: 13px; white-space: nowrap; } .set canvas { max-width: 132px; overflow: hidden; object-fit: cover; object-position: left; } .set[aria-pressed=true] { box-shadow: inset 0 -3px var(--ink); } .show { flex: 1; } .set-info { max-height: 30vh; }
   .has-panel .legend, .has-panel .mode { display: none; }
   .maplibregl-ctrl-group:not(.maplibregl-ctrl-attrib) { display: none; }
+  /* where the map comes from: at the top the search box would lie over it */
+  .maplibregl-ctrl-top-right { top: auto; right: auto; bottom: 50px; left: 0; } .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib { margin: 0 0 0 10px; max-width: 128px; } .cab-on .maplibregl-ctrl-top-right { top: 8px; bottom: auto; }
 }
 @media (max-width: 389px) { .clock { gap: 6px; padding: 0 2px 0 6px; } .clock-time { font-size: 24px; } .play { width: 38px; height: 38px; } .speed { padding-right: 6px; } .speed button { min-width: 28px; font-size: 14px; } .speed .now { padding: 0 6px; margin-left: 4px; white-space: nowrap; } }
 /* a phone on its side: little height, so everything gets lower and the panel uses all of it */
@@ -290,7 +296,7 @@ button.note { display: block; width: 100%; text-align: left; line-height: 1.5; }
 .map-tip { position: fixed; z-index: 3; max-width: 300px; white-space: nowrap; } .map-tip p { margin: 0; } .map-tip svg { vertical-align: -2px; } .map-tip .no { margin: 0 6px; }
 
 .spot .row { flex-wrap: nowrap; gap: 8px; margin: 4px 0 8px; } .spot input[type=text] { flex: 1; min-width: 0; height: 40px; padding: 0 10px; font-size: 16px; border: 1px solid var(--edge); border-radius: 3px; background: var(--field); } .spot-head { padding: 8px 0 2px; } .spot-name { margin: 0; font-weight: 700; font-size: 16px; } .spot-head .note { margin: 2px 0 8px; } .spot .filters { margin: 8px 0; }
-.pass { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--grid); } .pass.gold { background: linear-gradient(to right, rgba(242, 189, 59, .20), transparent 70%); } .pass-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 84px 1fr; gap: 8px; padding: 9px 0 9px 4px; text-align: left; } .pass-main:hover { background: var(--hover); } .pass-time { display: grid; align-content: start; } .pass-time .no { font-size: 18px; line-height: 1.35; } .pass-in { font-size: 13px; color: var(--muted); } .pass-what { display: grid; gap: 1px; min-width: 0; } .pass-what small { font-size: 12.5px; color: var(--muted); } .pass-what .line-head { flex-wrap: wrap; } .pass > .second { min-height: 34px; padding: 0 9px; font-size: 13.5px; white-space: nowrap; } .pass.off .no, .pass.off .line-head { text-decoration: line-through; opacity: .62; } .more { width: 100%; margin: 10px 0; }
+.spot .pass { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--grid); } .spot .pass.gold { background: linear-gradient(to right, rgba(242, 189, 59, .20), transparent 70%); } .pass-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 84px 1fr; gap: 8px; padding: 9px 0 9px 4px; text-align: left; } .pass-main:hover { background: var(--hover); } .pass-time { display: grid; align-content: start; } .pass-time .no { font-size: 18px; line-height: 1.35; } .pass-in { font-size: 13px; color: var(--muted); } .pass-what { display: grid; gap: 1px; min-width: 0; } .pass-what small { font-size: 12.5px; color: var(--muted); } .pass-what .line-head { flex-wrap: wrap; } .spot .pass > .second { min-height: 34px; padding: 0 9px; font-size: 13.5px; white-space: nowrap; } .spot .pass.off .no, .spot .pass.off .line-head { text-decoration: line-through; opacity: .62; } .more { width: 100%; margin: 10px 0; }
 
 .hint { margin: 2px 0 8px; color: var(--muted); } .compare .dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .compare .dates label { display: grid; gap: 3px; font-size: 13.5px; color: var(--muted); } .compare .dates input { width: 100%; height: 42px; font-size: 16px; color: var(--ink); }
 .compare .picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; } .compare .picks .chip { margin: 0; padding: 3px 8px; min-height: 32px; } .compare .picks .chip[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--on); } .sum { margin: 10px 0; padding: 8px 12px; font-size: 14.5px; background: var(--hover); border-radius: 3px; } .compare .narrow { flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; } .compare .narrow input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; font-size: 15px; border: 1px solid var(--edge); border-radius: 3px; background: var(--field); }
@@ -324,3 +330,14 @@ button.note { display: block; width: 100%; text-align: left; line-height: 1.5; }
 }
 @media (pointer: coarse) and (min-width: 761px) { .locate { top: 184px; width: 42px; height: 42px; } .locate svg { width: 24px; height: 24px; } .glass { top: 234px; } }
 @media (prefers-reduced-motion: reduce) { .me-pulse { animation: none; } .locate[data-state=wait] .mid { animation: none; opacity: .6; } }
+
+/* the walk through the site: a light on what it speaks of, and a card whose progress is drawn as a line with stops */
+.guide-spot { position: fixed; top: 0; left: 0; z-index: 28; pointer-events: none; border: 2px solid var(--ok); border-radius: 5px; box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 0 0 200vmax rgba(10, 20, 26, .46); } .guide-spot.round { border-radius: 50%; }
+.guide { position: fixed; top: 0; left: 0; z-index: 30; width: min(368px, calc(100vw - 24px)); padding: 14px 16px 12px; background: var(--sheet); color: var(--ink); border: 1px solid var(--ink); border-radius: 4px; }
+.guide h2 { margin: 8px 0 3px; font-size: 19px; line-height: 1.35; } .guide p { margin: 0; } .guide-way { display: flex; align-items: center; gap: 12px; } .guide-way .no { color: var(--muted); font-size: 15px; }
+.guide-line { position: relative; flex: 1; display: flex; justify-content: space-between; align-items: center; height: 14px; } .guide-line::before { content: ""; position: absolute; left: 4px; right: 4px; height: 2px; background: var(--rule); }
+.guide-line i { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--sheet); border: 2px solid var(--rule); } .guide-line .past { background: var(--ok); border-color: var(--ok); } .guide-line .here { width: 14px; height: 14px; border: 4px solid var(--ok); }
+.guide-keys { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; } .guide-keys .link { margin-right: auto; } .guide-keys button:not(.link) { min-height: 42px; padding: 0 16px; } .guided .toast { display: none; }
+.stock .mates { margin-top: 6px; } .stock .mates > span:not(.basis) { margin-right: 4px; } .stock .mates .link { min-height: 0; }
+.renew { position: fixed; z-index: 20; top: calc(var(--head, 62px) + 10px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; background: var(--sheet); border: 1px solid var(--ink); border-radius: 4px; white-space: nowrap; } .renew .primary { min-height: 36px; padding: 0 14px; }
+.app-section .row span { font-size: 13.5px; color: var(--muted); }

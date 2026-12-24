@@ -1,0 +1,148 @@
+# 交接說明
+
+給接手的人或 AI 模型。讀完這一份就能維護、修改與部署，不需要先前的對話紀錄。功能說明與推估依據在 [README.md](README.md)，資料授權在 [DATA-LICENSE.md](DATA-LICENSE.md)。
+
+最後更新：2026-12-25
+
+## 一、現況
+
+- 網站：https://oxayuanxo.github.io/TR-Mini-3d/ ，由 GitHub Pages 提供，沒有後端，沒有任何金鑰。
+- 程式：Node 24 以上直接執行 TypeScript（不編譯），npm workspaces 分成 `pipeline`（資料）與 `web`（網頁）。網頁用 Vite、MapLibre GL、three.js，沒有前端框架。
+- 功能已經完整，進入低維護階段。每天的更新、檢查、部署與失敗通知都由 `.github/workflows/pages.yml` 處理。
+
+## 二、多久要維護一次
+
+| | 間隔 | 要做什麼 |
+|---|---|---|
+| 最短 | 1 個月 | 看一眼儲存庫的 Issues。沒有新的就結束，約 1 分鐘。 |
+| **建議** | **6 個月** | 照下面的「半年檢查」做一遍，約 30 分鐘。臺鐵大改點後也值得做一次。 |
+| 最長 | 約 16 個月（到 2028 年 4 月） | Node 24 在 2028-04-30 停止支援，GitHub Actions 的版本也大約在那前後要換。超過以後每日更新可能停擺。 |
+
+**收到失敗通知時**：出現「每日更新或部署失敗」的 issue，60 天內處理就好。臺鐵一次公布約 60 天的時刻表，這段時間網站的班次仍然正確（只少了臨時加開、停駛與改點）。超過 60 天，網站會借用最後一週同一個星期幾的班次，並用紅字註明，不會變成空白。
+
+**完全不管會怎樣**：網站會一直開得起來。先壞的是「時刻表是不是最新」，不是網站本身。
+
+### 半年檢查
+
+1. 看 Issues。「每日檢查發現差異」不影響網站，代表臺鐵改點後推估的準確度變了，看紀錄再決定要不要調整。
+2. `npm ci && npm run data && npm run check && npm run build && npm run smoke`，全部通過就沒事。
+3. 編組運用改版時，更新 `data/formations.json`（見第六節）。不更新也能跑，只是區間車與 EMU3000 色帶的推估會慢慢變差。
+4. `npm outdated` 看套件。maplibre-gl 與 three 換大版本前先讀它們的變更說明，換完一定要跑 `npm run smoke`。
+5. 看 Actions 紀錄裡有沒有「deprecated」警告，有就把 `pages.yml` 裡的版本號往上調。
+
+## 三、哪些資料會自己更新
+
+| 資料 | 怎麼更新 | 過期或抓不到時 |
+|---|---|---|
+| 時刻表、備註、加班車、專開車、停駛、改點 | 每天 04:20 重抓，13:10 補跑一次（GitHub 常晚一到數小時開始） | 重試三次，仍失敗就保留上一版並開 issue；用完後借同星期幾的班次 |
+| 股道、停靠月台、待避、通過時刻的推估 | 每天跟著時刻表重算 | 同上 |
+| 車型推估 | 開網頁時計算。車次換人跑時（起訖站和 `duty-trains.json` 不同），自動改用一般規則 | 標「推估」 |
+| 新增車站、新車種 | 自動加入。新站先放在所屬路線的對應位置，沒有股道圖 | 不會漏車、不會壞掉 |
+| 票價與費率 | 每 7 天重抓（約 171 MB），費率由票價表反推 | 沿用上一次的，畫面註明日期 |
+| 即時誤點、公告、停駛、事故 | 開著網頁時由瀏覽器直接問 TDX，需要訪客自己的金鑰 | 自動回到時刻表模式 |
+| 底圖 | OpenFreeMap 線上圖磚 | 列車、軌道、海岸線照常顯示 |
+| 日出日落 | 依日期計算 | 不會過期 |
+| 網站本身 | 訪客離開 30 分鐘以上再回來會自動換新版，其餘時候出現「更新」提示 | 舊分頁找不到檔案時會自己重新整理 |
+
+**不會自己更新**（變動很慢，要人判斷）：軌道與月台圖資 `data/rail`、航照校準與量測、平交道、警示燈清單、各站月台用途表 `data/platform-use.json`（2026-12-24 取自中文維基百科）、編組運用 `data/formations.json`、站名的日文韓文與注音、電子票證規定 `data/ticket-rules.json`、低倍率地形 `web/public/hills`、車輛模型。
+
+排程不會因為 60 天沒有活動而被 GitHub 停用：每天的存檔提交算活動，工作流程也會自己重新啟用。
+
+## 四、目錄
+
+```
+pipeline/src/   資料：抓取、存檔、建路網、推估、所有檢查
+  fetch-ods.ts archive.ts        抓臺鐵開放資料、存成 data/archive（每種時刻表只存一次）
+  build-web-data.ts plan.ts      算出網頁要的資料（web/public/data，不進儲存庫）
+  track-graph.ts build-network.ts grade.ts   從 OpenStreetMap 建出 data/rail
+  curves.ts cant.ts overhead.ts tunnels.ts   彎道、超高、電車線、隧道
+  use.ts platform-use.ts         月台用途表與股道的對應
+  check-*.ts test-*.ts           檢查
+shared/         兩邊都用：engine（列車在哪裡）、dispatch（排股道）、yard、turns、fare、compare、crossing
+web/src/        網頁
+  main.ts app.ts clock.ts data.ts   進入點、共用介面、時鐘、資料
+  micro.ts zone.ts way.ts           3D 畫面、一個車站的軌道、列車走的路
+  builder.ts track/ station/ tunnel.ts overhead.ts crossing/   用程式產生的模型
+  cars/ ride/ pids/                 列車、車內、車內顯示器
+  train.ts panels.ts trip.ts spot.ts special.ts compare.ts yields.ts diagram.ts   各個面板
+  livepanel.ts live.ts notices.ts incident.ts   即時資料與事故
+  guide.ts welcome.ts               新手引導、首次使用的詢問
+  pwa.ts sw.ts                      安裝、離線、換新版
+server/         在自己電腦執行時的伺服器（讀 .env 的 TDX 金鑰）
+tools/          瀏覽器操作測試與平行檢查
+data/           進儲存庫的資料；每個檔的來源見 DATA-LICENSE.md
+```
+
+一天的流程：`fetch-ods` → `archive` → `build-web-data`（內含排點與排股道）→ `check-data`（把關）→ `vite build` → 部署 → 另一個工作跑完整檢查。
+
+## 五、修改、檢查、部署
+
+```bash
+npm ci
+npm run data                 # 產生 web/public/data
+npm start                    # http://localhost:8787
+npm run check                # 23 項檢查，逐項執行
+tools/checks.sh              # 同樣的檢查，6 個一起跑，約 1 分鐘；輸出在 local/checks
+npm run build && npm run smoke   # 真的打開瀏覽器操作一遍，約 1 分鐘，需要 Chrome
+```
+
+- `npm run smoke` 會在電腦與手機尺寸各操作一次：搜尋、所有面板、3D、平交道、車內視角、42 組車輛模型、新手引導、分享連結、離線、過期的時刻表。`OUT=資料夾` 會留下截圖，**改過畫面一定要看截圖**，檢查程式看不出「醜」。
+- 推送到 `main` 就會跑全部檢查並部署，約 6 分鐘。機器人每天會提交存檔，推送前先 `git pull --rebase`。
+- `npm run data` 會改動 `data/plans.json` 與 `data/archive`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
+- 專案網址有子路徑。要測和線上相同的情況：`BASE_PATH=/TR-Mini-3d/ npx vite build web --outDir /tmp/sub`，再 `SITE=/tmp/sub/ BASE_PATH=/TR-Mini-3d/ npm run smoke`。
+
+## 六、常見工作
+
+**臺鐵改了編組運用**：在 `data/formations.json` 的 `duties` 與 `tones` 加上新的 `periods`，再執行 `npm run duties`（記下每個車次現在的起訖站）。
+
+**新車站要有股道與月台**：先確認 OpenStreetMap 已經畫好，下載 [Geofabrik 台灣圖資](https://download.geofabrik.de/asia/taiwan.html)存成 `raw/taiwan.osm.pbf`，依序執行：
+
+```bash
+npm run osm -w pipeline
+node pipeline/src/infer-crossovers.ts && node pipeline/src/build-network.ts
+npm run platforms && node pipeline/src/build-network.ts
+npm run boards && npm run scene && node pipeline/src/match-crossings.ts
+npm run data && npm run check
+```
+
+這會重建全線。航照校準依圖資的節點編號對應，圖資改過的地方會失去校準，所以沒有必要就不要重建。重建後務必比對前後的總量（隧道長度、道岔數、電桿數），2026-12 曾經因為一行程式讓 13 站的隧道牆消失，當時的檢查沒有抓到，現在 `test-tunnel` 會抓。
+
+**每日更新失敗**：打開 issue 裡的紀錄。最常見的是臺鐵網站暫時連不上，隔天會自己恢復並關閉 issue。連續三天以上，檢查 `pipeline/src/fetch-ods.ts` 的下載網址是否改了（到 [data.gov.tw 資料集 6138](https://data.gov.tw/dataset/6138) 對照）。
+
+**`check:data` 擋下更新**：它要求未來 7 天都有班次、班次數和平常相近、97% 以上的班次走得通、98% 以上的停靠有股道。擋下代表資料真的不正常，先看是不是臺鐵那邊缺檔。
+
+**TDX 改版**：呼叫都在 `shared/tdx.ts`，網頁與本機伺服器共用。
+
+**加一款車**：`web/src/cars/stock.ts` 登記，`data/formations.json` 的 `sets` 排編組。見 README 的「列車模型」。
+
+## 七、一定要遵守
+
+1. **任何金鑰都不能進儲存庫或打包結果。**`.env` 不提交；訪客的金鑰只存在自己的瀏覽器、只送往 TDX。推送前跑 `npm run check:secrets`。
+2. **不捏造資料。**畫面分「官方」「推估」「手動校正」。查不到就寫查不到。
+3. **不寫死任何事故。**一律從公告與看板推出，恢復後自動消失。
+4. **不複製其他專案的模型、程式與素材。**車內顯示器取自同一作者的 [TR-PIDS-Onboard-Simulator](https://github.com/OxayuanxO/TR-PIDS-Onboard-Simulator)，是唯一例外。
+5. **模型照實物。**尺寸依實際數據，外觀參考營運中的照片，而且要多張比對；剛出廠還貼著保護膠帶的照片不能照抄。電桿與電線的樣式全線一致。
+6. 標示資料來源。`data/rail` 是 OpenStreetMap 的衍生資料，依 ODbL 釋出；註明不是臺鐵官方。
+7. 目前不用其他雲端後端。GitHub Pages 已足夠；只有想讓訪客不填金鑰就看到即時誤點，才需要 Cloudflare Workers 之類的代理。
+8. 介面文字用白話的臺灣繁體中文，直接說明，不用行銷語氣。
+
+## 八、容易踩到的地方
+
+- 車站檔案互相重疊，同一條軌道由最先載入的車站畫（`micro.ts` 的 `owned`）。該站卸載後，由還在的車站補畫（patch）。改這裡要跑 `test-rails` 並實際走一趟長距離。
+- `edges` 是自己的軌道，`more` 是鄰站的軌道，只有形狀，沒有隧道牆。
+- 模型送進顯示卡後，記憶體裡的副本會釋放（`handOver`）。之後還要改的幾何要標 `userData.moves`，例如尖軌。
+- 畫質會自己調整：卡頓時先降解析度，再提早換簡單模型。測量效能要等列車與車站都建好。
+- 手機在背景會收走顯示卡，頁面回來時會自動重新整理，畫面由網址還原。所以新的檢視狀態都要寫進網址。
+- CSS 是全站共用的一個檔案，短的類別名稱容易互相影響。新樣式請加上面板的前綴，例如 `.spot .pass`。
+- 看板的 `Platform` 欄位一直是空的，所以停靠月台沒有官方答案可以核對。推估和各站公開的月台用途表約 98% 一致。
+
+## 九、已知限制
+
+- 只在模擬的手機上測過（Chrome、CPU 放慢 4 倍、4G 網速），沒有在實體手機上測。
+- DR1000、DR3100 與觀光列車查不到車內顯示器的資料，借用 EMU800 的版面並註明。
+- 25 組道岔的尖軌離另一股鋼軌約近 1 公分，看不出來。
+- 編組運用表沒有列到的車次，車型約七成猜對。
+- 1.2% 的正線軌道位置沒有可靠的航照可以校準；軌道高度、隧道深度與電桿位置是示意。
+- 一班車（6555 次，仁德到大湖）照時刻表要跑到時速 162 公里，是時刻表本身的問題。
+
+效能基準（2026-12-25，模擬手機）：首次下載 0.85 MB，4G 下 1.5 秒可操作、2.4 秒地圖完成；全臺 60 fps，臺北站 3D 60 fps，駕駛艙 59 fps，乘客窗 60 fps。改動後明顯變差時，先查 `micro.ts` 每一格做了什麼。

@@ -50,6 +50,11 @@ export class Mids {
   gravel(q: Mid, id: number): [number, number] {
     const near = this.beside(q, 9.2, id), half = (k: 1 | -1) => { const n = near.find((x) => x.y * k > 0.02); return n && Math.abs(n.z - q.p[2]) < 0.25 && this.z.f.edges[n.id].t !== 't' ? { y: Math.max(0, (n.y * k) / 2), join: true } : { y: 2.1, join: false }; }, l = half(1), r = half(-1); return [l.join ? l.y : -l.y, r.join ? r.y : -r.y];
   }
+  /** Places along a track with the gravel beside them, closer together where another track comes near: what lies between two tracks changes quickly there. */
+  bed(id: number, at: number[]): { row: Mid[]; side: [number, number][] } {
+    const m = this.of(id), row: Mid[] = [], side: [number, number][] = [], put = (s: number) => { const q = on(m, s), g = this.gravel(q, id); row.push(q); side.push(g); return g; }, near = (g: [number, number]) => g.some((v) => v >= 0 && v < 1.6);
+    let was: [number, number] | null = null; for (let i = 0; i < at.length; i++) { const q = on(m, at[i]), g = this.gravel(q, id); if (was && (near(was) || near(g))) { const n = Math.ceil((at[i] - at[i - 1]) / 0.8); for (let k = 1; k < n; k++) put(at[i - 1] + ((at[i] - at[i - 1]) * k) / n); } row.push(q); side.push(g); was = g; } return { row, side };
+  }
   /** Tracks that cross the line to the left and right of a place, nearest first; `y` is metres to its left. */
   beside(q: Mid, range: number, self = -1): { id: number; y: number; z: number; s: number }[] {
     const C = 25; if (!this.cells) { this.cells = new Map(); for (const id of this.z.edges.keys()) { const m = this.of(id); for (let i = 1; i < m.length; i++) { const a = m[i - 1].p, b = m[i].p, n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 12) || 1, seen = new Set<string>(); for (let k = 0; k <= n; k++) { const key = `${Math.floor((a[0] + ((b[0] - a[0]) * k) / n) / C)},${Math.floor((a[1] + ((b[1] - a[1]) * k) / n) / C)}`; if (!seen.has(key)) { seen.add(key); (this.cells.get(key) ?? this.cells.set(key, []).get(key)!).push([id, i]); } } } } }

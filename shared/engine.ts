@@ -1,6 +1,6 @@
 // Train movement shared by the web app, the checks and the diagram. Times are half-minutes (timetable) or seconds (motion) from 00:00 of the service day.
 export type Pattern = [string, string, string, number, number, string, (string | number)[]];
-export interface NetStation { c: string; n: string; en: string; p: [number, number]; level: string; signal?: true }
+export interface NetStation { c: string; n: string; en: string; p: [number, number]; level: string; signal?: true; /** Put in from its official position (see grow.ts): no tracks or platforms of it are known. */ bare?: true }
 export interface Section { a: string; b: string; line: string; km: number; m: number; single: boolean; /** Stretches (metres from a) that both directions share. */ one: [number, number][]; /** Second line: 1 a→b, 2 b→a, 4 both use the same middle track. */ alt?: number; p: [number, number][] }
 export interface Network { source: string; stations: NetStation[]; sections: Section[]; lines: { name: string; stops: [string, number][] }[] }
 /** One station on a train's way. `pass` = runs through without stopping: its time is an estimate, never official. */
@@ -135,7 +135,7 @@ export function makeTrain(net: Net, id: number, p: Pattern): Train | null {
   const [, no, cls, line, dir, flags, raw] = p, calls: Call[] = [], legs: Leg[] = [];
   let m = 0;
   for (let i = 0; i < raw.length; i += 3) {
-    const c = site(raw[i] as string), arr = (raw[i + 1] as number) * 30, dep = (raw[i + 2] as number) * 30;
+    const c = site(raw[i] as string), arr = (raw[i + 1] as number) * 30, dep = (raw[i + 2] as number) * 30; if (!net.stations.has(c)) continue; // a stop nobody can place yet: better a train without it than no train
     if (calls.length) {
       const way = net.path(calls.at(-1)!.c, c, line);
       if (!way || way.length < 2) return null;
@@ -148,6 +148,7 @@ export function makeTrain(net: Net, id: number, p: Pattern): Train | null {
     }
     calls.push({ c, arr, dep, pass: false, m });
   }
+  if (calls.length < 2) return null;
   return { id, no, cls, line, dir, flags, calls, legs, start: calls[0].arr, end: calls.at(-1)!.dep };
 }
 

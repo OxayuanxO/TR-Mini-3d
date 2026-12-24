@@ -1,16 +1,23 @@
 // The track of one station's surroundings: flat bands from further off, and close by real rails, sleepers, ballast and turnouts whose tongues move.
 // The close-up parts are made square by square when the view comes near, and thrown away again.
 import { BufferAttribute, CanvasTexture, Color, Group, InstancedMesh, Matrix4, Mesh, RepeatWrapping, SRGBColorSpace, type BufferGeometry, type Material } from 'three';
-import { Builder } from '../builder.ts';
+import { Builder, handOver } from '../builder.ts';
 import { lift, roll } from '../../../shared/cant.ts';
 import type { Origin } from '../zone.ts';
 import { bar } from '../overhead.ts';
 import type { Zone } from '../zone.ts';
+import { clear, guards, type Other } from './cross.ts';
 import { laid, Mids, off, on, part, type Mid, type P3 } from './mid.ts';
-import { beam, forge, plain, points, STEEL, streak, type Points, type Timber } from './rails.ts';
-import { GAUGE } from './turnout.ts';
+import { beam, forge, plain, points, STEEL, streak, type Points, type Rail, type Timber } from './rails.ts';
+import { GAUGE, type Turnout } from './turnout.ts';
 
-export const STEP = 0.6; const SIDE = 100, LOCKED = '#35b27c', MOVING = '#ffd45e';
+export const STEP = 0.6; const SIDE = 100, REACH = 1.05, LOCKED = '#35b27c', MOVING = '#ffd45e';
+/** Rails seen from further off. */
+const FAR = '#6a6b6a';
+/** Top and sides of long sleepers. */
+const TIE = { wood: [STEEL.timber, '#4f3f33'], pc: ['#d0ccc2', '#aca79d'], deep: ['#c0bbb0', '#9b968c'] } as const, tie = (wood: boolean, deep: boolean) => (deep ? 'deep' : wood ? 'wood' : 'pc');
+/** A sleeper that lies under more than one track. */
+const long = (b: Builder, p: P3, n: [number, number], len: number, kind: keyof typeof TIE, c?: number) => { const [top, side] = TIE[kind]; beam(b, { p, n, len, c }, 0.23, 0.02, 0.146, top, side); };
 export type NearPaint = 'rail' | 'stone' | 'tie';
 /** Broken stone seen from above, a little brown from the brakes. */
 export const stones = () => {
@@ -34,9 +41,11 @@ interface Built { on: Mesh[]; moving: Moving[]; mesh: Mesh | null }
 interface Square { x: number; y: number; runs: [id: number, from: number, to: number][]; points: Points[]; built: Built | null }
 
 export class Track {
-  mids: Mids; points: Points[]; private squares = new Map<string, Square>(); private home = new Map<number, Square>(); private z: Zone;
-  constructor(z: Zone, o: Origin, mine: (id: number) => boolean) {
-    this.z = z; const m = (this.mids = new Mids(z, o)); this.points = z.turnouts.filter((t) => mine(t.stem >> 1) && t.legs.every((l) => z.edges.has(l.state >> 1))).map((t) => points(z, m, t));
+  mids: Mids; points: Points[] = []; private squares = new Map<string, Square>(); private home = new Map<number, Square>(); private z: Zone;
+  /** `later`: the caller runs `fill` itself, a piece at a time. */
+  constructor(z: Zone, o: Origin, mine: (id: number) => boolean, later = false) { this.z = z; this.mids = new Mids(z, o); if (!later) for (const _ of this.fill(mine)); }
+  *fill(mine: (id: number) => boolean): Generator<undefined, void> {
+    const { z, mids: m } = this; for (const t of z.turnouts) { const p = points(z, m, t); if (mine(t.stem >> 1)) this.points.push(p); yield; } // all of them are made, for how much of each track they cover
     const square = (p: P3) => { const i = Math.floor(p[0] / SIDE), j = Math.floor(p[1] / SIDE), k = `${i},${j}`; return this.squares.get(k) ?? this.squares.set(k, { x: (i + 0.5) * SIDE, y: (j + 0.5) * SIDE, runs: [], points: [], built: null }).get(k)!; };
     for (const [id, l] of z.edges) {
       if (!mine(id) || l.len < 0.1) continue; const q = m.of(id), [from, to] = this.free(id); if (to - from < 0.05) continue; let was: Square | null = null, a = from; const n = Math.ceil((to - from) / 9);
@@ -46,25 +55,64 @@ export class Track {
   }
   /** The part of a track that no turnout covers. */
   free(id: number): [number, number] { const c = this.mids.cuts.get(id) ?? [0, 0], l = this.z.edges.get(id)!.len; return [c[0], l - c[1]]; }
+  /** Tracks that come so close to the places of `row` that their rails may cross: the part of each that is near. `own` are left out. */
+  others(row: Mid[], own: number[], range = 4.4): Other[] {
+    const seen = new Map<number, [number, number]>(); for (const q of row) for (const x of this.mids.beside(q, range)) { if (own.includes(x.id) || Math.abs(x.z - q.p[2]) > 0.4) continue; const was = seen.get(x.id); if (was) { was[0] = Math.min(was[0], x.s); was[1] = Math.max(was[1], x.s); } else seen.set(x.id, [x.s, x.s]); }
+    const out: Other[] = [], ways = new Set<Turnout>(); for (const [id, [a, b]] of seen) {
+      const len = this.z.edges.get(id)!.len, [f0, f1] = [this.z.stem(id * 2), this.z.stem(id * 2 + 1)], lo = Math.max(f0?.reach ?? 0, a - 7), hi = Math.min(len - (f1?.reach ?? 0), b + 7), line = hi - lo > 0.1 ? part(this.mids.of(id), lo, hi) : []; if (line.length > 1) out.push({ id, line });
+      if (f0 && a - 7 < f0.reach) ways.add(f0); if (f1 && b + 7 > len - f1.reach) ways.add(f1); // over the tongues of a switch the ways through it lie beside the middle of the track
+    }
+    for (const t of ways) if (!own.includes(t.stem >> 1) || !t.legs.every((l) => own.includes(l.state >> 1))) t.legs.forEach((l, k) => { const n = Math.ceil((t.reach + 0.5) / 0.75); out.push({ id: t.stem >> 1, line: Array.from({ length: n + 1 }, (_, i) => { const s = -t.reach + ((t.reach + Math.min(0.5, 0.4 * this.z.edges.get(l.state >> 1)!.len)) * i) / n; return { ...this.mids.leg(t, k, s), s }; }) }); });
+    return out;
+  }
+  /** Rails with room for the flanges of tracks that cross them, and the wing and check rails this takes. */
+  woven(rails: Rail[], others: Other[], own: () => Mid[][]): Rail[] {
+    if (!others.length) return rails; const out: Rail[] = [], lines = own();
+    for (const r of rails) { const c = clear(r, others); out.push(...c.rails); if (r.run) for (const e of c.ends) for (const l of lines) { const g = guards(e, l, others); if (g.length) { out.push(...g); break; } } } return out;
+  }
+  /** The rails of a stretch of plain track. */
+  run(id: number, from: number, to: number, row: Mid[]): Rail[] { const m = part(this.mids.of(id), from, to); return this.woven(plain(m), this.others(row, [id]), () => [part(this.mids.of(id), Math.max(0, from - 4), Math.min(this.z.edges.get(id)!.len, to + 4))]); }
+  /** The rails of a turnout that lie still. */
+  still(p: Points): Rail[] {
+    const { mids, z } = this, own = [p.t.stem, ...p.t.legs.map((l) => l.state)].map((s) => s >> 1), n = Math.ceil((p.end + p.t.reach) / 3), rows = p.t.legs.flatMap((_, k) => Array.from({ length: n + 1 }, (_x, i) => mids.leg(p.t, k, -p.t.reach + ((p.end + p.t.reach) * i) / n)));
+    return this.woven(p.rails, this.others(rows, own), () => p.t.legs.map((l, k) => { const a = -p.t.reach, b = Math.min(p.end + 3, z.edges.get(l.state >> 1)!.len), c = Math.ceil((b - a) / 1); return Array.from({ length: c + 1 }, (_, i) => { const s = a + ((b - a) * i) / c; return { ...mids.leg(p.t, k, s), s }; }); }));
+  }
+  /** The turnout that covers a place on a track. */
+  private covers(id: number, s: number): Turnout | undefined { const c = this.mids.cuts.get(id); if (!c) return undefined; return s < c[0] ? this.z.meets(id * 2) : s > this.z.edges.get(id)!.len - c[1] ? this.z.meets(id * 2 + 1) : undefined; }
+  /** A sleeper that would lie in that of a track beside it is one with it: how far it reaches to the left and right, or null where the other one lies. `half` is its own reach. */
+  private tie(q: Mid, half: number, own: number[], t?: Turnout): [number, number] | null {
+    let l = half, r = -half; const all = this.mids.beside(q, half + 5).filter((x) => !own.includes(x.id) && Math.abs(x.z - q.p[2]) < 0.3), join: typeof all = [];
+    for (let grew = true; grew;) { grew = false; for (const x of all) if (!join.includes(x) && x.y - REACH < l - 0.02 && x.y + REACH > r + 0.02) { join.push(x); l = Math.max(l, x.y + REACH); r = Math.min(r, x.y - REACH); grew = true; } }
+    for (const x of join) { const c = this.covers(x.id, x.s); if (t ? c && c !== t && c.stem < t.stem : c || x.id < own[0]) return null; } return [l, r];
+  }
+  /** Tracks that go on from this one at its ends: not others that lie beside it. */
+  private goesOn(id: number): number[] { const l = this.z.edges.get(id)!; return [id * 2, id * 2 + 1].flatMap((s) => { const way = (q: number) => { const m = this.mids.of(q >> 1), n = m.length, [a, b] = q & 1 ? [m[n - 1], m[Math.max(0, n - 3)]] : [m[0], m[Math.min(n - 1, 2)]]; return Math.atan2(b.p[1] - a.p[1], b.p[0] - a.p[0]); }, w = l.len > 0 ? way(s) : 0; const x = this.z.beyond(s).map((q) => ({ id: q >> 1, d: Math.abs(Math.PI - Math.abs(Math.atan2(Math.sin(way(q) - w), Math.cos(way(q) - w)))) })).sort((a, b) => a.d - b.d)[0]; return x ? [x.id] : []; }); }
   /** Rails as flat bands, for a view from further off. */
-  far(id: number, from: number, to: number, b: Builder) { const f = this.free(id), m = part(this.mids.of(id), Math.max(from, f[0]), Math.min(to, f[1])), c = this.z.f.edges[id].c; for (const r of plain(m)) streak(b, r, 'ycp'.includes(c) ? '#8b827a' : '#66696a'); }
+  far(id: number, from: number, to: number, b: Builder) { const f = this.free(id), m = part(this.mids.of(id), Math.max(from, f[0]), Math.min(to, f[1])); for (const r of plain(m)) streak(b, r, FAR); }
   /** Gravel between tracks side by side, for a view from further off: plain, without sleepers. */
   farGround(id: number, b: Builder, hex: string) {
-    const l = this.z.edges.get(id)!, m = this.mids.of(id), n = Math.max(1, Math.ceil(l.len / 5)), row = Array.from({ length: n + 1 }, (_, i) => on(m, (l.len * i) / n)), side = row.map((q) => this.mids.gravel(q, id)), u = [0.02, 0, 0.02, 1, 0.12, 1, 0.12, 0];
+    const l = this.z.edges.get(id)!, cells = Math.max(1, Math.ceil(l.len / 5)), { row, side } = this.mids.bed(id, Array.from({ length: cells + 1 }, (_, i) => (l.len * i) / cells)), n = row.length - 1, u = [0.02, 0, 0.02, 1, 0.12, 1, 0.12, 0];
     for (let i = 1; i <= n; i++) for (const k of [0, 1] as const) { const a = side[i - 1][k], c = side[i][k], s = k ? -1 : 1; if (a > 1.5 || c > 1.5) b.quad(off(row[i - 1], 1.5 * s, 0.05), off(row[i], 1.5 * s, 0.05), off(row[i], Math.max(1.5, c) * s, 0.05), off(row[i - 1], Math.max(1.5, a) * s, 0.05), hex, u); }
   }
-  farPoints(b: (p: Points) => Builder | null) { for (const p of this.points) { const to = b(p); if (to) for (const r of [...p.rails, ...p.tongues.map((t) => t.rail)]) streak(to, r, r.run ? '#66696a' : '#7d7a76'); } }
+  farPoints(b: (p: Points) => Builder | null) { for (const p of this.points) { const to = b(p); if (to) for (const r of [...p.rails, ...p.tongues.map((t) => t.rail)]) streak(to, r, FAR); } }
   private make(q: Square, add: (m: Mesh, deep: boolean, k: NearPaint, keep: boolean) => void): Built {
     const { z, mids } = this, sets = new Map<string, { deep: boolean; keep: boolean; steel: Builder; bed: Builder; pc: Mid[]; wood: Mid[] }>(), out: Built = { on: [], moving: [], mesh: null };
     const set = (id: number) => { const e = z.f.edges[id], deep = e.t === 't', keep = !deep && !!z.roof.get(id)?.some((x) => x[2] === 3), k = `${deep}${keep}`; return sets.get(k) ?? sets.set(k, { deep, keep, steel: new Builder(), bed: new Builder(), pc: [], wood: [] }).get(k)!; };
     // gravel up to the sleepers, falling away at the sides, or on to the next track; `sides` gives how far, below 0 where it falls away
     const lie = (q: Mid, y: number, h: number) => (Math.abs(y) <= 1.52 ? laid(q, y, h) : off(q, y, h)), ballast = (b: Builder, m: Mid[], h: number, high: boolean, sides?: [number, number][], up = 0) => { for (let i = 1; i < m.length; i++) { const joins = ([0, 1] as const).map((k) => (sides?.[i - 1][k] ?? -1) >= 0 || (sides?.[i][k] ?? -1) >= 0), row = (j: number): [number, number][] => { const [l, r] = sides?.[j] ?? [-2.1, -2.1], edge = (v: number, joined: boolean): [number, number] => (v < 0 ? [-v, up + (joined ? 0.055 : high ? -0.12 : 0.02)] : [v, v > 1.6 ? up + 0.055 : h]); const [ly, lh] = edge(l, joins[0]), [ry, rh] = edge(r, joins[1]); return [[ly, lh], [Math.min(1.52, ly), h], [-Math.min(1.52, ry), h], [-ry, rh]]; }, A = row(i - 1), B = row(i); for (let k = 1; k < 4; k++) { if (Math.abs(A[k][0] - A[k - 1][0]) < 0.01 && Math.abs(B[k][0] - B[k - 1][0]) < 0.01) continue; const u = (c: number[], j: number) => [c[0] / 1.7, m[j].s / 1.7]; b.quad(lie(m[i - 1], ...A[k]), lie(m[i], ...B[k]), lie(m[i], ...B[k - 1]), lie(m[i - 1], ...A[k - 1]), '#ffffff', [...u(A[k], i - 1), ...u(B[k], i), ...u(B[k - 1], i), ...u(A[k - 1], i - 1)]); } } };
     for (const [id, from, to] of q.runs) {
-      const s = set(id), e = z.f.edges[id], m = part(mids.of(id), from, to), yard = 'yp'.includes(e.c), slab = e.w?.k === 'box'; for (const r of plain(m)) forge(s.steel, r, yard); if (!slab) { const full = m.length ? Array.from({ length: Math.max(2, Math.ceil((to - from) / 4) + 1) }, (_, i, ) => i).map((i, _, a) => from + ((to - from) * i) / (a.length - 1)) : [], row = [...new Set([...full, ...m.map((x) => x.s)])].sort((a, b) => a - b).map((x) => on(m, x)); ballast(s.bed, row, 0.108, e.t === 'b' || row.some((x) => x.p[2] > 0.25), e.t === 't' ? undefined : row.map((x) => mids.gravel(x, id))); } const list = yard ? s.wood : s.pc; if (m.length) for (let x = Math.ceil(from / STEP) * STEP; x < to; x += STEP) list.push(on(m, x));
+      const s = set(id), e = z.f.edges[id], m = part(mids.of(id), from, to), yard = 'yp'.includes(e.c), slab = e.w?.k === 'box', bits = Math.max(1, Math.ceil((to - from) / 4)), rows = m.length ? Array.from({ length: bits + 1 }, (_, i) => on(m, from + ((to - from) * i) / bits)) : []; if (rows.length) for (const r of this.run(id, from, to, rows)) forge(s.steel, r, yard);
+      if (!slab) { const full = m.length ? Array.from({ length: Math.max(2, Math.ceil((to - from) / 4) + 1) }, (_, i, ) => i).map((i, _, a) => from + ((to - from) * i) / (a.length - 1)) : [], at = [...new Set([...full, ...m.map((x) => x.s)])].sort((a, b) => a - b), { row, side } = e.t === 't' ? { row: at.map((x) => on(m, x)), side: undefined } : mids.bed(id, at); ballast(s.bed, row, 0.108, e.t === 'b' || row.some((x) => x.p[2] > 0.25), side); } const list = yard ? s.wood : s.pc, alone = [id, ...this.goesOn(id)], crowd = rows.map((q) => mids.beside(q, 4.6, id).some((o) => !alone.includes(o.id))); // looked at closely only where another track is near
+      if (m.length) for (let x = Math.ceil(from / STEP) * STEP; x < to; x += STEP) {
+        const q = on(m, x), i = Math.min(bits - 1, Math.floor(((x - from) / (to - from)) * bits)), r: [number, number] | null = crowd[i] || crowd[i + 1] ? this.tie(q, REACH, alone) : [REACH, -REACH]; if (!r) continue;
+        if (r[0] - r[1] < 2 * REACH + 0.02) list.push(q); else long(s.steel, laid(q, (r[0] + r[1]) / 2), q.n, r[0] - r[1], tie(yard, s.deep), q.c);
+      }
     }
     const move = new Builder();
     for (const p of q.points) {
-      const s = set(p.t.stem >> 1), b = s.steel, slab = z.f.edges[p.t.stem >> 1].w?.k === 'box'; for (const r of p.rails) forge(b, r); for (const t of p.timbers) beam(b, t, 0.23, 0.02, 0.146, STEEL.timber, '#4b3b30'); for (const t of p.plates) beam(b, t, 0.18, 0.146, 0.158, '#4a423d', '#3d3632');
+      const s = set(p.t.stem >> 1), b = s.steel, slab = z.f.edges[p.t.stem >> 1].w?.k === 'box', own = [p.t.stem, ...p.t.legs.map((l) => l.state)].map((q) => q >> 1), yard = own.every((id) => 'yp'.includes(z.f.edges[id].c)); for (const r of this.still(p)) forge(b, r, yard);
+      for (const t of p.timbers) { const r = this.tie({ s: 0, p: t.p, n: t.n }, t.len / 2, own, p.t); if (r) { const y = (r[0] + r[1]) / 2; long(b, [t.p[0] + t.n[0] * y, t.p[1] + t.n[1] * y, t.p[2]], t.n, r[0] - r[1], tie(yard, s.deep)); } }
+      for (const t of p.plates) beam(b, t, 0.18, 0.146, 0.158, '#8f887e', '#7b756c');
       if (!slab) p.t.legs.forEach((leg, k) => {
         const row = Array.from({ length: Math.ceil((p.end + p.t.reach) / 2) + 1 }, (_, i) => { const v = Math.min(p.end, -p.t.reach + i * 2); return { ...mids.leg(p.t, k, v), s: v }; }), e = z.f.edges[p.t.stem >> 1];
         ballast(s.bed, row, 0.104 + k * 0.003, e.t === 'b' || row.some((x) => x.p[2] > 0.25), e.t === 't' ? undefined : row.map((x) => mids.gravel(x, (x.s < 0 ? p.t.stem : leg.state) >> 1)), k * 0.003);
@@ -74,11 +122,11 @@ export class Track {
     const mesh = (b: Builder, k: NearPaint, s: { deep: boolean; keep: boolean }, m = b.geometry()) => { if (!m) return null; const o = new Mesh(m); add(o, s.deep, k, s.keep); out.on.push(o); return o; };
     for (const s of sets.values()) {
       for (const [list, wood] of [[s.pc, false], [s.wood, true]] as const) { if (!list.length) continue;
-        if (s.deep) { for (const m of list) beam(s.steel, { p: m.p, n: m.n, len: 2.1, c: m.c }, 0.22, 0.02 - Math.abs(m.c ?? 0), 0.147, '#c0bbb0', '#9b968c'); continue; } // a tunnel is painted by its own lamps, which know no repeated shapes
+        if (s.deep) { for (const m of list) beam(s.steel, { p: m.p, n: m.n, len: 2.1, c: m.c }, 0.22, 0.02 - Math.abs(m.c ?? 0), 0.147, ...TIE.deep); continue; } // a tunnel is painted by its own lamps, which know no repeated shapes
         const g = wood ? (shared.wood ??= sleeper(true)) : (shared.pc ??= sleeper(false)), i = new InstancedMesh(g, undefined, list.length), M = new Matrix4(); list.forEach((m, k) => { const [x, y] = m.n, a = roll(m.c ?? 0), c = Math.cos(a), s = Math.sin(a); i.setMatrixAt(k, M.set(y, x * c, -x * s, m.p[0], -x, y * c, -y * s, m.p[1], 0, s, c, m.p[2] + lift(m.c ?? 0), 0, 0, 0, 1)); }); i.computeBoundingSphere(); add(i, false, 'tie', s.keep); out.on.push(i); }
       mesh(s.steel, 'rail', s); mesh(s.bed, 'stone', s);
     }
-    if (out.moving.length) { const s = set(q.points[0].t.stem >> 1); out.mesh = mesh(move, 'rail', s); if (out.mesh) { out.mesh.frustumCulled = false; for (const m of out.moving) this.place(out.mesh, m, 0, ''); } }
+    if (out.moving.length) { const s = set(q.points[0].t.stem >> 1); out.mesh = mesh(move, 'rail', s); if (out.mesh) { out.mesh.userData.moves = true; out.mesh.frustumCulled = false; for (const m of out.moving) this.place(out.mesh, m, 0, ''); } }
     return out;
   }
   /** Tongues, tie bars and the target, with where each corner goes when the switch is thrown. */
@@ -126,7 +174,7 @@ export class Track {
     let made = 0, more = false;
     const near = [...this.squares.values()].map((q) => ({ q, d: Math.max(0, Math.hypot(q.x - eye[0], q.y - eye[1]) - SIDE * 0.6) }));
     for (const { q, d } of near) if (q.built && d > range + 90) { for (const m of q.built.on) { m.removeFromParent(); if (!(m instanceof InstancedMesh)) m.geometry.dispose(); else m.dispose(); } q.built = null; }
-    for (const { q, d } of near.filter((x) => !x.q.built && x.d < range).sort((a, b) => a.d - b.d)) { if (made >= 2) { more = true; break; } made++; void d; q.built = this.make(q, (m, deep, k, keep) => { m.userData = { k: k === 'tie' ? 'rail' : k, near: true, keep }; (deep ? under : group).add(m); }); }
+    for (const { q, d } of near.filter((x) => !x.q.built && x.d < range).sort((a, b) => a.d - b.d)) { if (made >= 2) { more = true; break; } made++; void d; q.built = this.make(q, (m, deep, k, keep) => { m.userData = { k: k === 'tie' ? 'rail' : k, near: true, keep }; (deep ? under : group).add(m); }); handOver(...q.built.on); }
     return more;
   }
   /** Sets a switch that is in sight: `pos` 0 for the first leg of the station file up to 1 for the last. */

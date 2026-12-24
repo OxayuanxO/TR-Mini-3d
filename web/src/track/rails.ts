@@ -8,7 +8,7 @@ import { laid, Mids, off, on, part, type Mid, type P3 } from './mid.ts';
 import { GAUGE, type Turnout } from './turnout.ts';
 
 const HALF = GAUGE / 2, HEAD = 0.065, FOOT = 0.127, TOP = 0.3, BASE = 0.147, WING = 0.046, CHECK = 0.041, THROW = 0.115;
-export const STEEL = { top: '#b4bcc0', worn: '#8f8a84', side: '#6f5648', web: '#5c4437', dull: '#77604f', plate: '#54433a', black: '#2b2f31', timber: '#6a5444', machine: '#8b9396', lid: '#a3abae' };
+export const STEEL = { top: '#b4bcc0', worn: '#8f8a84', side: '#6f5648', web: '#5c4437', dull: '#7f746a', plate: '#54433a', black: '#2b2f31', timber: '#6a5444', machine: '#8b9396', lid: '#a3abae' };
 /** A place on a rail: its running edge at the height of the track, the way to its outer side, the width of its head there, and how far it lies lower than usual. */
 export interface Spot { p: P3; d: [number, number]; w: number; low?: number }
 export interface Rail { spots: Spot[]; /** Shiny from wheels, or not. */ run: boolean }

@@ -22,6 +22,7 @@ export interface StationFile {
   switches: { p: [number, number]; z: number; stem: number; legs: number[]; osm: boolean }[];
   edges: Record<string, { c: string; t: 'g' | 'b' | 't'; /** What a bridge looks like: a short span between two girders, a girder bridge on piers, a city viaduct. */ g?: 's' | 'r' | 'v'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** Metres along the whole tunnel at places along this track; tracks side by side share them. */ c?: [s: number, c: number][]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; /** 0 where the wire ends at that end of the track with nothing to hold it, so that the page stops it at the last support. */ h?: [number, number]; /** In curves: places along the track, 0.1 m, and how much higher its left rail is there, mm: an estimate. */ i?: number[]; /** Level crossings: which, and where along the track. */ x?: [number, number][]; p: P3[] }>;
   over?: Row[];
+  /** Tracks of other files that meet this one's at a switch: their shape only, so that every file works out the same turnouts. */ more?: StationFile['edges'];
 }
 /** Mercator coordinates in 0..1, as used by the map's custom layers. */
 export const mx = (lon: number) => (lon + 180) / 360;
@@ -64,11 +65,13 @@ export class Zone {
   f: StationFile;
   u: number;
   edges = new Map<number, Line>(); /** For each track below the ground, what is over it from where to where. */ roof = new Map<number, Roof>();
+  /** Tracks that belong to other files: known here, drawn there. */ guests = new Set<number>();
   /** The switches with the curves of their tracks, and where each of them lies: by the track that leaves it. */ turnouts: Turnout[] = []; private leaves = new Map<number, { t: Turnout; leg: number }>();
   private halves = new Map<string, Half | null>();
   private turn = new Map<string, [number, number]>();
   constructor(f: StationFile) {
-    unpack(f); this.f = f; this.code = f.code; this.u = unit(f.base[1]);
+    unpack(f); if (f.more) { unpack({ edges: f.more }); for (const [id, e] of Object.entries(f.more)) { this.guests.add(+id); f.edges[id] = Object.assign(e, { guest: 1 }); } delete f.more; } else for (const [id, e] of Object.entries(f.edges)) if ((e as { guest?: 1 }).guest) this.guests.add(+id);
+    this.f = f; this.code = f.code; this.u = unit(f.base[1]);
     for (const [id, e] of Object.entries(f.edges)) this.edges.set(+id, line(e.p.map(([lon, lat, z]): P3 => [mx(lon), my(lat), z]), this.u, e.p.map(([lon, lat]) => flat(lon, lat))));
     for (const [id, e] of Object.entries(f.edges)) if (e.w) {
       const l = this.edges.get(+id)!, a = Math.max(0, Math.min(e.w.l[0][0], l.len)), b = Math.min(l.len, e.w.l.at(-1)![0] + 0.1), out: Roof = []; if (e.w.k !== 'box') { out.push([a, b, e.w.k === 'arch' ? 1 : e.w.k === 'cut' ? 3 : 4]); this.roof.set(+id, out); continue; }
@@ -77,7 +80,7 @@ export class Zone {
       out.push([s, l.len, k]); this.roof.set(+id, out.filter((x) => x[1] - x[0] > 0.05));
     }
     const heading = (state: number): number | null => { const l = this.edges.get(state >> 1); if (!l || l.len < 0.5) return null; const d = Math.min(9, l.len), a = at(l, state & 1 ? l.len : 0, [0, 0, 0]), b = at(l, state & 1 ? l.len - d : d, [0, 0, 0]); return Math.atan2(a[1] - b[1], b[0] - a[0]); };
-    this.turnouts = turnouts(f.switches, heading, (state) => this.edges.get(state >> 1)?.len ?? 0);
+    this.turnouts = turnouts(f.switches, heading, (state) => this.edges.get(state >> 1)?.len ?? 0, (a, b, s) => { const [p, q] = [a, b].map((x) => { const l = this.edges.get(x >> 1)!; return at(l, x & 1 ? l.len - s : s, [0, 0, 0]); }); return Math.hypot(p[0] - q[0], p[1] - q[1]) / this.u; });
     for (const t of this.turnouts) { this.stems.set(t.stem, t); t.legs.forEach((l, leg) => this.leaves.set(l.state, { t, leg })); }
     f.switches.forEach((s, i) => s.legs.forEach((leg, k) => { this.turn.set(`${s.stem ^ 1}>${leg}`, [i, k]); this.turn.set(`${leg ^ 1}>${s.stem}`, [i, k]); }));
   }
@@ -103,6 +106,8 @@ export class Zone {
   private stems = new Map<number, Turnout>();
   /** The switch whose tracks part from the end of this one. */
   stem(state: number): Turnout | undefined { return this.stems.get(state); }
+  /** The switch a track leaves from, by any of its ends. */
+  meets(state: number): Turnout | undefined { return this.stems.get(state) ?? this.leaves.get(state)?.t; }
   private walk(states: number[], from: number, to: number): { pts: P3[]; sw: Half['sw']; cx: Half['cx']; roof: Roof; cant: Half['cant'] } {
     const pts: P3[] = [], sw: Half['sw'] = [], cx: Half['cx'] = [], roof: Roof = [], cant: Half['cant'] = [], ran: number[] = [];
     let run = 0;
@@ -155,15 +160,19 @@ export class Zone {
 
 /** Loads station files on demand and remembers them. */
 export class Zones {
-  all = new Map<string, Zone>();
-  private pending = new Set<string>();
+  all = new Map<string, Zone>(); /** Goes up whenever a station comes or goes. */ version = 0;
+  private pending = new Set<string>(); /** Not to be had for now: when to ask again. */ private later = new Map<string, number>();
   onload: ((z: Zone) => void) | null = null;
   get(c: string) { return this.all.get(c); }
+  private asked = new Map<string, number>();
+  /** Forgets station files nobody has asked for lately; they are still in the browser's store. */
+  tidy(most: number) { if (this.all.size <= most) return; const now = performance.now(); for (const c of [...this.all.keys()].sort((a, b) => (this.asked.get(a) ?? 0) - (this.asked.get(b) ?? 0)).slice(0, this.all.size - most)) if (now - (this.asked.get(c) ?? 0) > 60_000) { this.all.delete(c); this.legs.clear(); this.version++; } }
   want(codes: Iterable<string>) {
     for (const c of codes) {
-      if (this.all.has(c) || this.pending.has(c) || this.pending.size >= 8) continue;
+      this.asked.set(c, performance.now());
+      if (this.all.has(c) || this.pending.has(c) || this.pending.size >= 8 || (this.later.get(c) ?? 0) > performance.now()) continue;
       this.pending.add(c);
-      getJson<StationFile>(`stations/${c}.json`).then((f) => { const z = new Zone(f); this.all.set(c, z); this.onload?.(z); }).catch((e) => console.warn(e)).finally(() => this.pending.delete(c));
+      getJson<StationFile>(`stations/${c}.json`).then((f) => { const z = new Zone(f); this.all.set(c, z); this.version++; this.onload?.(z); }).catch((e) => { console.warn(e); this.later.set(c, performance.now() + 15_000); }).finally(() => this.pending.delete(c)); // without a connection every picture would ask again
     }
   }
   private legs = new Map<string, Leg | null>();

@@ -12,7 +12,7 @@ const root = new URL('../../', import.meta.url).pathname, dir = `${root}data/rai
 const BODY: [number, number][] = [[-1.35, 1.6], [0, 0.6], [0, 2.2], [0, 3.7], [1.35, 1.6]];
 let faces = 0, metres = 0, halls = 0; const done = new Set<number>(), blocked = new Map<string, number>(), where: string[] = [], joined = new Map<string, number>();
 for (const f of readdirSync(dir)) {
-  const z = new Zone(JSON.parse(readFileSync(dir + f, 'utf8'))), name = net.stations.get(z.code)!.n, u = unit(z.f.base[1]), x0 = mx(z.f.base[0]), y0 = my(z.f.base[1]), local = (p: P3): P3 => [(p[0] - x0) / u, -(p[1] - y0) / u, p[2]], o = { local } as never, under = [...z.edges].filter(([id]) => z.f.edges[id].w); if (!under.length) continue;
+  const z = new Zone(JSON.parse(readFileSync(dir + f, 'utf8'))), name = net.stations.get(z.code)!.n, u = unit(z.f.base[1]), x0 = mx(z.f.base[0]), y0 = my(z.f.base[1]), local = (p: P3): P3 => [(p[0] - x0) / u, -(p[1] - y0) / u, p[2]], o = { local } as never, under = [...z.edges].filter(([id]) => z.f.edges[id].w); const open = [...z.edges].filter(([id, l]) => z.f.edges[id].t === 't' && !z.f.edges[id].w && !z.guests.has(id) && l.len >= 0.5); assert.ok(!open.length, `${name}: ${open.length} tracks below the ground without walls or a roof (${open.slice(0, 3).map(([id]) => id).join(', ')})`); if (!under.length) continue;
   const sh: Shell = { walls: new Builder(), lid: new Builder(), lamps: new Builder(), ramp: new Builder(), gate: new Builder(), street: new Builder(), hill: new Builder() };
   for (const [id, l] of under) lay(z, id, l, o, sh); for (const p of z.f.platforms) if (p.b) { hall(p, z.f.axis, o, sh); halls++; }
   // triangles by the squares of the ground they lie over

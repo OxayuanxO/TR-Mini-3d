@@ -1,7 +1,7 @@
 // Works out what the timetable leaves open: passing times (and second lines) that make every overtake and meet physically possible.
 // Official arrival and departure times are never changed; only estimated passing times move.
 import { bend, shape, timeAt, type Knot, type Net, type Train } from './engine.ts';
-import { candidates, type Yard } from './yard.ts';
+import { ways, candidates, type Yard } from './yard.ts';
 
 const GAP = 45; // seconds aimed for between one train clearing and the other passing
 const HEADWAY = 30; // closest two trains may follow each other where at least one time is an estimate
@@ -35,17 +35,20 @@ export function settle(net: Net, yards: Record<string, Yard>, source: Train[]): 
   const nearby = (k: string, at: number): [number, number][] => { const l = bySection.get(k); if (!l) return []; const x = nominal.get(k)!; let lo = 0, hi = x.length; while (lo < hi) { const m = (lo + hi) >> 1; if (x[m] < at - 3000) lo = m + 1; else hi = m; } let end = lo; while (end < x.length && x[end] <= at + 3000) end++; return l.slice(lo, end); };
 
   // --- which tracks a train could use at a call, and whether two trains can be there together
-  const ids = new Map<string, number>(), sets: number[][] = [], pairMemo = new Map<number, boolean>(), codes = trains.map((t) => new Int32Array(t.calls.length).fill(-1));
+  const ids = new Map<string, number>(), sets: number[][] = [], low: number[] = [], pairMemo = new Map<number, boolean>(), codes = trains.map((t) => new Int32Array(t.calls.length).fill(-1));
   const code = (t: number, i: number): number => {
     if (codes[t][i] >= 0) return codes[t][i];
-    const c = trains[t].calls, from = i ? c[i - 1].c + (c[i].alt ? '~' : '') : null, to = i < c.length - 1 ? c[i + 1].c + (c[i + 1].alt ? '~' : '') : null, key = `${c[i].c}|${from}|${to}|${c[i].pass}`;
+    const c = trains[t].calls, [from, to] = ways(yards, c, i), key = `${c[i].c}|${from}|${to}|${c[i].pass}`;
     let n = ids.get(key);
-    if (n === undefined) { ids.set(key, n = sets.length); sets.push(candidates(yards[c[i].c], from, to, !c[i].pass).map((o) => o.k)); }
+    if (n === undefined) { ids.set(key, n = sets.length); const l = yards[c[i].c] ? candidates(yards[c[i].c], from, to, !c[i].pass) : []; sets.push(l.map((o) => o.k)); low.push(Math.min(...l.map((o) => o.c))); }
     return (codes[t][i] = n);
   };
   const tracksAt = (t: number, i: number) => sets[code(t, i)];
   const fits = (t: number, i: number, u: number, j: number) => { const a = code(t, i), b = code(u, j), k = a * 65536 + b; let r = pairMemo.get(k); if (r === undefined) { const A = sets[a], B = sets[b]; pairMemo.set(k, r = A.some((x) => B.some((y) => y !== x)) || !A.length || !B.length); } return r; };
   const crowded = (t: number, i: number, u: number, j: number) => { const a = trains[t].calls[i], b = trains[u].calls[j], g = a.pass || b.pass ? 10 : 0; return (a.pass || b.pass) && a.arr - g < b.dep && b.arr - g < a.dep && !fits(t, i, u, j); };
+  // Where a section has a second line, a train starts out on the one that leads straight through the stations at its ends: south of 北新竹 that is the middle one.
+  trains.forEach((t, ti) => { for (let i = 1; i < t.calls.length; i++) { const { s, rev } = net.section.get(`${t.calls[i - 1].c}>${t.calls[i].c}`)!; if (!((s.alt ?? 0) & (rev ? 2 : 1)) || t.calls[i].alt) continue;
+    const way = () => low[code(ti, i - 1)] + low[code(ti, i)], was = way(); setAlt(ti, i, true); if (!(way() < was - 250)) setAlt(ti, i, false); } });
   // Some stations can only be crossed from one of the section's lines.
   trains.forEach((t, ti) => { for (let i = 0; i < t.calls.length; i++) if (!tracksAt(ti, i).length) {
     const has = (n: number) => { if (n < 1 || n >= t.calls.length) return false; const { s, rev } = net.section.get(`${t.calls[n - 1].c}>${t.calls[n].c}`)!; return !!((s.alt ?? 0) & (rev ? 2 : 1)); };
