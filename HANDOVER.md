@@ -89,6 +89,7 @@ npm run build && npm run smoke   # 真的打開瀏覽器操作一遍，約 1 分
 - `npm run smoke` 會在電腦與手機尺寸各操作一次：搜尋、所有面板、3D、平交道、車內視角、42 組車輛模型、新手引導、分享連結、離線、過期的時刻表。`OUT=資料夾` 會留下截圖，**改過畫面一定要看截圖**，檢查程式看不出「醜」。
 - 推送到 `main` 就會跑全部檢查並部署，約 6 分鐘。機器人每天會提交存檔，推送前先 `git pull --rebase`。
 - `npm run data` 會改動 `data/plans.json` 與 `data/archive`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
+- 部署後測線上的網站：`LIVE=https://oxayuanxo.github.io/TR-Mini-3d/ npm run smoke`。
 - 專案網址有子路徑。要測和線上相同的情況：`BASE_PATH=/TR-Mini-3d/ npx vite build web --outDir /tmp/sub`，再 `SITE=/tmp/sub/ BASE_PATH=/TR-Mini-3d/ npm run smoke`。
 
 ## 六、常見工作
