@@ -41,6 +41,7 @@ export function aboutPanel(app: App) {
     h('p', {}, '車輛外觀參考公開照片與車輛尺寸，由本站自行建模，沒有使用其他專案的模型，也沒有放上授權角色與官方標誌。彩繪列車的圖案是示意。'),
     h('h3', {}, '資料來源'),
     h('dl', {},
+      row('電子票證票價', link('https://www.railway.gov.tw/tra-tip-web/tip/tip00C/tipC21/view?proCode=8ae4cac3756b7b41017572e76e08178d&subCode=8ae4cac290f06c930190f390e6930537', '臺鐵多卡通電子票證乘車營運規定'), '，依規定的費率計算；自強號與其他車種混搭時是推估，標「約」。'),
       row('時刻表、車站、里程、票價', link('https://data.gov.tw/dataset/6138', '臺鐵開放資料'), `，依政府資料開放授權條款使用。目前資料日期 ${app.data.status.published.slice(0, 10)}。`),
       row('月台列車警示燈', link('https://data.gov.tw/dataset/44081', '臺鐵公司開放資料'), '，依政府資料開放授權條款使用，2026-12-20 取得。'),
       row('軌道、道岔、月台、底圖', '© ', link('https://www.openstreetmap.org/copyright', 'OpenStreetMap contributors'), '，依 ODbL 授權。本站整理後的軌道資料同樣以 ODbL 釋出。'),

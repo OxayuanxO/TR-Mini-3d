@@ -1,4 +1,6 @@
 // Comparison, special-day and trip logic, checked against the archive by independent means.
+import { cardFare } from '../../shared/fare.ts';
+import { fromKeys, heard, zhuyin } from '../../shared/zhuyin.ts';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { loadDays, loadPatterns } from './archive.ts';
@@ -91,6 +93,34 @@ const t0 = performance.now(), sample = trips(timed, '3300', '7335', 28800); cons
   const home: [number, number] = [121.5171, 25.0478], round = ring(home, 250); assert.deepEqual(round[0], round.at(-1)); for (const p of round) assert.ok(Math.abs(metres(home, p) - 250) < 1); assert.ok(Math.abs(metres(home, [120.302, 22.6394]) - 294_700) < 1500); // 臺北 to 高雄 as the crow flies
   const z = zoomFor(250, home[1], 140), px = (512 * 2 ** z) / 360 * (round[18][0] - home[0]); assert.ok(Math.abs(px - 140) < 1);
   assert.deepEqual([3, 12, 97, 344, 998, 1240, 211_400].map(away), ['5 公尺', '10 公尺', '95 公尺', '340 公尺', '1.0 公里', '1.2 公里', '211 公里']);
+}
+// e-tickets: TRA's own calculator (票價試算, 2026-12-24) for eleven pairs, by 自強 all the way
+{
+  const { rates, no } = JSON.parse(readFileSync(new URL('../../data/ticket-rules.json', import.meta.url), 'utf8')), all = (km: number, express: boolean) => cardFare(rates, 0, km, [{ km, express }]).price;
+  const seen: [string, string, number, number][] = [['1000', '1080', 29.1, 63], ['1000', '1100', 39, 85], ['4080', '4220', 61.4, 143], ['1000', '1210', 78.1, 193], ['3360', '4080', 80.9, 201], ['1000', '7190', 95.9, 246], ['7000', '6000', 150.9, 401], ['1000', '3300', 164.6, 440], ['1000', '7000', 194.3, 523], ['3300', '4400', 206.8, 555], ['1000', '4400', 371.4, 933]];
+  for (const [a, b, km, price] of seen) {
+    const row = JSON.parse(readFileSync(new URL(`../../data/fares/${a}.json`, import.meta.url), 'utf8'))[b], at = row[3] && row[8] ? (row[0] <= row[5] ? 0 : 5) : row[3] ? 0 : 5; assert.equal(row[at], km);
+    assert.equal(cardFare(rates, row[at + 3], km, [{ km, express: true }]).price, price, `${a}-${b}`); assert.equal(cardFare(rates, row[at + 3], km, [{ km, express: false }]).price, row[at + 3]);
+    if (km > 50) { const half = cardFare(rates, row[at + 3], km, [{ km: km / 2, express: true }, { km: km / 2, express: false }]); assert.ok(half.about && half.price >= row[at + 3] - 1 && half.price <= price); assert.equal(cardFare(rates, row[at + 3], km, [{ km: km / 2, express: true }, { km: km / 2, express: true }]).price, price); }
+  }
+  assert.equal(cardFare(rates, 176, 74, [{ km: 18, express: true }, { km: 56, express: false }]).price, 176); // a branch line: never less than the local fare of the table
+  assert.ok(all(50.1, true) - 109 < 1); assert.deepEqual(Object.keys(no.typeCodes).sort(), ['1', '11', '2']); // no jump at 50 km; 太魯閣, 普悠瑪 and 自強 3000 only
+  const types = Object.values(JSON.parse(readFileSync(new URL('../../data/train-types.json', import.meta.url), 'utf8')).types as Record<string, { code: string; name: string }>), barred = (t: { code: string; name: string }) => t.code in no.typeCodes || Object.keys(no.typeNames).some((n) => t.name.includes(n));
+  for (const t of types) assert.equal(barred(t), /太魯閣|普悠瑪|3000\)|專開列車|郵輪式/.test(t.name), t.name);
+}
+// stations by sound
+{
+  const names: string[] = JSON.parse(readFileSync(new URL('../../web/public/data/network.json', import.meta.url), 'utf8')).stations.filter((s: { signal?: true }) => !s.signal).map((s: { n: string }) => s.n), find = (q: string) => names.filter((n) => { const x = heard(q, n); return x && !x.loose; }), whole = (q: string) => names.filter((n) => { const x = heard(q, n); return x?.whole && !x.loose; });
+  for (const n of names) {
+    const z = zhuyin(n)!; assert.ok(z, `no reading for ${n}`); const bare = z.map((x) => x.replace(/[ˊˇˋ˙]/g, ''));
+    for (const q of [n, z.join(''), z.join(' '), bare.join(''), z[0] + [...n].slice(1).join(''), n + '站', z.join('') + 'ㄓㄢˋ']) assert.ok(heard(q, n)?.whole, `${q} is ${n}`);
+    const first = z.map((x) => x[0]).join(''); assert.ok(find(first).includes(n), `${first} finds ${n}`);
+    const text = z.join(''); for (let k = 1; k < text.length; k++) assert.ok(heard(text.slice(0, k), n)?.from === 0, `${text.slice(0, k)} may become ${n}`); // never lost while it is typed
+  }
+  assert.deepEqual(whole('ㄊㄞˊㄅㄟˇ'), ['臺北']); assert.deepEqual(find('ㄏㄌㄧㄢ'), ['花蓮']); assert.ok(find('ㄊㄅ').includes('臺北') && find('臺ㄅ').join() === '臺北' && find('台ㄓㄨ').sort().join() === ['臺中', '臺中港'].sort().join()); assert.deepEqual(find('ㄓㄨㄥㄌㄧˋ'), ['中壢']); assert.deepEqual(find('ㄓㄨㄥㄌㄧˇ'), ['中里']);
+  assert.equal(heard('龍田', '隆田')?.loose, true); assert.equal(heard('ㄊㄞˋㄅ', '臺北'), null); assert.equal(heard('ㄅㄆㄇ', '臺北'), null); assert.equal(heard('', '臺北'), null); assert.ok(heard('ㄉㄨㄥˋ', '猴硐') && heard('ㄊㄨㄥˊ', '猴硐'));
+  assert.equal(fromKeys('w961o3'), 'ㄊㄞˊㄅㄟˇ'); assert.equal(fromKeys('278'), null); assert.equal(fromKeys('臺北'), null); assert.deepEqual(whole(fromKeys('w961o3')!), ['臺北']);
+  const t = performance.now(); for (const n of names) heard('ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒ'.repeat(20), n); assert.ok(performance.now() - t < 200); // nonsense costs nothing
 }
 const fare = JSON.parse(readFileSync(new URL('../../data/fares/1000.json', import.meta.url), 'utf8')); assert.deepEqual(fare['3300'].slice(5), [164.6, 500, 386, 322, 174]); assert.deepEqual(fare['7000'].slice(0, 5), [194.3, 583, 450, 376, 206]);
 console.log(`tools: ok (${all.length} days, ${ch.length} change dates)`);

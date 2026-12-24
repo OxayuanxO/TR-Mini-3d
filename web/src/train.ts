@@ -5,6 +5,7 @@ import type { Run } from './data.ts';
 import { fullName } from './rolling.ts';
 import { iconSvg } from './macro.ts';
 import { shortDate } from './clock.ts';
+import { grade, loadRules, noCard, ordinary } from './ticket.ts';
 import { callExtras, runExtras, special, toggle } from './panels.ts';
 import { trainNotices } from './notices.ts';
 import { doingOf, dueOf, inText, kmText, waitsOf, type Doing, type Due } from './doing.ts';
@@ -84,6 +85,13 @@ function callList(app: App, run: Run) {
   return { el: h('div', {}, h('div.calls-head', { 'aria-hidden': 'true' }, h('span', {}, '車站'), h('span', {}, '到'), h('span', {}, '開')), fold, list), fill, tick };
 }
 
+/** Whether a stored-value card or TPASS will do for this train. */
+function cardLine(app: App, run: Run): HTMLElement {
+  const p = h('p.note.pay-line', { hidden: true });
+  void loadRules().then((r) => { const bar = noCard(app, run); if (!r || bar === null) return; p.hidden = false; p.append(h('b', {}, bar ? '不能用電子票證與 TPASS' : '可用電子票證'), bar ? `：這是${bar}${ordinary(app, run) ? '，要先買車票' : ''}。` : `：悠遊卡、一卡通、愛金卡都可以${(grade(app, run) ?? 9) < 2 ? '，但不劃座' : ''}。`); });
+  return p;
+}
+
 /** TRA's remark: long ones show two lines until tapped. */
 const noteOf = (text: string) => { if (text.length < 46) return h('p.note', {}, text); const words = h('span.clip', {}, text), b = h('button.note', { type: 'button', 'aria-expanded': 'false', title: '看全文', onclick: () => b.setAttribute('aria-expanded', String(!words.classList.toggle('clip'))) }, words); return b; };
 
@@ -95,7 +103,7 @@ export function trainPanel(app: App, run: Run) {
   const seeing = [follow, h('button.second', { type: 'button', onclick: () => app.selectRun(run, { near: true, panel: false }) }, '近看列車'), h('button.second', { type: 'button', onclick: () => app.ride(run) }, '進駕駛室')];
   const body = h('div.train', {}, card.el, notes,
     h('div.actions', {}, ...seeing, h('button.second', { type: 'button', onclick: () => { app.selected = run.key; app.showCourse(); } }, '整條路線')),
-    h('p.route', {}, `${app.data.typeName(train.cls)}，${app.name(first.c)} ${start} 開，${end} 到${app.name(last.c)}`), stockRow(app, run), run.note ? noteOf(run.note) : null,
+    h('p.route', {}, `${app.data.typeName(train.cls)}，${app.name(first.c)} ${start} 開，${end} 到${app.name(last.c)}`), stockRow(app, run), cardLine(app, run), run.note ? noteOf(run.note) : null,
     h('div.list-head', {}, toggle('顯示通過站', showPass, (v) => { showPass = v; stops.fill(); tick(); }), h('span', {}, basis('official'), ' 停靠　', basis('estimate'), ' 通過、誤點後')), stops.el, ...runExtras.map((f) => f(app, run)));
   const tick = () => {
     sync(); const d = doingOf(app, run); card.tick(d); stops.tick(d);

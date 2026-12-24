@@ -4,7 +4,7 @@ import type { App } from './app.ts';
 import type { Run } from './data.ts';
 import { iconSvg } from './macro.ts';
 import { dateOf, msOf, shift, shortDate } from './clock.ts';
-import { plain as station } from './trip.ts';
+import { seek } from './seek.ts';
 import { hms } from '../../shared/engine.ts';
 import { changeDates, diff, type Change, type Plain, type StopTime } from '../../shared/compare.ts';
 import type { Diagram } from './diagram.ts';
@@ -60,7 +60,7 @@ export function comparePanel(app: App, diagram: Diagram, from?: string, to?: str
     lines(); apply();
   };
   const lines = () => {
-    const q = station(query), no = /^\d+$/.test(q), code = q && !no ? data.net.data.stations.filter((s) => !s.signal && s.n.includes(q)).sort((x, y) => x.n.length - y.n.length)[0]?.c : '', calls = (p?: Plain) => p?.stops.find((s) => s.c === code);
+    const q = query.trim(), no = /^\d+$/.test(q), code = q && !no ? seek(app, q, 1)[0]?.s.c ?? '' : '', calls = (p?: Plain) => p?.stops.find((s) => s.c === code);
     const fits = (c: Change) => !q || (no ? c.no.startsWith(q) : !!code && !!(calls(c.a) ?? calls(c.b))), found = changes.filter(fits), start = (c: Change) => (code ? (calls(c.b) ?? calls(c.a))!.dep : (c.b ?? c.a)!.stops[0].dep), much = (c: Change) => (c.kind !== 'changed' ? 0 : (c.ends ? 1e6 : 0) + ((c.plus?.length ?? 0) + (c.minus?.length ?? 0)) * 3000 + Math.abs(c.shift?.max ?? 0));
     tabs.replaceChildren(...([['changed', '改時刻'], ['added', '新增'], ['removed', '取消']] as const).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(show === k), onclick: () => { show = k; lines(); } }, `${t} ${found.filter((c) => c.kind === k).length}`)));
     const now = found.filter((c) => c.kind === show).sort((x, y) => (sort === 'no' ? +x.no - +y.no : sort === 'much' ? much(y) - much(x) || start(x) - start(y) : start(x) - start(y)));

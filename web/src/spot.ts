@@ -8,7 +8,7 @@ import { iconSvg } from './macro.ts';
 import { along, nearestOn } from './place.ts';
 import { markOf, markTag } from './special.ts';
 import { OPEN, stateOf } from './status.ts';
-import { plain } from './trip.ts';
+import { composing, hitRows, sameHits, seek } from './seek.ts';
 import { hms, locate } from '../../shared/engine.ts';
 import { lastStop } from '../../shared/cancel.ts';
 import { passes, type Pass, type Spot } from '../../shared/spotting.ts';
@@ -41,12 +41,12 @@ export function nameOf(app: App, s: Spot): string {
 export function pin(app: App, s: Spot | null) { const src = app.map.getSource('spot') as GeoJSONSource | undefined; src?.setData({ type: 'FeatureCollection', features: s ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: lay(app, s).p } }] : [] }); }
 
 export function spotPanel(app: App, start?: string | Spot) {
-  const { data } = app, names = data.net.data.stations.filter((s) => !s.signal), known = (c?: string) => !!c && data.net.stations.has(c);
+  const { data } = app, known = (c?: string) => !!c && data.net.stations.has(c);
   if (typeof start === 'string') { const [a, b, f] = start.split('-'); if (known(a) && (!b || data.net.section.has(`${a}>${b}`))) spot = b ? { a, b, f: Math.max(0, Math.min(1, +f || 0)) } : { a }; } else if (start) spot = start;
   const input = h('input', { type: 'text', placeholder: '輸入站名', 'aria-label': '拍車地點，輸入站名', autocomplete: 'off', enterkeyhint: 'search' }), hits = h('div.matches', { hidden: true }), where = h('p.spot-name', {}), light = h('p.note', {}), ways = h('div.tabs', { role: 'group', 'aria-label': '方向' }), list = h('div.passes', { 'aria-live': 'off' }), result = h('div', { hidden: true }), recent = h('div', {}); let limit = STEP, sig = '', rows: { at: number; el: HTMLElement }[] = [];
   const set = (s: Spot, fly = false) => { spot = s; side = ''; limit = STEP; sig = ''; keep(s); input.value = ''; hits.hidden = true; input.blur(); pin(app, s); tick(); if (fly) { app.fly({ center: lay(app, s).p, zoom: Math.max(app.map.getZoom(), 14.5) }); app.sheet(1); } };
-  const fillHits = () => { const raw = input.value, q = plain(raw), low = raw.trim().toLowerCase(); if (!q) { hits.hidden = true; return; } const l = names.filter((s) => s.n.includes(q) || (low.length > 1 && s.en.toLowerCase().includes(low))).sort((x, y) => x.n.indexOf(q) - y.n.indexOf(q) || x.n.length - y.n.length).slice(0, 7); hits.hidden = false; hits.replaceChildren(...(l.length ? l.map((s) => h('button.match', { type: 'button', onmousedown: (e: Event) => e.preventDefault(), onclick: () => set({ a: s.c }, true) }, h('b', {}, s.n), h('span', {}, data.net.data.lines.filter((x) => x.stops.some(([c]) => c === s.c)).map((x) => x.name).slice(0, 2).join('、')))) : [h('p.empty', {}, `找不到「${raw.trim()}」。也可以直接點地圖上的鐵路。`)])); };
-  input.addEventListener('input', fillHits); input.addEventListener('keydown', (e) => { if (e.key === 'Enter') hits.querySelector('button')?.click(); });
+  const fillHits = (e?: Event) => { const raw = input.value; if (!raw.trim()) { hits.hidden = true; delete hits.dataset.hits; return; } const l = seek(app, raw, 7), sig = l.length ? sameHits(l) : raw; if (!hits.hidden && (hits.dataset.hits === sig || (!l.length && e && composing(e)))) return; hits.dataset.hits = sig; hits.hidden = false; hits.replaceChildren(...(l.length ? hitRows(app, l, (c) => set({ a: c }, true)) : [h('p.empty', {}, `找不到「${raw.trim()}」。可以輸入站名或注音，也可以直接點地圖上的鐵路。`)])); };
+  input.addEventListener('input', fillHits); input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !composing(e)) hits.querySelector('button')?.click(); });
   const mine = () => { if (!navigator.geolocation) { app.toast('這個瀏覽器不提供位置'); return; } navigator.geolocation.getCurrentPosition(({ coords: c }) => { const r = nearestSpot(app, [c.longitude, c.latitude]); if (r.m > 30000) app.toast('你的位置附近沒有臺鐵路線'); else { set(r.spot, true); app.toast(`離你最近的軌道約 ${r.m >= 1000 ? `${(r.m / 1000).toFixed(1)} 公里` : `${Math.round(r.m / 10) * 10} 公尺`}`); } }, () => app.toast('沒有取得位置。可以輸入站名，或點地圖上的鐵路。'), { timeout: 8000, maximumAge: 60000 }); };
   const kinds = h('select', { 'aria-label': '只看哪些車', onchange: () => { want = kinds.value as Want; limit = STEP; sig = ''; tick(); } }, ...([['all', '全部列車'], ['special', '觀光、專開與加班'], ['fast', '對號列車'], ['local', '區間車與區間快']] as const).map(([v, t]) => h('option', { value: v, selected: want === v }, t)));
   const fits = (r: Run) => want === 'all' || (want === 'special' ? !!markOf(app, r) : (r.kind === 'local' || r.kind === 'fastlocal') === (want === 'local'));
