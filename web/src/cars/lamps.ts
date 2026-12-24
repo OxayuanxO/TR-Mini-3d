@@ -3,9 +3,9 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color
 
 const MOST = 120, REACH = 62, WIDE = 12;
 const beam = () => {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d')!, px = g.createImageData(128, 64);
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) { const u = (x + 0.5) / 128, v = Math.abs((y + 0.5) / 32 - 1), half = 0.1 + 0.82 * u, edge = Math.max(0, 1 - (v / half) ** 2), fall = Math.min(1, u * 9) * (1 - u) ** 1.6, i = (y * 128 + x) * 4, k = Math.round(255 * edge * fall); px.data.set([k, k, k, 255], i); }
-  g.putImageData(px, 0, 0); return new CanvasTexture(c);
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!, px = g.createImageData(W, H); // fine enough that its slanting edges do not show steps
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = (x + 0.5) / W, v = Math.abs(((y + 0.5) * 2) / H - 1), half = 0.14 + 0.84 * u, edge = Math.max(0, 1 - (v / half) ** 2) ** 1.4, fall = Math.min(1, u * 9) * (1 - u) ** 1.6, i = (y * W + x) * 4, k = Math.round(255 * edge * fall); px.data.set([k, k, k, 255], i); }
+  g.putImageData(px, 0, 0); const t = new CanvasTexture(c); t.anisotropy = 8; return t;
 };
 const halo = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.18, '#bbb'); r.addColorStop(0.5, '#333'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new CanvasTexture(c); };
 export class Lamps {

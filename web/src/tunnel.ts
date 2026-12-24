@@ -13,7 +13,8 @@ const FLOOR = -0.28, TOP = ROOF, SPRING = 2.9, CROWN = 6.7, WALK = 0.85, BENCH =
 const C = { floor: '#8f928e', slab: '#a9aba6', wall: '#b9bab4', walk: '#c6c6bf', face: '#9a9c97', roof: '#a3a5a0', beam: '#b0b2ad', pillar: '#c3c5c0', pipe: '#a5362c', tray: '#50575a', steel: '#3a4144', glass: '#7d4a38', rock: '#a09c92', vault: '#8f8b82', panel: '#cfd5d4', skirt: '#59636a', fascia: '#dfe3e0', hall: '#b6bcbb', lamp: '#fff6df', cope: '#d3d5cf', outer: '#c2c5bf', head: '#adb0aa' };
 /** What a tunnel is made of: seen from outside and from the cab; only from the cab; shining; the open ramp; and the street beside it, which hides what lies below. */
 export interface Shell { walls: Builder; lid: Builder; lamps: Builder; ramp: Builder; /** Frames around the mouths of hill tunnels, for the cab. */ gate: Builder; street: Builder; /** Hides the rest of a tunnel from a cab that is still outside. */ hill: Builder }
-interface Frame { p: P3; n: [number, number]; s: number }
+/** A place on a track: `c` is its metre along the whole tunnel, by which everything that repeats is placed and lit. */
+interface Frame { p: P3; n: [number, number]; s: number; c: number }
 type Pt = [y: number, h: number];
 
 const spot = (f: Frame, y: number, h: number): number[] => [f.p[0] + f.n[0] * y, f.p[1] + f.n[1] * y, f.p[2] + h];
@@ -26,31 +27,60 @@ function face(b: Builder, q: number[][], from: number[], hex: string, uv?: numbe
 }
 /** A bar or block beside the track: along it from a to b (metres from the frame), across from y0 to y1, up from h0 to h1. */
 function block(b: Builder, f: Frame, a: number, e: number, y0: number, y1: number, h0: number, h1: number, hex: string, ends = true) {
-  const t = [f.n[1], -f.n[0]], q = (x: number, y: number, h: number) => { const p = spot(f, y, h); return [p[0] + t[0] * x, p[1] + t[1] * x, p[2]]; }, mid = q((a + e) / 2, (y0 + y1) / 2, (h0 + h1) / 2), uv = [0, f.s, 0, f.s, 0, f.s, 0, f.s];
+  const t = [f.n[1], -f.n[0]], q = (x: number, y: number, h: number) => { const p = spot(f, y, h); return [p[0] + t[0] * x, p[1] + t[1] * x, p[2]]; }, mid = q((a + e) / 2, (y0 + y1) / 2, (h0 + h1) / 2), uv = [0, f.c, 0, f.c, 0, f.c, 0, f.c];
   const out = (c: number[][]) => { const m = [0, 1, 2].map((i) => (c[0][i] + c[1][i] + c[2][i] + c[3][i]) / 4); face(b, c, [m[0] * 2 - mid[0], m[1] * 2 - mid[1], m[2] * 2 - mid[2]], hex, uv); };
   out([q(a, y0, h0), q(e, y0, h0), q(e, y0, h1), q(a, y0, h1)]); out([q(a, y1, h0), q(e, y1, h0), q(e, y1, h1), q(a, y1, h1)]); out([q(a, y0, h0), q(e, y0, h0), q(e, y1, h0), q(a, y1, h0)]); out([q(a, y0, h1), q(e, y0, h1), q(e, y1, h1), q(a, y1, h1)]);
   if (ends) { out([q(a, y0, h0), q(a, y1, h0), q(a, y1, h1), q(a, y0, h1)]); out([q(e, y0, h0), q(e, y1, h0), q(e, y1, h1), q(e, y0, h1)]); }
 }
 /** The limit of the space at `s`: just after it, or just before it. */
-function limit(l: Limit[], s: number, after: boolean): { d: number; k: number } {
+export function limit(l: Limit[], s: number, after: boolean): { d: number; k: number; up: number } {
   let i = 1; if (after) while (i < l.length - 1 && l[i][0] <= s + 1e-4) i++; else while (i < l.length - 1 && l[i][0] < s - 1e-4) i++;
-  const a = l[i - 1], b = l[i], t = Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0] || 1))); return { d: a[1] + (b[1] - a[1]) * t, k: t < 0.5 ? a[2] : b[2] };
+  const a = l[i - 1], b = l[i], t = Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0] || 1))); return { d: a[1] + (b[1] - a[1]) * t, k: t < 0.5 ? a[2] : b[2], up: (a[3] ?? 0) + ((b[3] ?? 0) - (a[3] ?? 0)) * t };
 }
 const ARCH = 7;
+/** Where two tracks' halves of a floor or roof meet, each goes on a little under the other, or light would show between them. It dips as it does: two faces at one height would flicker. */
+const LIP = 0.16, DIP = 0.04;
+
+/** The middle of a track at `s` metres and the way to its left. */
+function middle(l: Line, o: Origin, s: number): { p: P3; n: [number, number] } { const a = o.local(at(l, s - 0.6, [0, 0, 0])), b = o.local(at(l, s + 0.6, [0, 0, 0])), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { p: o.local(at(l, s, [0, 0, 0])), n: [-(b[1] - a[1]) / d, (b[0] - a[0]) / d] }; }
+/** The same place moved onto the outermost track of a switch. */
+const swayed = <T extends { p: P3; n: [number, number] }>(f: T, [off, lean]: [number, number]): T => { if (!off && !lean) return f; const [x, y] = f.n, d = Math.hypot(1, lean); return { ...f, p: [f.p[0] + x * off, f.p[1] + y * off, f.p[2]], n: [(x - y * lean) / d, (y + x * lean) / d] }; };
+/** Where the wall on one side of a track ends at its start (0) or end (1), before it is joined to the next; null if there is no wall. */
+function corner(z: Zone, id: number, o: Origin, end: number, sd: 1 | -1): { p: number[]; way: number[] } | null {
+  const l = z.edges.get(id)!, w = z.f.edges[id].w; if (!w || l.len < 0.5) return null; const s = end ? l.len : 0, q = limit(sd === 1 ? w.l : w.r, s, !end); if (q.k !== 1) return null;
+  const m = middle(l, o, s), g = swayed(m, z.sway(id, s, sd)), k = end ? -1 : 1; return { p: [g.p[0] + g.n[0] * sd * q.d, g.p[1] + g.n[1] * sd * q.d], way: [m.n[1] * k, -m.n[0] * k] };
+}
+/** Places along a track below the ground, by the metres of the whole tunnel (counted on from `zero`), and as seen from the wall on either side. */
+export function section(z: Zone, id: number, l: Line, o: Origin) {
+  const ways = z.f.edges[id].w!.c ?? [[0, 0], [l.len, l.len]], zero = Math.floor(ways[0][1] / 24) * 24, metre = (s: number) => { let i = 1; while (i < ways.length - 1 && ways[i][0] < s) i++; const [a, b] = [ways[i - 1], ways[i]]; return a[1] - zero + ((b[1] - a[1]) * (s - a[0])) / (b[0] - a[0] || 1); };
+  const frame = (s: number): Frame => ({ ...middle(l, o, s), s, c: metre(s) });
+  // half of what is missing between this wall and the one it goes on in: both move, and meet
+  const joins = [0, 1].flatMap((end) => ([1, -1] as const).map((sd) => { const a = corner(z, id, o, end, sd); if (!a) return null; let best = 1.5, to: number[] | null = null; for (const s of z.beyond(id * 2 + end)) { const k = (s & 1) as 0 | 1, b = corner(z, s >> 1, o, k, (k === end ? -sd : sd) as 1 | -1); if (!b || a.way[0] * b.way[0] + a.way[1] * b.way[1] > -0.8) continue; const d = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]); if (d < best) { best = d; to = [(b.p[0] - a.p[0]) / 2, (b.p[1] - a.p[1]) / 2]; } } return to; }));
+  const MEND = Math.min(6, l.len / 2);
+  /** The same place seen from the wall on one side, which follows the outermost track through a switch. */
+  const beside = (f: Frame, sd: 1 | -1): Frame => { const s = Math.max(0, Math.min(l.len, f.s)), g = swayed(f, z.sway(id, s, sd)); let [x, y] = [0, 0]; for (const end of [0, 1]) { const j = joins[end * 2 + (sd === 1 ? 0 : 1)], t = 1 - (end ? l.len - s : s) / MEND; if (j && t > 0) { x += j[0] * t; y += j[1] * t; } } return x || y ? { ...g, p: [g.p[0] + x, g.p[1] + y, g.p[2]] } : g; };
+  /** Where the walls need a corner to do so. */
+  const bends = [0, 1].flatMap((end) => { const reach = Math.max(z.curve(id * 2 + end)?.reach ?? 0, z.stem(id * 2 + end)?.reach ?? 0), d = [...(reach ? [0.25, 0.5, 0.75, 1].map((k) => k * reach) : []), ...(joins[end * 2] || joins[end * 2 + 1] ? [MEND] : [])]; return d.map((x) => (end ? l.len - x : x)); });
+  return { ways, zero, frame, beside, bends };
+}
 
 /** Builds the space along one track: its half of everything it shares with the next. */
 export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
   const w = z.f.edges[id].w, parts = z.roof.get(id); if (!w || !parts || l.len < 0.5) return;
-  const frame = (s: number): Frame => { const a = o.local(at(l, s - 0.6, [0, 0, 0])), b = o.local(at(l, s + 0.6, [0, 0, 0])), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { p: o.local(at(l, s, [0, 0, 0])), n: [-(b[1] - a[1]) / d, (b[0] - a[0]) / d], s }; };
+  const { ways, frame, beside, bends } = section(z, id, l, o);
+  /** A place across the track: the middle stays where the track is drawn, the wall where it belongs. */
+  const across = (f: Frame, g: Frame, y: number, sd: number, h: number): number[] => { if (g === f) return spot(f, y * sd, h); const t = Math.max(0, Math.min(1, y / 1.3)), q = (i: 0 | 1) => f.p[i] + (g.p[i] - f.p[i]) * t + (f.n[i] + (g.n[i] - f.n[i]) * t) * y * sd; return [q(0), q(1), f.p[2] + h]; };
   const along = (f: Frame, x: number, y: number, h: number) => { const p = spot(f, y, h); return [p[0] + f.n[1] * x, p[1] - f.n[0] * x, p[2]]; };
   for (const [from, to, kind] of parts) {
-    const box = kind === 2, arch = kind === 1, cut = kind === 3, hidden = kind === 4, inner = hidden ? sh.lid : sh.walls, marks = [...new Set([from, to, ...l.cum, ...w.l.map((x) => x[0]), ...w.r.map((x) => x[0])])].filter((s) => s >= from && s <= to).sort((a, b) => a - b).filter((s, i, x) => !i || s - x[i - 1] > 0.02), frames = marks.map(frame);
+    const box = kind === 2, arch = kind === 1, cut = kind === 3, hidden = kind === 4, inner = hidden ? sh.lid : sh.walls, marks = [...new Set([from, to, ...bends, ...ways.map((x) => x[0]), ...l.cum, ...w.l.map((x) => x[0]), ...w.r.map((x) => x[0])])].filter((s) => s >= from && s <= to).sort((a, b) => a - b).filter((s, i, x) => !i || s - x[i - 1] > 0.02), frames = marks.map(frame), sides = ([1, -1] as const).map((sd) => frames.map((f) => beside(f, sd)));
     if (box) for (let i = 1; i < marks.length; i++) { const a = frames[i - 1], b = frames[i], half = (f: Frame, after: boolean, sd: number) => { const q = limit(sd === 1 ? w.l : w.r, f.s, after); return (q.d + (q.k === 0 ? 0 : 25)) * sd; }; for (const sd of [1, -1]) face(sh.hill, [spot(a, 0, -a.p[2] - 0.12), spot(b, 0, -b.p[2] - 0.12), spot(b, half(b, false, sd), -b.p[2] - 0.12), spot(a, half(a, true, sd), -a.p[2] - 0.12)], [a.p[0], a.p[1], 60], '#ffffff'); }
     for (let i = 1; i < marks.length; i++) {
       const fa = frames[i - 1], fb = frames[i], mid = [0, 1, 2].map((k) => (fa.p[k] + fb.p[k]) / 2 + (k === 2 ? 2.6 : 0));
       for (const sd of [1, -1]) {
-        const own = sd === 1 ? w.l : w.r, off = sd === 1 ? w.r : w.l, A = limit(own, marks[i - 1], true), B = limit(own, marks[i], false), OA = limit(off, marks[i - 1], true), OB = limit(off, marks[i], false), wall = A.k === 1 && B.k === 1, lap = wall ? 0 : 0.1, D = A.d + lap, E = B.d + lap; // halves overlap a little, or light would show between them
-        const strip = (b: Builder, a0: Pt, a1: Pt, b0: Pt, b1: Pt, hex: string, joint = 0, from_ = mid) => face(b, [spot(fa, a0[0] * sd, a0[1]), spot(fb, b0[0] * sd, b0[1]), spot(fb, b1[0] * sd, b1[1]), spot(fa, a1[0] * sd, a1[1])], from_, hex, [joint, fa.s, joint, fb.s, joint, fb.s, joint, fa.s]);
+        const own = sd === 1 ? w.l : w.r, off = sd === 1 ? w.r : w.l, A = limit(own, marks[i - 1], true), B = limit(own, marks[i], false), OA = limit(off, marks[i - 1], true), OB = limit(off, marks[i], false), wall = A.k === 1 && B.k === 1, open = (A.k === 0 || A.k === 3) && (B.k === 0 || B.k === 3), lap = wall || open ? 0 : 0.1, D = A.d + lap, E = B.d + lap, ga = wall ? sides[sd === 1 ? 0 : 1][i - 1] : fa, gb = wall ? sides[sd === 1 ? 0 : 1][i] : fb;
+        const strip = (b: Builder, a0: Pt, a1: Pt, b0: Pt, b1: Pt, hex: string, joint = 0, from_ = mid) => face(b, [across(fa, ga, a0[0], sd, a0[1]), across(fb, gb, b0[0], sd, b0[1]), across(fb, gb, b1[0], sd, b1[1]), across(fa, ga, a1[0], sd, a1[1])], from_, hex, [joint, fa.c, joint, fb.c, joint, fb.c, joint, fa.c]);
+        /** This track's half of a floor (way -1) or a roof (1) towards the next track, which may lie a little higher or lower. */
+        const half = (b: Builder, h: number, way: 1 | -1, hex: string, joint = 0) => { strip(b, [0, h], [D, h + A.up], [0, h], [E, h + B.up], hex, joint); if (open) strip(b, [D, h + A.up], [D + LIP, h + A.up + DIP * way], [E, h + B.up], [E + LIP, h + B.up + DIP * way], hex, joint); };
         const flat = (b: Builder, y0: number, h0: number, y1: number, h1: number, hex: string, joint = 0, from_ = mid) => strip(b, [D - y0, h0], [D - y1, h1], [E - y0, h0], [E - y1, h1], hex, joint, from_); // measured from the wall
         if (arch || hidden) { // the hill a tunnel runs through: unseen, but from outside it hides the tunnel all along, which would otherwise lie on the plain as a dark band
           const H = (arch ? CROWN : TOP) + 1.1, Y = wall ? 0.9 : 0, out = spot(fa, (D + 40) * sd, 3);
@@ -58,27 +88,28 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
           strip(sh.hill, [0, H], [D + Y, H], [0, H], [E + Y, H], '#ffffff', 0, [mid[0], mid[1], 60]);
         }
         if (cut) {
-          strip(sh.ramp, [0, FLOOR], [D, FLOOR], [0, FLOOR], [E, FLOOR], C.floor); if (!wall) continue;
+          half(sh.ramp, FLOOR, -1, C.floor); if (!wall) continue;
           const ta = PARAPET - fa.p[2], tb = PARAPET - fb.p[2], far = [0, 1, 2].map((k) => (spot(fa, (D + 30) * sd, 4 - fa.p[2])[k] + spot(fb, (E + 30) * sd, 4 - fb.p[2])[k]) / 2), up = [mid[0], mid[1], 60];
           strip(sh.ramp, [D, FLOOR], [D, ta], [E, FLOOR], [E, tb], C.wall); strip(sh.ramp, [D - 0.45, FLOOR + 0.3], [D, FLOOR + 0.3], [E - 0.45, FLOOR + 0.3], [E, FLOOR + 0.3], C.walk, 0, up); strip(sh.ramp, [D - 0.45, FLOOR], [D - 0.45, FLOOR + 0.3], [E - 0.45, FLOOR], [E - 0.45, FLOOR + 0.3], C.face);
           strip(sh.ramp, [D, ta], [D + 0.35, ta], [E, tb], [E + 0.35, tb], C.cope, 0, up); strip(sh.ramp, [D + 0.35, -fa.p[2] - 0.1], [D + 0.35, ta], [E + 0.35, -fb.p[2] - 0.1], [E + 0.35, tb], C.outer, 0, far);
           strip(sh.street, [D + 0.2, -fa.p[2] - 0.12], [D + 22, -fa.p[2] - 0.12], [E + 0.2, -fb.p[2] - 0.12], [E + 22, -fb.p[2] - 0.12], '#ffffff', 0, up); continue;
         }
         if (arch) {
-          if (!wall) { strip(sh.lid, [0, FLOOR], [D, FLOOR], [0, FLOOR], [E, FLOOR], C.floor); if (OA.k !== 1 || OB.k !== 1) strip(sh.lid, [0, CROWN], [D, CROWN], [0, CROWN], [E, CROWN], C.vault, 1); continue; }
+          if (!wall) { half(sh.lid, FLOOR, -1, C.floor); if (OA.k !== 1 || OB.k !== 1) half(sh.lid, CROWN, 1, C.vault, 1); continue; }
           strip(sh.lid, [0, FLOOR], [D - 0.6, FLOOR], [0, FLOOR], [E - 0.6, FLOOR], C.floor); flat(sh.lid, 0.6, FLOOR, 0.6, 0.35, C.face); flat(sh.lid, 0.6, 0.35, 0, 0.35, C.walk); flat(sh.lid, 0, 0.35, 0, SPRING, C.rock, 1);
           const ca = OA.k === 1 ? 0 : -OA.d, cb = OB.k === 1 ? 0 : -OB.d; let pa: Pt = [D, SPRING], pb: Pt = [E, SPRING];
-          for (let j = 1; j <= ARCH; j++) { const t = (j / ARCH) * (Math.PI / 2), qa: Pt = [ca + (D - ca) * Math.cos(t), SPRING + (CROWN - SPRING) * Math.sin(t)], qb: Pt = [cb + (E - cb) * Math.cos(t), SPRING + (CROWN - SPRING) * Math.sin(t)]; strip(sh.lid, pa, qa, pb, qb, C.vault, 1); pa = qa; pb = qb; }
+          for (let j = 1; j <= ARCH; j++) { const t = (j / ARCH) * (Math.PI / 2), qa: Pt = [ca + (D - ca) * Math.cos(t), SPRING + (CROWN + OA.up - SPRING) * Math.sin(t)], qb: Pt = [cb + (E - cb) * Math.cos(t), SPRING + (CROWN + OB.up - SPRING) * Math.sin(t)]; strip(sh.lid, pa, qa, pb, qb, C.vault, 1); pa = qa; pb = qb; }
+          if (ca || cb) strip(sh.lid, pa, [pa[0] - LIP, pa[1] + DIP], pb, [pb[0] - LIP, pb[1] + DIP], C.vault, 1);
           flat(sh.lid, 0, 2.2, 0.12, 2.2, C.tray); flat(sh.lid, 0.12, 2.2, 0.12, 2.05, C.tray); continue;
         }
-        if (!wall) { strip(inner, [0, FLOOR], [D, FLOOR], [0, FLOOR], [E, FLOOR], C.floor); strip(sh.lid, [0, TOP], [D, TOP], [0, TOP], [E, TOP], C.roof, 1); if (A.k === 3 && B.k === 3) { for (const y of [0.35, -0.35]) strip(sh.lid, [D - y, TOP - 0.55], [D - y, TOP], [E - y, TOP - 0.55], [E - y, TOP], C.beam, 1, y > 0 ? mid : [spot(fa, (D + 4) * sd, 2)[0], spot(fa, (D + 4) * sd, 2)[1], mid[2]]); strip(sh.lid, [D - 0.35, TOP - 0.55], [D + 0.35, TOP - 0.55], [E - 0.35, TOP - 0.55], [E + 0.35, TOP - 0.55], C.beam); } continue; }
+        if (!wall) { half(inner, FLOOR, -1, C.floor); half(sh.lid, TOP, 1, C.roof, 1); if (A.k === 3 && B.k === 3) { for (const y of [0.35, -0.35]) strip(sh.lid, [D - y, TOP - 0.55], [D - y, TOP + A.up], [E - y, TOP - 0.55], [E - y, TOP + B.up], C.beam, 1, y > 0 ? mid : [spot(fa, (D + 4) * sd, 2)[0], spot(fa, (D + 4) * sd, 2)[1], mid[2]]); strip(sh.lid, [D - 0.35, TOP - 0.55], [D + 0.35, TOP - 0.55], [E - 0.35, TOP - 0.55], [E + 0.35, TOP - 0.55], C.beam); } continue; }
         // a box with its wall: walkway for escape, fire main, cable trays, and a thickened corner under the roof
         strip(inner, [0, FLOOR], [D - BENCH, FLOOR], [0, FLOOR], [E - BENCH, FLOOR], C.floor); flat(inner, BENCH, FLOOR, BENCH, WALK, C.face, 1); flat(inner, BENCH, WALK, 0, WALK, C.walk); flat(inner, 0, WALK, 0, TOP - 0.5, C.wall, 1);
         flat(sh.lid, 0, TOP - 0.5, 0.6, TOP, C.beam, 1); strip(sh.lid, [0, TOP], [D - 0.6, TOP], [0, TOP], [E - 0.6, TOP], C.roof, 1);
         flat(inner, 0, 2.42, 0.17, 2.42, C.pipe, 0, [mid[0], mid[1], mid[2] + 20]); flat(inner, 0.17, 2.42, 0.17, 2.26, C.pipe); flat(sh.lid, 0.17, 2.26, 0, 2.26, '#7c2820', 0, [mid[0], mid[1], mid[2] - 20]);
         for (const h of [3.05, 3.4]) { flat(inner, 0.26, h, 0.26, h + 0.09, C.tray); flat(sh.lid, 0.26, h, 0, h, C.tray, 0, [mid[0], mid[1], mid[2] - 20]); flat(inner, 0, h + 0.09, 0.26, h + 0.09, C.steel, 0, [mid[0], mid[1], mid[2] + 20]); }
       }
-      if (box) for (const h of [WIRE, WIRE + 0.32]) { const strip = (a: Pt, b: Pt, from_: number[]) => face(sh.lid, [spot(fa, a[0], a[1]), spot(fb, a[0], a[1]), spot(fb, b[0], b[1]), spot(fa, b[0], b[1])], from_, C.steel, [0, fa.s, 0, fb.s, 0, fb.s, 0, fa.s]); strip([-0.03, h], [0.03, h], [mid[0], mid[1], mid[2] - 20]); strip([-0.03, h], [-0.03, h + 0.07], spot(fa, -9, h)); strip([0.03, h], [0.03, h + 0.07], spot(fa, 9, h)); } // the conductor
+      if (box) for (const h of [WIRE, WIRE + 0.32]) { const strip = (a: Pt, b: Pt, from_: number[]) => face(sh.lid, [spot(fa, a[0], a[1]), spot(fb, a[0], a[1]), spot(fb, b[0], b[1]), spot(fa, b[0], b[1])], from_, C.steel, [0, fa.c, 0, fb.c, 0, fb.c, 0, fa.c]); strip([-0.03, h], [0.03, h], [mid[0], mid[1], mid[2] - 20]); strip([-0.03, h], [-0.03, h + 0.07], spot(fa, -9, h)); strip([0.03, h], [0.03, h + 0.07], spot(fa, 9, h)); } // the conductor
     }
     // where the space gets wider or narrower from one metre to the next, the wall runs straight across: but only if there is a wall where it is narrower.
     // At a switch it is narrower because the other track begins, and a wall there would stand on the rails.
@@ -105,16 +136,18 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
         }
       }
     }
+    /** Calls `f` at every `gap` metres of the tunnel, not of the track. */
+    const every = (gap: number, start: number, f: (s: number) => void) => { for (let i = 1; i < ways.length; i++) { const [s0, c0] = ways[i - 1], [s1, c1] = ways[i], lo = Math.min(c0, c1), hi = Math.max(c0, c1); if (hi - lo < 1e-6) continue; for (let k = Math.ceil((lo - start) / gap - 1e-9); k * gap + start < hi - 1e-6; k++) { const s = s0 + ((s1 - s0) * (k * gap + start - c0)) / (c1 - c0); if (s >= from - 1e-6 && s <= to + 1e-6) f(s); } } };
     if (cut) { // joints in the walls, a railing on top, and a drain between wall and track
-      for (const sd of [1, -1]) { const own = sd === 1 ? w.l : w.r; for (let s = Math.ceil(from / 10) * 10; s < to - 0.5; s += 10) { const q = limit(own, s, true), e = Math.min(to, s + 10), r = limit(own, e, false); if (q.k !== 1) continue; const f = frame(s), g = frame(e), top = PARAPET - f.p[2], end = PARAPET - g.p[2];
-        if (top > 1.6) block(sh.ramp, f, -0.03, 0.03, (q.d - 0.012) * sd, (q.d + 0.02) * sd, FLOOR + 0.32, top, C.face, false); if (r.k !== 1 || Math.abs(r.d - q.d) > 0.5) continue;
-        for (const h of [0.5, 1]) { const a = (f_: Frame, d: number, up: number, y: number, v: number) => spot(f_, (d + 0.17 + y) * sd, up + h + v), away = spot(f, (q.d - 6) * sd, top + h); face(sh.ramp, [a(f, q.d, top, 0, -0.025), a(g, r.d, end, 0, -0.025), a(g, r.d, end, 0, 0.025), a(f, q.d, top, 0, 0.025)], away, C.tray); face(sh.ramp, [a(f, q.d, top, -0.025, 0), a(g, r.d, end, -0.025, 0), a(g, r.d, end, 0.025, 0), a(f, q.d, top, 0.025, 0)], [f.p[0], f.p[1], 60], C.tray); face(sh.ramp, [a(f, q.d, top, 0.01, -0.025), a(g, r.d, end, 0.01, -0.025), a(g, r.d, end, 0.01, 0.025), a(f, q.d, top, 0.01, 0.025)], spot(f, (q.d + 8) * sd, top + h), C.tray); }
-        for (let x = 0; x < e - s - 0.1; x += 2.5) { const v = frame(s + x), d = limit(own, s + x, true).d + 0.17, t = PARAPET - v.p[2]; block(sh.ramp, v, -0.025, 0.025, (d - 0.025) * sd, (d + 0.025) * sd, t, t + 1.02, C.tray, true); } } }
+      const stops: number[] = []; every(12, 0, (s) => { if (s > from + 0.3 && s < to - 0.3) stops.push(s); }); const ends = [from, ...stops.sort((x, y) => x - y), to];
+      for (const sd of [1, -1] as const) { const own = sd === 1 ? w.l : w.r; for (let i = 1; i < ends.length; i++) { const s = ends[i - 1], e = ends[i], q = limit(own, s, true), r = limit(own, e, false); if (q.k !== 1) continue; const f = beside(frame(s), sd), g = beside(frame(e), sd), top = PARAPET - f.p[2], end = PARAPET - g.p[2];
+        if (i > 1 && top > 1.6) block(sh.ramp, f, -0.03, 0.03, (q.d - 0.012) * sd, (q.d + 0.02) * sd, FLOOR + 0.32, top, C.face, false); if (r.k !== 1 || Math.abs(r.d - q.d) > 0.5) continue;
+        for (const h of [0.5, 1]) { const a = (f_: Frame, d: number, up: number, y: number, v: number) => spot(f_, (d + 0.17 + y) * sd, up + h + v), away = spot(f, (q.d - 6) * sd, top + h); face(sh.ramp, [a(f, q.d, top, 0, -0.025), a(g, r.d, end, 0, -0.025), a(g, r.d, end, 0, 0.025), a(f, q.d, top, 0, 0.025)], away, C.tray); face(sh.ramp, [a(f, q.d, top, -0.025, 0), a(g, r.d, end, -0.025, 0), a(g, r.d, end, 0.025, 0), a(f, q.d, top, 0.025, 0)], [f.p[0], f.p[1], 60], C.tray); face(sh.ramp, [a(f, q.d, top, 0.01, -0.025), a(g, r.d, end, 0.01, -0.025), a(g, r.d, end, 0.01, 0.025), a(f, q.d, top, 0.01, 0.025)], spot(f, (q.d + 8) * sd, top + h), C.tray); } }
+        every(2.4, 0, (s) => { const q = limit(own, s, true); if (q.k !== 1) return; const v = beside(frame(s), sd), t = PARAPET - v.p[2]; block(sh.ramp, v, -0.025, 0.025, (q.d + 0.145) * sd, (q.d + 0.195) * sd, t, t + 1.02, C.tray, true); }); }
       continue;
     }
     // lamps, columns and the holders of the overhead line, every few metres
-    const every = (gap: number, start: number, f: (s: number) => void) => { for (let s = Math.ceil((from - start) / gap) * gap + start; s < to; s += gap) f(s); };
-    every(arch ? 24 : 12, 6, (s) => { const f = frame(s); for (const sd of [1, -1]) { const q = limit(sd === 1 ? w.l : w.r, s, true); if (q.k === 1) { const y = q.d * sd, h = arch ? SPRING - 0.15 : 4.15; block(hidden || arch ? sh.lid : sh.lamps, f, -0.65, 0.65, y - sd * 0.16, y - sd * 0.02, h, h + 0.17, C.lamp); if (hidden || arch) block(sh.lamps, f, -0.62, 0.62, y - sd * 0.18, y - sd * 0.15, h + 0.02, h + 0.15, C.lamp); } } });
+    every(arch ? 24 : 12, 6, (s) => { const mid = frame(s); for (const sd of [1, -1] as const) { const q = limit(sd === 1 ? w.l : w.r, s, true), f = beside(mid, sd); if (q.k === 1) { const y = q.d * sd, h = arch ? SPRING - 0.15 : 4.15; block(hidden || arch ? sh.lid : sh.lamps, f, -0.65, 0.65, y - sd * 0.16, y - sd * 0.02, h, h + 0.17, C.lamp); if (hidden || arch) block(sh.lamps, f, -0.62, 0.62, y - sd * 0.18, y - sd * 0.15, h + 0.02, h + 0.15, C.lamp); } } });
     if (box) {
       every(8, 4, (s) => { for (const sd of [1, -1]) { const q = limit(sd === 1 ? w.l : w.r, s, true); if (q.k === 3) block(sh.walls, frame(s), -0.55, 0.55, (q.d - 0.28) * sd, (q.d + 0.28) * sd, FLOOR, TOP - 0.55, C.pillar, true); } });
       every(8, 0, (s) => { const f = frame(s), room = Math.min(limit(w.l, s, true).d, 0.5); if (room < 0.3) return; block(sh.lid, f, -0.05, 0.05, room - 0.05, room + 0.05, 5.68, TOP, C.steel, true); block(sh.lid, f, -0.07, 0.07, room - 0.07, room + 0.07, 5.8, 6.04, C.glass, true); block(sh.lid, f, -0.03, 0.03, -0.1, room + 0.05, 5.68, 5.74, C.steel, true); });
@@ -136,11 +169,11 @@ export function hall(p: Zone['f']['platforms'][number], axis: [number, number], 
   }
   for (const line of p.b ?? []) for (let i = 1; i < line.length; i++) {
     const [a, b] = area < 0 ? [flat(line[i]), flat(line[i - 1])] : [flat(line[i - 1]), flat(line[i])], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / l) * turn, ny = ((b[0] - a[0]) / l) * turn, see = [(a[0] + b[0]) / 2 + nx * 4, (a[1] + b[1]) / 2 + ny * 4, deck + 1.5], put = (h0: number, h1: number, hex: string) => face(sh.walls, [[...a, h0], [...b, h0], [...b, h1], [...a, h1]], see, hex);
-    put(deck, deck + 0.22, C.skirt); put(deck + 0.22, roof, C.panel); const back = [(a[0] + b[0]) / 2 - nx * 4, (a[1] + b[1]) / 2 - ny * 4, z + 3]; face(sh.lid, [[...a, z + FLOOR], [...b, z + FLOOR], [...b, z + TOP], [...a, z + TOP]], back, C.wall);
+    put(deck, deck + 0.22, C.skirt); put(deck + 0.22, roof, C.panel); const back = [(a[0] + b[0]) / 2 - nx * 4, (a[1] + b[1]) / 2 - ny * 4, z + 3]; face(sh.lid, [[...a, z + FLOOR], [...b, z + FLOOR], [...b, roof], [...a, roof]], back, C.wall);
   }
   for (const [x, y] of pillars(ring, axis)) {
-    const f: Frame = { p: [x, y, z], n: [-axis[1], axis[0]], s: 0 };
-    block(sh.walls, f, 0.02 - PILLAR.x, PILLAR.x - 0.02, 0.02 - PILLAR.y, PILLAR.y - 0.02, DECK, CLEAR, C.panel, true); block(sh.walls, f, -PILLAR.x, PILLAR.x, -PILLAR.y, PILLAR.y, DECK, DECK + 0.2, C.skirt, true);
+    const f: Frame = { p: [x, y, z], n: [-axis[1], axis[0]], s: 0, c: 0 };
+    block(sh.walls, f, 0.02 - PILLAR.x, PILLAR.x - 0.02, 0.02 - PILLAR.y, PILLAR.y - 0.02, DECK + 0.1, CLEAR, C.panel, true); block(sh.walls, f, -PILLAR.x, PILLAR.x, -PILLAR.y, PILLAR.y, DECK, DECK + 0.2, C.skirt, true);
   }
 }
 

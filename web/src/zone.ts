@@ -3,8 +3,8 @@ import { getJson } from './http.ts';
 import { bend, turnouts, type Turnout } from './track/turnout.ts';
 
 export type P3 = [number, number, number];
-/** How far the space beside an underground track reaches at `s` metres: up to 0 the next track (halfway), 1 a wall, 2 a platform, 3 the next track with columns between. */
-export type Limit = [s: number, d: number, kind: number];
+/** How far the space beside an underground track reaches at `s` metres: up to 0 the next track (halfway), 1 a wall, 2 a platform, 3 the next track with columns between. `up`: how much higher the line halfway to the next track is. */
+export type Limit = [s: number, d: number, kind: number, up?: number];
 /** Underside of a cut-and-cover box above the rails, in metres. */
 export const ROOF = 6.2;
 /** What is over a track: 1 a mountain tunnel, 2 a cut-and-cover box, 3 nothing, but walls beside it (ramp), 4 something short built over it. */
@@ -18,7 +18,7 @@ export interface StationFile {
   platforms: { ref: string | null; /** Number deduced, not mapped. */ est?: true; /** Short leftover piece beside a platform that already has a label. */ scrap?: true; /** Metres added to what the map data draws, so that the trains that stop here fit: an estimate. */ add?: number; /** Metres by which measuring it on aerial photographs changed its length. */ fix?: number; src: 'osm' | 'photo' | 'synthetic'; z: number; len: number; p: [number, number][]; /** Walls behind an underground platform. */ b?: [number, number][][] }[];
   in: Record<string, Record<string, RouteRow>>; out: Record<string, Record<string, RouteRow>>;
   switches: { p: [number, number]; z: number; stem: number; legs: number[]; osm: boolean }[];
-  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; /** What a bridge looks like: a short span between two girders, a girder bridge on piers, a city viaduct. */ g?: 's' | 'r' | 'v'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; /** 0 where the wire ends at that end of the track with nothing to hold it, so that the page stops it at the last support. */ h?: [number, number]; /** Level crossings: which, and where along the track. */ x?: [number, number][]; p: P3[] }>;
+  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; /** What a bridge looks like: a short span between two girders, a girder bridge on piers, a city viaduct. */ g?: 's' | 'r' | 'v'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** Metres along the whole tunnel at places along this track; tracks side by side share them. */ c?: [s: number, c: number][]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; /** 0 where the wire ends at that end of the track with nothing to hold it, so that the page stops it at the last support. */ h?: [number, number]; /** Level crossings: which, and where along the track. */ x?: [number, number][]; p: P3[] }>;
   over?: Row[];
 }
 /** Mercator coordinates in 0..1, as used by the map's custom layers. */
@@ -73,11 +73,31 @@ export class Zone {
     }
     const heading = (state: number): number | null => { const l = this.edges.get(state >> 1); if (!l || l.len < 0.5) return null; const d = Math.min(9, l.len), a = at(l, state & 1 ? l.len : 0, [0, 0, 0]), b = at(l, state & 1 ? l.len - d : d, [0, 0, 0]); return Math.atan2(a[1] - b[1], b[0] - a[0]); };
     this.turnouts = turnouts(f.switches, heading, (state) => this.edges.get(state >> 1)?.len ?? 0);
-    for (const t of this.turnouts) t.legs.forEach((l, leg) => this.leaves.set(l.state, { t, leg }));
+    for (const t of this.turnouts) { this.stems.set(t.stem, t); t.legs.forEach((l, leg) => this.leaves.set(l.state, { t, leg })); }
     f.switches.forEach((s, i) => s.legs.forEach((leg, k) => { this.turn.set(`${s.stem ^ 1}>${leg}`, [i, k]); this.turn.set(`${leg ^ 1}>${s.stem}`, [i, k]); }));
   }
   /** The curve a track runs in where it leaves a switch: how far it turns, and over how many metres. */
   curve(state: number): { turn: number; reach: number } | null { const x = this.leaves.get(state); return x ? { turn: x.t.legs[x.leg].turn, reach: x.t.reach } : null; }
+  private nodes: Map<string, number[]> | null = null;
+  /** The other tracks at the place a track leaves from, each as the state that leaves it. */
+  beyond(state: number): number[] {
+    const key = (s: number) => { const p = this.f.edges[s >> 1].p, q = s & 1 ? p[p.length - 1] : p[0]; return `${q[0]},${q[1]}`; };
+    if (!this.nodes) { this.nodes = new Map(); for (const id of this.edges.keys()) for (const s of [id * 2, id * 2 + 1]) { const k = key(s); (this.nodes.get(k) ?? this.nodes.set(k, []).get(k)!).push(s); } }
+    return this.nodes.get(key(state))!.filter((s) => s >> 1 !== state >> 1);
+  }
+  /** How far the middle of the outermost track lies to the left of the drawn line `s` metres along a track, and which way it leans there: a wall on that side (1 left, -1 right) keeps along it through a switch. */
+  sway(id: number, s: number, sd: 1 | -1): [off: number, lean: number] {
+    const len = this.edges.get(id)!.len; let off = 0, lean = 0;
+    for (const end of [0, 1] as const) { // seen along the track, a turn at its far end begins before it
+      const x = end ? len - s : s, k = end ? -1 : 1, leaf = this.curve(id * 2 + end), stem = this.stem(id * 2 + end), leg = stem && (sd === (end ? 1 : -1) ? stem.legs[0] : stem.legs.at(-1)!);
+      if (leaf && x < leaf.reach) { off += k * bend(leaf.turn, leaf.reach, x); lean -= (leaf.turn * (leaf.reach - x)) / (2 * leaf.reach); }
+      if (stem && leg && x < stem.reach) { off -= k * bend(leg.turn, stem.reach, x); lean += (leg.turn * (stem.reach - x)) / (2 * stem.reach); }
+    }
+    return [off, lean];
+  }
+  private stems = new Map<number, Turnout>();
+  /** The switch whose tracks part from the end of this one. */
+  stem(state: number): Turnout | undefined { return this.stems.get(state); }
   private walk(states: number[], from: number, to: number): { pts: P3[]; sw: Half['sw']; cx: Half['cx']; roof: Roof } {
     const pts: P3[] = [], sw: Half['sw'] = [], cx: Half['cx'] = [], roof: Roof = [], ran: number[] = [];
     let run = 0;
