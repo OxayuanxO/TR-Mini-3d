@@ -22,7 +22,7 @@ export class Fleet {
   private drop(p: Pool) { this.root.remove(p.mesh); p.mesh.dispose(); }
   begin() { for (const p of this.pools.values()) p.n = 0; this.cars = 0; }
   private push(p: Pool, m: Matrix4, a = 0, b = 0, deep = 0, doors = 0) { p.mesh.setMatrixAt(p.n, m); if (p.ends) p.ends.setXYZW(p.n, a, b, deep, doors); p.n++; }
-  /** Adds a car. `a` and `b` say what the lamps at its front and rear show: 0 dark, 1 white, 2 red. `deep` is 1 in a tunnel, where the windows are always lit. `doors` from -1 (right side open) to 1 (left side open). Returns the level of detail drawn, or null while it is being built. */
+  /** Adds a car. `a` and `b` say what the lamps at its front and rear show: 0 dark, 1 white, 2 red, 3 only the light bar, with the headlights off. `deep` is 1 in a tunnel, where the windows are always lit. `doors` from -1 (right side open) to 1 (left side open). Returns the level of detail drawn, or null while it is being built. */
   car(id: string, lod: Lod, faint: boolean, m: Matrix4, a: number, b: number, deep = 0, doors = 0): Lod | null {
     const x = this.depot.car(id, lod); if (!x) return null;
     this.push(this.pool(`${id}/${x.lod}${faint ? '/faint' : ''}`, x.g, faint ? this.faint : this.paint, true), m, a, b, deep, doors); this.cars++;

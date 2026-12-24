@@ -9,7 +9,7 @@ import { e1000, e200, e500, r100, r200 } from './loco.ts';
 import { ck124, ct273 } from './steam.ts';
 import { inside, insideOf } from './inside.ts';
 
-export interface Car { len: number; /** Where the bogies sit, front first. */ at: [number, number]; bogie: BogieKind | null; build: (k: Kit) => void }
+export interface Car { len: number; /** Where the bogies sit, front first. */ at: [number, number]; bogie: BogieKind | null; build: (k: Kit) => void; /** Has a white light bar that stays on when the headlights go off. */ bar?: true }
 const car = (len: number, pivot: number | [number, number], b: BogieKind | null, build: (k: Kit) => void): Car => ({ len, at: typeof pivot === 'number' ? [pivot, -pivot] : pivot, bogie: b, build });
 const set = (name: string, parts: Unit[], make: (u: Unit) => Car): Record<string, Car> => Object.fromEntries(parts.map((u) => [`${name}-${u}`, make(u)])), all: Unit[] = ['front', 'mid', 'pan', 'trail'];
 export const STOCK: Record<string, Car> = {
@@ -19,7 +19,7 @@ export const STOCK: Record<string, Car> = {
   ...set('emu500', all, (u) => car(20, 6.9, 'emu', (k) => emu500(k, u))), ...set('emu600', all, (u) => car(20, 6.9, 'emu', (k) => emu500(k, u, { kind: '600', no: 'EMC602' }))),
   ...set('emu700', all, (u) => car(u === 'front' ? 20.741 : 20.3, 6.9, 'emu', (k) => emu700(k, u))),
   ...set('emu800', all, (u) => car(u === 'front' ? 21.25 : 20.3, u === 'front' ? [6.5, -7.1] : 6.9, 'emu', (k) => emu800(k, u))), ...set('emu800b', all, (u) => car(u === 'front' ? 21.25 : 20.3, u === 'front' ? [6.5, -7.1] : 6.9, 'emu', (k) => emu800(k, u, { blue: true }))),
-  ...set('emu900', all, (u) => car(u === 'front' ? 21.58 : 20.3, u === 'front' ? [6.4, -7.2] : 6.9, 'emu', (k) => emu900(k, u))),
+  ...set('emu900', all, (u) => ({ ...car(u === 'front' ? 21.58 : 20.3, u === 'front' ? [6.4, -7.2] : 6.9, 'emu', (k) => emu900(k, u)), ...(u === 'front' ? { bar: true } : {}) })),
   ...set('haifeng', all, (u) => car(20, 6.9, 'emu', (k) => seaAndMist(k, u, 'haifeng', { front: 0, mid: 1, pan: 2, trail: 2 }[u]))), ...set('shanlan', all, (u) => car(20, 6.9, 'emu', (k) => seaAndMist(k, u, 'shanlan', { front: 0, mid: 1, pan: 2, trail: 2 }[u]))),
   dr1000: car(19.774, 6.8, 'diesel', (k) => railcar(k, 'dr1000', 'both')), 'dr3100-front': car(20.2, 6.8, 'diesel', (k) => railcar(k, 'dr3100', 'front')), 'dr3100-mid': car(20.2, 6.8, 'diesel', (k) => railcar(k, 'dr3100', 'mid')),
   e500: car(20.77, 6.0, 'co', (k) => e500(k)), 'e500-future': car(20.77, 6.0, 'co', (k) => e500(k, 'E527', true)), e200: car(17.049, 4.75, 'co', (k) => e200(k)), 'e200-future': car(17.049, 4.75, 'co', (k) => e200(k, true)), e1000: car(17.5, [4.9, -5.6], 'steel', (k) => e1000(k)),

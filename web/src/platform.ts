@@ -60,10 +60,13 @@ export function stand(len: number, reach: [number, number] | null, wall = Infini
   const h = len / 2, o = reach && h > Math.min(reach[0], reach[1]) + 1 ? (reach[1] - reach[0]) / 2 : 0;
   return Math.max(Math.min(o, wall - 4 - h), h - (back - 4));
 }
+/** How far the platform along track `k` reaches from the stop point, behind and ahead, for a train coming in from (`in`) or going out to (`out`) the neighbour `nb`. */
+export function reachAt(z: Zone, k: number, way: 'in' | 'out', nb: string): [number, number] | null {
+  const r = z.f[way][nb]?.[k], f = r && facesOf(z).find((x) => x.track === k); return f ? (f.dir === r[0] ? f.reach : [f.reach[1], f.reach[0]]) : null;
+}
 /** `stand` for a train on track `k` of a station, coming in from (`in`) or going out to (`out`) the neighbour `nb`. */
 export function standAt(z: Zone, k: number, way: 'in' | 'out', nb: string, len: number): number {
-  const r = z.f[way][nb]?.[k]; if (!r) return 0;
-  const f = facesOf(z).find((x) => x.track === k), reach: [number, number] | null = f ? (f.dir === r[0] ? f.reach : [f.reach[1], f.reach[0]]) : null, wall = wallAt(z, k, way, nb);
+  if (!z.f[way][nb]?.[k]) return 0; const reach = reachAt(z, k, way, nb), wall = wallAt(z, k, way, nb);
   return way === 'in' ? stand(len, reach, wall) : stand(len, reach, Infinity, wall);
 }
 /** How far past the stop point a train on track `k` can go where no route leads on: ahead as it comes in, behind as it leaves. */

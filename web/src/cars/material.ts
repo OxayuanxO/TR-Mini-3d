@@ -29,9 +29,9 @@ export function carMaterial(look: Look, letters: Texture, ghost = false) {
         #ifdef USE_INSTANCING
           carAt = instanceMatrix * carAt; carN = mat3(instanceMatrix) * carN; both = ends.xy; vDeep = ends.z;
         #endif
-        // lamps: 0 = not a lamp, 1 = dark, 2 = white, 3 = red. The front of a train shows white, its tail red.
+        // lamps: 0 = not a lamp, 1 = dark, 2 = white, 3 = red. The front of a train shows white, its tail red. State 3 has the headlights off and leaves the light bar on.
         float state = code > 3.5 ? both.y : both.x, kind = code > 3.5 ? code - 3.0 : code;
-        vFx = vec3(fx.xy, code < 0.5 ? 0.0 : state == 1.0 && kind != 2.0 ? 2.0 : state == 2.0 && kind != 1.0 ? 3.0 : 1.0);
+        vFx = vec3(fx.xy, code < 0.5 ? 0.0 : (state == 1.0 && kind != 2.0) || (state == 3.0 && kind == 3.0) ? 2.0 : state == 2.0 && kind != 1.0 ? 3.0 : 1.0);
         vAt = (modelMatrix * carAt).xyz; vOut = mat3(modelMatrix) * carN;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', 'varying vec3 vFx; varying vec3 vAt; varying vec3 vOut; varying float vDeep; uniform vec3 eye, sky, rim, land; uniform float night;\n#include <common>')
       .replace('#include <opaque_fragment>', `
