@@ -8,7 +8,7 @@ const LIGHT = {
   paper: '#eaf0ef', sheet: '#f8fbfa', ink: '#14242c', ink2: '#2c4049', label: '#3c5059', muted: '#4c5f67', off: '#7d9097', ghost: '#6b7c84', now: '#b4122f', blue: '#1c63ad', man: '#0b7a55', est: '#c89b3c',
   rules: ['#9fb3b8', '#bccbcd', '#d5e0e0', '#e8eeee'], stops: ['#b4c4c7', '#e1e9e9'], bar: ['#9fb3b8', '#c6d3d5', '#dde6e6'], area: 'rgba(28,99,173,.16)', night: 'rgba(34,52,78,.17)',
   halo: 'rgba(234,240,239,.95)', numHalo: 'rgba(255,255,255,.92)', plate: 'rgba(248,251,250,.95)', plateDim: 'rgba(248,251,250,.85)', plateTrack: 'rgba(234,240,239,.9)', edge: '#93a6ac', dot: '#fff', dotRing: '#52666f', onKind: '#fff', spriteEdge: '#fff',
-  map: { paper: '#eaf0ef', wood: '#dde9e2', water: '#d3dfe3', road: '#f8fbfa', building: '#dbe3e3', county: '#b9c6ca', rail: '#52666f' },
+  map: { paper: '#ebf0ec', wood: '#cfe0cd', grass: '#dcebd3', farm: '#e6eedb', sand: '#efe9d8', town: '#e8ebea', shade: '#7f9a92', water: '#c3dbe6', road: '#fbfcfb', building: '#d9e0df', county: '#b9c6ca', rail: '#52666f' },
   kinds: Object.fromEntries(KINDS.map((k) => [k.id, k.paint])) as Record<string, string>, light: 1,
 };
 type Palette = typeof LIGHT;
@@ -16,7 +16,7 @@ const DARK: Palette = {
   paper: '#0f1a1f', sheet: '#16242b', ink: '#dce7e9', ink2: '#c3d2d6', label: '#aebfc5', muted: '#98abb2', off: '#6e8189', ghost: '#7d9097', now: '#ff7b8c', blue: '#7fb2ea', man: '#5cc79c', est: '#d9a94a',
   rules: ['#40565e', '#31454d', '#26383f', '#1d2d33'], stops: ['#3a4f57', '#203138'], bar: ['#4a5f67', '#33464e', '#263840'], area: 'rgba(127,178,234,.18)', night: 'rgba(0,0,0,.36)',
   halo: 'rgba(15,26,31,.92)', numHalo: 'rgba(15,26,31,.88)', plate: 'rgba(22,36,43,.95)', plateDim: 'rgba(22,36,43,.85)', plateTrack: 'rgba(15,26,31,.9)', edge: '#4d636c', dot: '#16242b', dotRing: '#9fb3b8', onKind: '#0f1a1f', spriteEdge: '#0f1a1f',
-  map: { paper: '#0f1a1f', wood: '#13231f', water: '#0a2733', road: '#22343b', building: '#1c2c32', county: '#3a4e56', rail: '#8ea3ab' },
+  map: { paper: '#0f1a1f', wood: '#13251f', grass: '#14261f', farm: '#13211f', sand: '#1b2424', town: '#121f24', shade: '#02080b', water: '#0a2938', road: '#22343b', building: '#1c2c32', county: '#3a4e56', rail: '#8ea3ab' },
   kinds: { emu3000: '#ee5a70', tilting: '#e3aaf8', tzechiang: '#ffb15e', chukuang: '#a9852c', fastlocal: '#5ddcae', local: '#4a8be4', other: '#95a5ad' }, light: 0.8,
 };
 const KEY = 'tra-theme', media = matchMedia('(prefers-color-scheme: dark)'), heard: ((dark: boolean) => void)[] = [];

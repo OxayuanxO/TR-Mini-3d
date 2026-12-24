@@ -5,6 +5,7 @@ import type { Data, Kind, Run } from './data.ts';
 import type { LiveSource, LiveState } from './live.ts';
 import type { Micro } from './micro.ts';
 import type { LiveControl } from './livepanel.ts';
+import type { Relief } from './relief.ts';
 import type { Sky } from './sky.ts';
 import type { Crossing } from '../../shared/crossing.ts';
 
@@ -15,6 +16,8 @@ export interface App {
   control: LiveControl;
   /** Day and night on the map. */
   sky: Sky;
+  /** Hills and houses of the base map. */
+  relief: Relief;
   /** Old timetable drawn half transparent beside the current one; only valid while the clock shows `date`. */
   ghost: { date: string; runs: Run[] } | null;
   selected: string | null; follow: boolean; hidden: Set<Kind>;

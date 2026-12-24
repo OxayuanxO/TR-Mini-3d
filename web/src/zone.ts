@@ -1,7 +1,8 @@
 // One station's rail data in a form the 3D view can walk along: edges, half routes (station to hand-over point) and whole legs.
 import { getJson } from './http.ts';
+import { bend, turnouts, type Turnout } from './track/turnout.ts';
 
-type P3 = [number, number, number];
+export type P3 = [number, number, number];
 /** How far the space beside an underground track reaches at `s` metres: up to 0 the next track (halfway), 1 a wall, 2 a platform, 3 the next track with columns between. */
 export type Limit = [s: number, d: number, kind: number];
 /** Underside of a cut-and-cover box above the rails, in metres. */
@@ -17,7 +18,7 @@ export interface StationFile {
   platforms: { ref: string | null; /** Number deduced, not mapped. */ est?: true; /** Short leftover piece beside a platform that already has a label. */ scrap?: true; /** Metres added to what the map data draws, so that the trains that stop here fit: an estimate. */ add?: number; /** Metres by which measuring it on aerial photographs changed its length. */ fix?: number; src: 'osm' | 'photo' | 'synthetic'; z: number; len: number; p: [number, number][]; /** Walls behind an underground platform. */ b?: [number, number][][] }[];
   in: Record<string, Record<string, RouteRow>>; out: Record<string, Record<string, RouteRow>>;
   switches: { p: [number, number]; z: number; stem: number; legs: number[]; osm: boolean }[];
-  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; /** 0 where the wire ends at that end of the track with nothing to hold it, so that the page stops it at the last support. */ h?: [number, number]; /** Level crossings: which, and where along the track. */ x?: [number, number][]; p: P3[] }>;
+  edges: Record<string, { c: string; t: 'g' | 'b' | 't'; /** What a bridge looks like: a short span between two girders, a girder bridge on piers, a city viaduct. */ g?: 's' | 'r' | 'v'; inf?: 1; w?: { k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** 1 = a mouth at the start, 2 = at the end. */ m?: number }; /** Overhead line: where masts hold it and how far off the middle, in turn, 0.1 m; and the height of the messenger wire at both ends, cm. */ k?: number[]; n?: [number, number]; /** 0 where the wire ends at that end of the track with nothing to hold it, so that the page stops it at the last support. */ h?: [number, number]; /** Level crossings: which, and where along the track. */ x?: [number, number][]; p: P3[] }>;
   over?: Row[];
 }
 /** Mercator coordinates in 0..1, as used by the map's custom layers. */
@@ -58,6 +59,7 @@ export class Zone {
   f: StationFile;
   u: number;
   edges = new Map<number, Line>(); /** For each track below the ground, what is over it from where to where. */ roof = new Map<number, Roof>();
+  /** The switches with the curves of their tracks, and where each of them lies: by the track that leaves it. */ turnouts: Turnout[] = []; private leaves = new Map<number, { t: Turnout; leg: number }>();
   private halves = new Map<string, Half | null>();
   private turn = new Map<string, [number, number]>();
   constructor(f: StationFile) {
@@ -69,11 +71,17 @@ export class Zone {
       for (let i = 1; i < l.cum.length; i++) { const n = low(i) < 0 ? 2 : 3; if (n === k) continue; const x = l.cum[i - 1] + ((l.cum[i] - l.cum[i - 1]) * low(i - 1)) / (low(i - 1) - low(i)); out.push([s, x, k]); s = x; k = n; }
       out.push([s, l.len, k]); this.roof.set(+id, out.filter((x) => x[1] - x[0] > 0.05));
     }
+    const heading = (state: number): number | null => { const l = this.edges.get(state >> 1); if (!l || l.len < 0.5) return null; const d = Math.min(9, l.len), a = at(l, state & 1 ? l.len : 0, [0, 0, 0]), b = at(l, state & 1 ? l.len - d : d, [0, 0, 0]); return Math.atan2(a[1] - b[1], b[0] - a[0]); };
+    this.turnouts = turnouts(f.switches, heading, (state) => this.edges.get(state >> 1)?.len ?? 0);
+    for (const t of this.turnouts) t.legs.forEach((l, leg) => this.leaves.set(l.state, { t, leg }));
     f.switches.forEach((s, i) => s.legs.forEach((leg, k) => { this.turn.set(`${s.stem ^ 1}>${leg}`, [i, k]); this.turn.set(`${leg ^ 1}>${s.stem}`, [i, k]); }));
   }
+  /** The curve a track runs in where it leaves a switch: how far it turns, and over how many metres. */
+  curve(state: number): { turn: number; reach: number } | null { const x = this.leaves.get(state); return x ? { turn: x.t.legs[x.leg].turn, reach: x.t.reach } : null; }
   private walk(states: number[], from: number, to: number): { pts: P3[]; sw: Half['sw']; cx: Half['cx']; roof: Roof } {
     const pts: P3[] = [], sw: Half['sw'] = [], cx: Half['cx'] = [], roof: Roof = [], ran: number[] = [];
     let run = 0;
+    const turns: { at: number; turn: number; reach: number }[] = [];
     states.forEach((s, i) => {
       const e = this.edges.get(s >> 1)!, a = i === 0 ? from : s & 1 ? e.len : 0, b = i === states.length - 1 ? to : s & 1 ? 0 : e.len, lo = Math.min(a, b), hi = Math.max(a, b), mid: P3[] = [];
       for (let k = 0; k < e.cum.length; k++) if (e.cum[k] > lo + 0.01 && e.cum[k] < hi - 0.01) mid.push([e.p[k * 3], e.p[k * 3 + 1], e.p[k * 3 + 2]]);
@@ -84,12 +92,24 @@ export class Zone {
       run += hi - lo;
       const t = i < states.length - 1 && this.turn.get(`${s}>${states[i + 1]}`);
       if (t) sw.push({ at: run, i: t[0], leg: t[1] });
+      if (t) { const away = this.curve(states[i + 1]), back = this.curve(s ^ 1); if (away && Math.abs(away.turn) > 1e-4) turns.push({ at: run, ...away }); else if (back && Math.abs(back.turn) > 1e-4) turns.push({ at: run, turn: -back.turn, reach: back.reach }); }
     });
+    for (const c of turns) this.round(pts, ran, c.at, c.turn, c.reach);
     // Places along an edge are in the metres of the rail data, places along a route in those of the map, up to 0.5 % apart: over the
     // kilometres to the next station that leaves the last stretch, half way between two stations, without its roof.
     const map = [0]; for (let k = 1; k < pts.length; k++) map.push(map[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]) / this.u);
     const to_ = (s: number) => { let k = 1; while (k < ran.length - 1 && ran[k] < s) k++; const d = ran[k] - ran[k - 1]; return ran.length < 2 ? s : map[k - 1] + (d > 1e-6 ? Math.min(1, Math.max(0, (s - ran[k - 1]) / d)) : 0) * (map[k] - map[k - 1]); };
     return { pts, sw: sw.map((x) => ({ ...x, at: to_(x.at) })), cx: cx.map((x) => ({ ...x, at: to_(x.at) })), roof: roof.map(([a, b, k]) => [to_(a), to_(b), k]) };
+  }
+  /** Puts the points of a route around a switch on the curve its rails run in. Seen the other way a left turn is a right turn, so it does not matter which way the route goes. */
+  private round(pts: P3[], ran: number[], at_: number, turn: number, reach: number) {
+    for (let d = -reach; d <= reach + 0.01; d += reach / 6) { // enough points to bend
+      const r = at_ + d; let k = 1; while (k < ran.length - 1 && ran[k] < r) k++; if (r <= ran[0] + 0.05 || r >= ran[ran.length - 1] - 0.05 || Math.abs(ran[k] - r) < 0.05 || Math.abs(ran[k - 1] - r) < 0.05) continue;
+      const t = (r - ran[k - 1]) / (ran[k] - ran[k - 1]), a = pts[k - 1], b = pts[k]; ran.splice(k, 0, r); pts.splice(k, 0, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+    }
+    const from = Math.max(0, ran.findIndex((r) => r > at_ - reach)), to = ran.findLastIndex((r) => r < at_ + reach), move: [number, number][] = [];
+    for (let k = from; k <= to; k++) { let i = k, j = k; while (i > 0 && ran[k] - ran[i] < 1) i--; while (j < ran.length - 1 && ran[j] - ran[k] < 1) j++; const dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1], l = Math.hypot(dx, dy) || 1, off = bend(turn, reach, ran[k] - at_) * this.u; move.push([(dy / l) * off, (-dx / l) * off]); }
+    move.forEach(([x, y], i) => { const p = pts[from + i]; pts[from + i] = [p[0] + x, p[1] + y, p[2]]; });
   }
   half(way: 'in' | 'out', nb: string, track: number): Half | null {
     const key = `${way}${nb}/${track}`, hit = this.halves.get(key);
@@ -131,3 +151,5 @@ export class Zones {
     return leg;
   }
 }
+/** Metres east/north/up around a point, so that GPU numbers stay small. */
+export class Origin { x: number; y: number; u: number; constructor(lon: number, lat: number) { this.x = mx(lon); this.y = my(lat); this.u = unit(lat); } local(p: P3): P3 { return [(p[0] - this.x) / this.u, -(p[1] - this.y) / this.u, p[2]]; } }

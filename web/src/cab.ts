@@ -23,7 +23,6 @@ function dial() {
 export class Cab {
   run: Run | null = null;
   private app: App; private look = { yaw: 0, tilt: 0, held: false, at: 0 }; private last = 0; private gone = 0;
-  private town = ''; private shut = false;
   private gauge = dial(); private speed = h('b.no.kmh', {}); private title = h('p.cab-title', {}); private next = h('p.cab-next', {}); private away = h('p.cab-away', {}); private state = h('p.cab-state', { role: 'status' }); private then = h('p.cab-then', {}); private track = h('div.cab-track', {});
   el = h('section.cab', { hidden: true, 'aria-label': '駕駛室' }, h('div.cab-speed', {}, this.gauge.el as unknown as Node, h('p', {}, this.speed, h('span', {}, '公里／時'), basis('estimate'))), h('div.cab-info', {}, this.title, this.next, this.away, this.track, this.then, this.state),
     h('div.cab-keys', {}, h('button.primary', { type: 'button', onclick: () => this.leave() }, '離開駕駛室'), h('p', {}, '拖曳可轉頭看兩側')));
@@ -60,12 +59,8 @@ export class Cab {
     const reach = Math.max(12, Math.min(90, EYE / Math.tan(Math.max(0.03, down)))), aim = new LngLat(eye[0] + (Math.sin(heading) * reach) / (111320 * cos), eye[1] + (Math.cos(heading) * reach) / 110800), high = EYE + z;
     map.jumpTo({ ...map.calculateCameraOptionsFromTo(new LngLat(eye[0], eye[1]), high, aim, high - Math.tan(Math.max(0.03, down)) * reach), padding: { top: 0, bottom: 0, left: 0, right: 0 } });
   }
-  /** Houses beside the line ahead. Those the tracks run through (stations, mostly) are left out, or they would block the view. */
-  private houses(a: Active | null, deep: boolean) {
-    const { map } = this.app; if (!map.getLayer('building-3d')) return; const show = !!a && !deep; if (show !== this.shut) { this.shut = show; map.setLayoutProperty('building-3d', 'visibility', show ? 'visible' : 'none'); } if (!a) { this.town = ''; return; }
-    const { calls } = a.run.train, i = a.where.kind === 'run' ? a.where.from : a.where.at, key = `${a.run.key}${i}`; if (key === this.town) return; this.town = key;
-    const line = calls.slice(Math.max(0, i - 1), i + 3).flatMap((c, k, l) => (k ? [this.app.data.net.section.get(`${l[k - 1].c}>${c.c}`)!.s.p] : [])); map.setFilter('building-3d', ['>', ['distance', { type: 'MultiLineString', coordinates: line }], 13] as never);
-  }
+  /** Houses beside the line, see relief.ts. */
+  private houses(a: Active | null, deep: boolean) { this.app.relief?.update(a, deep, false); }
   /** Fills in the dashboard, five times a second. */
   tick() {
     const { app, run } = this; if (!run) return; const a = app.data.active(app.clock.date, app.clock.sec, app.delayOf).find((x) => x.run.key === run.key), { calls } = run.train, last = calls.at(-1)!;

@@ -7,7 +7,8 @@ import { CLEAR, closed as shutFor, half, LEAD, LEAD_KEPT, type Crossing } from '
 import { Gates, type Shut } from './crossing/gates.ts';
 import type { Active, Data, Kind, Run } from './data.ts';
 import { kindInfo } from './data.ts';
-import { at, roofAt, mx, my, unit, Zones, type Half, type Leg, type Line, type Zone } from './zone.ts';
+import { Builder } from './builder.ts';
+import { at, roofAt, mx, my, Origin, unit, Zones, type Half, type Leg, type Line, type Zone } from './zone.ts';
 import { depot } from './cars/depot.ts';
 import { Fleet } from './cars/fleet.ts';
 import { Lamps } from './cars/lamps.ts';
@@ -18,6 +19,11 @@ import { setNight } from './cars/material.ts';
 import { Signs } from './signs.ts';
 import { DOOR_TIME, faces, hasStaff, standAt, standing, WARN, warns, type Face } from './platform.ts';
 import { STOCK, type Lod } from './cars/stock.ts';
+import { Decks } from './track/deck.ts';
+import { stones, Track } from './track/near.ts';
+import { part } from './track/mid.ts';
+import type { Faces, Station } from './station/build.ts';
+import { Trees } from './trees.ts';
 import type { Rolling } from './rolling.ts';
 import type { Course } from './course.ts';
 
@@ -31,52 +37,14 @@ const DEPTH = 0.97;
 export const microMix = (z: number) => Math.max(0, Math.min(1, (z - MICRO_ZOOM) / 0.7));
 export interface Shown { a: Active; head: P3; mid: P3; tail: P3; code: string | null; track: number; len: number; /** How far its doors are open, 0 to 1. */ doors: number; /** Any point of the train, in metres from its rear. */ along: (d: number, o: P3) => P3 }
 
-type Paint = 'bed' | 'rail' | 'plat' | 'wall' | 'lid' | 'tube';
+type Paint = 'roof' | 'stone' | 'bed' | 'rail' | 'plat' | 'wall' | 'lid' | 'tube';
 /** Walls below the ground are seen from the track side only, so the near one never hides the trains. */
 const INNER = FrontSide;
 /** Side of the squares the overhead line is drawn in, metres. */
 const SQUARE = 400;
-const BED = { m: '#b9bdb8', s: '#c6c9c2', c: '#b9bdb8', y: '#d2d4cd', p: '#d2d4cd' } as Record<string, string>;
-export class Builder {
-  pos: number[] = []; col: number[] = []; uv: number[] = []; nor: number[] = []; idx: number[] = [];
-  private c = new Color();
-  /** Flat band along a line. `off` shifts it sideways (left positive). */
-  ribbon(l: Line, o: Origin, w: number, dz: number, hex: string, off = 0, from = 0, to = l.len) {
-    const pts: { p: P3; s: number }[] = [{ p: at(l, from, [0, 0, 0]), s: from }];
-    for (let i = 0; i < l.cum.length; i++) if (l.cum[i] > from + 0.05 && l.cum[i] < to - 0.05) pts.push({ p: [l.p[i * 3], l.p[i * 3 + 1], l.p[i * 3 + 2]], s: l.cum[i] });
-    pts.push({ p: at(l, to, [0, 0, 0]), s: to });
-    const q = pts.map(({ p }) => o.local(p)), base = this.pos.length / 3;
-    this.c.set(hex);
-    q.forEach((p, i) => {
-      const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;
-      for (const k of [off + w, off - w]) { this.pos.push(p[0] + nx * k, p[1] + ny * k, p[2] + dz); this.nor.push(0, 0, 1); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(k === off + w ? 0 : 1, pts[i].s / 2.6); }
-      if (i) { const n = base + i * 2; this.idx.push(n - 2, n - 1, n, n - 1, n + 1, n); }
-    });
-  }
-  quad(a: number[], b: number[], c: number[], d: number[], hex: string, uv?: number[]) {
-    const n = this.pos.length / 3, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], k = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...k) || 1;
-    this.c.set(hex);
-    for (const [i, p] of [a, b, c, d].entries()) { this.pos.push(p[0], p[1], p[2]); this.nor.push(k[0] / l, k[1] / l, k[2] / l); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(uv?.[i * 2] ?? 0, uv?.[i * 2 + 1] ?? 0); }
-    this.idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
-  }
-  slab(ring: number[][], z: number, h: number, top: string, side: string) {
-    if (ring.length > 2 && Math.hypot(ring[0][0] - ring.at(-1)![0], ring[0][1] - ring.at(-1)![1]) < 0.01) ring = ring.slice(0, -1);
-    const n = this.pos.length / 3;
-    this.c.set(top);
-    for (const p of ring) { this.pos.push(p[0], p[1], z + h); this.nor.push(0, 0, 1); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(0, 0); }
-    for (const t of ShapeUtils.triangulateShape(ring.map((p) => new Vector2(p[0], p[1])), [])) this.idx.push(n + t[0], n + t[1], n + t[2]);
-    ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length]; this.quad([a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], z + h], [a[0], a[1], z + h], side); });
-  }
-  mesh(m: Material): Mesh | null {
-    if (!this.idx.length) return null;
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2)); g.setIndex(this.idx);
-    return new Mesh(g, m);
-  }
-}
-/** Metres east/north/up around a point, so that GPU numbers stay small. */
-export class Origin { x: number; y: number; u: number; constructor(lon: number, lat: number) { this.x = mx(lon); this.y = my(lat); this.u = unit(lat); } local(p: P3): P3 { return [(p[0] - this.x) / this.u, -(p[1] - this.y) / this.u, p[2]]; } }
+/** From this zoom on, rails, sleepers and turnouts are drawn in full. */
+const NEAR = 17.6;
+const BED = { m: '#b7afa4', s: '#bbb3a8', c: '#b7afa4', y: '#beb6ab', p: '#beb6ab' } as Record<string, string>;
 
 const ballast = () => {
   const c = document.createElement('canvas'); c.width = 64; c.height = 64;
@@ -84,7 +52,7 @@ const ballast = () => {
   g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64);
   let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 900; i++) { const v = 200 + Math.floor(r() * 55); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(r() * 64, r() * 64, 2, 2); }
-  g.fillStyle = '#8d9290'; for (let i = 0; i < 4; i++) g.fillRect(8, i * 16 + 4, 48, 6); // four sleepers per 2.6 m
+  g.fillStyle = '#a49f98'; for (let i = 0; i < 4; i++) g.fillRect(11, i * 16 + 5, 42, 5); // four sleepers per 2.6 m
   const t = new CanvasTexture(c); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8; t.colorSpace = SRGBColorSpace;
   return t;
 };
@@ -96,8 +64,8 @@ const ribbonPaint = (opacity: number) => {
   m.customProgramCacheKey = () => 'ribbon'; return m;
 };
 
-interface Tongue { pos: number; want: number; locked: boolean; angles: number[]; p: P3 }
-interface Drawn { /** Outline of everything below the ground, in metres: west, south, east, north. */ reach: [number, number, number, number]; zone: Zone; o: Origin; group: Group; under: Group; tongues: Tongue[]; mesh: InstancedMesh | null; dirty: boolean; /** Platform edges, and the unlit lamps standing on them. */ faces: Face[]; posts: Mesh[]; /** The overhead line, in squares that are only drawn when near enough. */ line: { x: number; y: number; on: Object3D[] }[]; /** Wires in hill tunnels, for the cab. */ pipe: Object3D | null }
+interface Tongue { key: string; pos: number; want: number; locked: boolean; angles: number[]; p: P3 }
+interface Drawn { /** Outline of everything below the ground, in metres: west, south, east, north. */ reach: [number, number, number, number]; zone: Zone; o: Origin; group: Group; under: Group; tongues: Tongue[]; mesh: InstancedMesh | null; dirty: boolean; /** Rails and turnouts, in detail when near. */ track: Track; /** What stands on the platforms. */ station: Station | null; /** Platform edges, and the unlit lamps standing on them. */ faces: Face[]; posts: Mesh[]; /** The overhead line, in squares that are only drawn when near enough. */ line: { x: number; y: number; on: Object3D[] }[]; /** Wires in hill tunnels, for the cab. */ pipe: Object3D | null }
 interface Span { leg: Leg | null; rev: boolean }
 /** A train at crossing `i`, on its way from call `j`: when it starts the alarm and when it is clear, on its own clock; `up` = towards the left of the road. */
 export interface Meet { i: number; j: number; on: number; off: number; up: boolean }
@@ -147,8 +115,8 @@ export class Micro implements CustomLayerInterface {
     this.renderer = new WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
     this.renderer.autoClear = false;
     this.scene.add(this.ambient, this.sun);
-    const tex = ballast(), make = (o: number) => { const x = o < 1 ? { transparent: true, opacity: o, depthWrite: false } : {}; return { bed: new MeshLambertMaterial({ map: tex, vertexColors: true, side: DoubleSide, ...x }), rail: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), plat: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), wall: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), lid: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), tube: new MeshBasicMaterial({ vertexColors: true, ...x }) }; };
-    this.solid = make(1); this.ghost = make(0.22); this.faint = make(0.5); this.dark = { bed: inTunnel(tex), rail: inTunnel(null), plat: inTunnel(null), wall: inTunnel(null, INNER), lid: inTunnel(null, INNER), tube: inTunnel(null, DoubleSide, true) }; this.tongueMat = new MeshBasicMaterial({ color: '#ffffff' });
+    const tex = ballast(), heap = stones(), make = (o: number) => { const x = o < 1 ? { transparent: true, opacity: o, depthWrite: false } : {}; return { roof: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, transparent: true, opacity: 0.3 * o, depthWrite: false }), stone: new MeshLambertMaterial({ map: heap, vertexColors: true, side: DoubleSide, ...x }), bed: new MeshLambertMaterial({ map: tex, vertexColors: true, side: DoubleSide, ...x }), rail: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), plat: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), wall: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), lid: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), tube: new MeshBasicMaterial({ vertexColors: true, ...x }) }; };
+    this.solid = make(1); this.ghost = make(0.22); this.faint = make(0.5); this.dark = { roof: inTunnel(null), stone: inTunnel(heap), bed: inTunnel(tex), rail: inTunnel(null), plat: inTunnel(null), wall: inTunnel(null, INNER), lid: inTunnel(null, INNER), tube: inTunnel(null, DoubleSide, true) }; this.tongueMat = new MeshBasicMaterial({ color: '#ffffff' });
   }
   private sun = new DirectionalLight('#ffffff', 2.1); private ambient = new AmbientLight('#ffffff', 1.75); private lamps = new Lamps(this.scene); private night = 0; private full = { sun: 2.1, sky: 1.75 };
   /** Lights the scene for a moment of the day: the sun where it stands, its colour when low, a blue half-dark at night with lamps and platforms lit. */
@@ -162,6 +130,8 @@ export class Micro implements CustomLayerInterface {
     const o = new Origin(z.f.base[0], z.f.base[1]), group = new Group(), under = new Group();
     const shell: Shell = { walls: new Builder(), lid: new Builder(), lamps: new Builder(), ramp: new Builder(), gate: new Builder(), street: new Builder(), hill: new Builder() }, low = { bed: new Builder(), rail: new Builder() }, squares = new Map<string, { x: number; y: number; b: Builder; w: Wires }>(), pipe = { w: new Wires() };
     const square = (p: number[]) => { const i = Math.floor(p[0] / SQUARE), j = Math.floor(p[1] / SQUARE), k = `${i},${j}`; return squares.get(k) ?? squares.set(k, { x: (i + 0.5) * SQUARE, y: (j + 0.5) * SQUARE, b: new Builder(), w: new Wires() }).get(k)!; };
+    const mine = new Set([...z.edges].filter(([id, l]) => !this.owned.has(id) && l.len >= 0.1).map(([id]) => id)), track = new Track(z, o, (id) => mine.has(id)), rings = z.f.platforms.map((p) => ({ ring: p.p.map(([lon, lat]) => o.local([mx(lon), my(lat), p.z])), z: p.z })), decks = new Decks(z, track.mids, rings), ground = new Map<string, Builder>();
+    const under_ = (p: number[]) => { const k = `${Math.floor(p[0] / SQUARE)},${Math.floor(p[1] / SQUARE)}`; return ground.get(k) ?? ground.set(k, new Builder()).get(k)!; };
     for (const deep of [false, true]) {
       const bed = new Builder(), rail = new Builder(), plat = new Builder();
       for (const [id, l] of z.edges) {
@@ -170,23 +140,19 @@ export class Micro implements CustomLayerInterface {
         this.owned.add(id); lay(z, id, l, o, shell); wires(z, id, l, o, deep ? () => pipe : square);
         const ramp = z.roof.get(id)?.find((x) => x[2] === 3), pieces: [number, number, Builder, Builder][] = ramp ? [[0, ramp[0], bed, rail], [ramp[0], ramp[1], low.bed, low.rail], [ramp[1], l.len, bed, rail]] : [[0, l.len, bed, rail]], slab = e.w?.k === 'box';
         for (const [from, to, on, steel] of pieces) if (to - from > 0.05) {
-          on.ribbon(l, o, slab ? 1.3 : 1.55, 0.06 + (e.c === 'm' ? 0.03 : 0), e.inf ? '#e8c987' : slab ? '#a3a59f' : BED[e.c], 0, from, to);
-          for (const s of [0.5335, -0.5335]) steel.ribbon(l, o, 0.075, 0.3, e.c === 'm' || e.c === 's' || e.c === 'c' ? '#4d5a60' : '#7f8a8d', s, from, to);
+          on.band(part(track.mids.of(id), from, to), slab ? 1.3 : 1.55, 0.06 + (e.c === 'm' ? 0.03 : 0), e.inf ? '#e8c987' : slab ? '#a3a59f' : BED[e.c]); track.far(id, from, to, steel);
         }
-        if (e.t === 'b') for (let s = 0; s < l.len; s += 12) { // deck edges and piers under elevated track
-          const p = o.local(at(l, s, [0, 0, 0])), q = o.local(at(l, Math.min(l.len, s + 12), [0, 0, 0])), dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy) || 1, nx = (-dy / d) * 2.1, ny = (dx / d) * 2.1;
-          for (const k of [1, -1]) plat.quad([p[0] + nx * k, p[1] + ny * k, p[2] - 1.3], [q[0] + nx * k, q[1] + ny * k, q[2] - 1.3], [q[0] + nx * k, q[1] + ny * k, q[2] + 0.25], [p[0] + nx * k, p[1] + ny * k, p[2] + 0.25], '#d5dad6');
-          if (p[2] > 3 && s % 24 === 0) plat.slab([[p[0] - 0.8, p[1] - 0.8], [p[0] + 0.8, p[1] - 0.8], [p[0] + 0.8, p[1] + 0.8], [p[0] - 0.8, p[1] + 0.8]], 0, p[2] - 1.2, '#c3cac6', '#c3cac6');
-        }
+        decks.lay(id, under_); if (e.t !== 't') track.farGround(id, bed, BED[e.c]);
       }
+      track.farPoints((p) => (z.f.edges[p.t.stem >> 1].t === 't' ? (deep ? rail : null) : deep ? null : z.roof.get(p.t.stem >> 1)?.some((x) => x[2] === 3) ? low.rail : rail));
       for (const p of z.f.platforms) {
         if (p.z < -1 !== deep) continue;
         const ring = p.p.map(([lon, lat]) => o.local([mx(lon), my(lat), p.z])), made = p.src === 'synthetic';
-        plat.slab(ring, p.z - (p.z > 1 ? 0.6 : 0), 1.15 + (p.z > 1 ? 0.6 : 0), made ? '#ead9ae' : '#cdd5cf', made ? '#b9a473' : '#93a09e');
+        const low = p.z > 2 ? 1.6 : 0; plat.slab(ring, p.z - low, 1.15 + low, made ? '#e6dabb' : '#cfcec7', made ? '#b9a98a' : '#a3a29a');
         const edge: Line = { p: new Float64Array(p.p.flatMap(([lon, lat]) => [mx(lon), my(lat), p.z])), cum: new Float64Array(p.p.length), len: 0 };
         for (let i = 1; i < p.p.length; i++) edge.cum[i] = edge.cum[i - 1] + Math.hypot(ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]);
         edge.len = edge.cum[edge.cum.length - 1];
-        plat.ribbon(edge, o, 0.16, 1.18, made ? '#c89b3c' : '#f0b91f'); if (p.b) hall(p, z.f.axis, o, shell);
+        plat.ribbon(edge, o, 0.17, 1.165, made ? '#efe5c9' : '#e6e5df'); if (p.b) hall(p, z.f.axis, o, shell);
       }
       const parts: ['bed' | 'rail' | 'plat', Builder][] = [['bed', bed], ['rail', rail], ['plat', plat]];
       for (const [k, b] of parts) { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData.k = k; (deep ? under : group).add(m); } }
@@ -195,10 +161,10 @@ export class Micro implements CustomLayerInterface {
     add(shell.walls, 'wall', under); add(shell.lid, 'lid', under, { inside: true }); add(shell.lamps, 'tube', under); add(shell.ramp, 'wall', group, { keep: true }); add(shell.gate, 'wall', group, { keep: true, inside: true }); add(low.bed, 'bed', group, { keep: true }); add(low.rail, 'rail', group, { keep: true });
     for (const [b, mark] of [[shell.street, 'street'], [shell.hill, 'hill']] as const) { const m = b.mesh(this.street); if (m) { m.frustumCulled = false; m.renderOrder = -40; m.userData = { [mark]: true }; group.add(m); } }
     // Switch tongues: a pointer that swings to the leg that is set.
-    const tongues = z.f.switches.map((s): Tongue => {
+    const tongues = z.f.switches.map((s): Tongue => { // the pointer is for a view from further off; close by the real tongues move (track/near.ts)
       const p = o.local([mx(s.p[0]), my(s.p[1]), s.z]);
       const angles = s.legs.map((leg) => { const l = z.edges.get(leg >> 1), q = l ? o.local(at(l, leg & 1 ? Math.max(0, l.len - 14) : Math.min(l.len, 14), [0, 0, 0])) : p; return Math.atan2(q[1] - p[1], q[0] - p[0]); });
-      return { pos: 0, want: 0, locked: false, angles, p };
+      return { key: `${s.stem}`, pos: 0, want: 0, locked: false, angles, p };
     });
     let mesh: InstancedMesh | null = null;
     if (tongues.length) {
@@ -206,7 +172,11 @@ export class Micro implements CustomLayerInterface {
       mesh = new InstancedMesh(b.mesh(this.tongueMat)!.geometry, this.tongueMat, tongues.length); mesh.frustumCulled = false; group.add(mesh);
     }
     // Lamps on the platforms, unlit: red glass in the floor, and a post with the departure light at the end trains leave from.
-    const edges = faces(z, (p) => o.local(p)), posts: Mesh[] = [], disc = (p: P3, r: number): number[][] => Array.from({ length: 6 }, (_, i) => [p[0] + r * Math.cos((i * Math.PI) / 3), p[1] + r * Math.sin((i * Math.PI) / 3)]);
+    const edges = faces(z, (p) => o.local(p)); for (const deep of [false, true]) { // the yellow band for the blind, a step in from the edge
+      const b = new Builder(); for (const f of edges) if (z.f.platforms[f.plat].z < -1 === deep) for (let i = 1; i < f.spots.length; i++) { const [p, q] = [f.spots[i - 1], f.spots[i]], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d > 7.5 || d < 0.1) continue; const n = [(-(q[1] - p[1]) / d) * f.side, ((q[0] - p[0]) / d) * f.side], at_ = (a: number[], y: number) => [a[0] + n[0] * y, a[1] + n[1] * y, a[2] + 0.018]; b.quad(at_(p, 0.42), at_(q, 0.42), at_(q, 0.75), at_(p, 0.75), '#e8b02c'); }
+      const m = b.mesh(this.solid.plat); if (m) { m.frustumCulled = false; m.userData.k = 'plat'; (deep ? under : group).add(m); }
+    }
+    const posts: Mesh[] = [], disc = (p: P3, r: number): number[][] => Array.from({ length: 6 }, (_, i) => [p[0] + r * Math.cos((i * Math.PI) / 3), p[1] + r * Math.sin((i * Math.PI) / 3)]);
     for (const deep of [false, true]) {
       const b = new Builder();
       for (const f of edges) {
@@ -220,16 +190,23 @@ export class Micro implements CustomLayerInterface {
       const m = b.mesh(this.solid.rail); if (m) { m.frustumCulled = false; m.userData.k = 'rail'; posts.push(m); (deep ? under : group).add(m); }
     }
     for (const r of z.f.over ?? []) support(z, r, o, square);
+    for (const b of ground.values()) { const m = b.mesh(this.solid.rail); if (m) { m.userData.k = 'rail'; group.add(m); } }
     const line = [...squares.values()].map((q) => { const on: Object3D[] = [], m = q.b.mesh(this.solid.rail), w = q.w.mesh(this.wirePaint); if (m) { m.frustumCulled = false; on.push(m); } if (w) on.push(w); group.add(...on); return { x: q.x, y: q.y, on }; });
     const inner = pipe.w.mesh(this.wirePaint); if (inner) under.add(inner);
     const reach: Drawn['reach'] = [Infinity, Infinity, -Infinity, -Infinity]; for (const m of under.children) if (m instanceof Mesh) { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox!; reach[0] = Math.min(reach[0], b.min.x); reach[1] = Math.min(reach[1], b.min.y); reach[2] = Math.max(reach[2], b.max.x); reach[3] = Math.max(reach[3], b.max.y); }
-    const d: Drawn = { reach, zone: z, o, group, under, tongues, mesh, dirty: true, faces: edges, posts, line, pipe: inner };
+    const d: Drawn = { reach, zone: z, o, group, under, tongues, mesh, dirty: true, track, station: null, faces: edges, posts, line, pipe: inner };
     this.scene.add(group, under); this.gates.lay(z);
     this.drawn.set(z.code, d);
     return d;
   }
   /** Does anything leave this platform edge towards its rear (0) or front (1) end? */
   private leaves(z: Zone, f: Face, end: 0 | 1) { return Object.values(z.f.out).some((t) => t[f.track] && (t[f.track][0] === f.dir) === (end === 1)); }
+  private kit: typeof import('./station/build.ts') | null = null; private asked = false; private signsOn: Faces = new Map(); private lines: { lines: Data['net']['data']['lines']; en: Data['net']['stations'] } | null = null;
+  /** What stands on the platforms comes in a file of its own, once the first station is in sight. */
+  private furnish(d: Drawn): boolean {
+    if (!this.kit) { if (!this.asked) { this.asked = true; void import('./station/build.ts').then((k) => { this.kit = k; this.stale = true; }, () => { this.asked = false; }); } return false; } const { net } = this.data; this.lines ??= { lines: net.data.lines, en: net.stations };
+    d.station = new this.kit.Station(d.zone, d.o, d.faces, d.track.mids, { lines: this.lines, en: this.lines.en }, this.signsOn); d.station.coarse((b, k) => { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData.k = k; if (k === 'roof') m.renderOrder = 4; d.group.add(m); } }); return true;
+  }
   private wirePaint = wirePaint();
   /** The level crossings. */ gates: Gates;
   private signs: Signs; private swing = new Map<string, number>(); /** No flashing for people who asked for less motion. */ private calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -275,7 +252,7 @@ export class Micro implements CustomLayerInterface {
     const list = new Set([near, ...seen.slice(0, 14)]);
     for (const s of [...list]) for (const n of this.data.net.neighbours(s)) list.add(n);
     this.zones.want(list);
-    if (this.drawn.size > 70) { for (const x of this.drawn.values()) { this.scene.remove(x.group, x.under); for (const g of [x.group, x.under]) g.traverse((m) => { if (m instanceof Mesh) m.geometry.dispose(); }); } this.drawn.clear(); this.owned.clear(); this.gates.drop(); }
+    if (this.drawn.size > 70) { for (const x of this.drawn.values()) { x.station?.dispose(); this.scene.remove(x.group, x.under); for (const g of [x.group, x.under]) g.traverse((m) => { if (m instanceof Mesh) m.geometry.dispose(); }); } this.drawn.clear(); this.owned.clear(); this.gates.drop(); }
     this.busy = false;
     for (const s of list) { const z = this.zones.get(s); if (z && !this.drawn.has(s)) { this.build(z); this.busy = true; break; } } // one per frame keeps scrolling smooth
     this.nearest = near; this.nearestKm = d * 111;
@@ -431,7 +408,7 @@ export class Micro implements CustomLayerInterface {
       if (old) { this.ghosts.push({ a, mid }); continue; } // ghosts set no switches
       const rear = path.s - total / 2; this.shown.push({ a, len: total, doors, along: (d, o) => path.at(rear + d, o), head: path.at(path.s + total / 2, [0, 0, 0]), mid, tail: path.at(path.s - total / 2, [0, 0, 0]), code: a.where.kind === 'stop' ? calls[i].c : null, track: a.where.kind === 'stop' ? k[i] : -1 });
       // Switches: set before the train arrives, held until its tail has cleared. The nearest train decides.
-      const v = a.where.kind === 'run' ? a.where.speed : 0, ahead = total / 2 + Math.max(180, v * 45), take = (h: Half, start: number) => { for (const x of h.sw) { const d = start + x.at - path.s; if (d > ahead || d < -total / 2 - 12) continue; const key = `${h.zone.code}/${x.i}`, far = Math.abs(d), old = wants.get(key); if (!old || far < old.d) wants.set(key, { d: far, leg: x.leg }); } };
+      const v = a.where.kind === 'run' ? a.where.speed : 0, ahead = total / 2 + Math.max(180, v * 45), take = (h: Half, start: number) => { for (const x of h.sw) { const d = start + x.at - path.s; if (d > ahead || d < -total / 2 - 12) continue; const key = `${h.zone.f.switches[x.i].stem}`, far = Math.abs(d), old = wants.get(key); if (!old || far < old.d) wants.set(key, { d: far, leg: x.leg }); } };
       const starting = a.where.kind === 'stop' && a.t < calls[i].dep - 40;
       for (const { l, off } of path.legs) { if (starting && off >= 0 && i < calls.length - 1) continue; take(l.a, off); take(l.b, off + l.a.len); }
       if (starting && i > 0) { const l = this.span(a.run, i - 1, k).leg; if (l) { take(l.a, -l.len); take(l.b, -l.len + l.a.len); } }
@@ -439,25 +416,29 @@ export class Micro implements CustomLayerInterface {
     { const u = this.wirePaint.uniforms; u.px.value = this.centreW * this.scale; u.ratio.value = this.map.getPixelRatio(); { const gl = this.renderer.getContext(); u.res.value.set(gl.drawingBufferWidth, gl.drawingBufferHeight); } u.far.value.set(cab ? 0.9 : 1.5, cab ? 2.6 : 5); u.tint.value = 1 + 0.6 * this.night; }
     { const on = zoom > 15 && !this.glass && (gloom < 1 || depth > -2.5), beat = this.calm.matches ? 2 : dt > 0 ? ((Math.floor(performance.now() / 667) & 1) as 0 | 1) : 1; this.gates.draw(origin, (p, r) => this.view(p, r), on ? this.closed(trains, tracksOf, selected, hidden) : new Map(), on, this.thrift, beat); }
     this.light_(trains, tracksOf, selected, hidden, zoom, dt > 0, cab, depth); this.fleet.end(); this.lamps.end(this.scale); if (!cab) this.side?.hide();
-    const col = new Color();
+    const col = new Color(); let built = false;
     for (const d of this.drawn.values()) {
       d.group.position.set((d.o.x - origin.x) / origin.u, -(d.o.y - origin.y) / origin.u, 0); d.group.scale.setScalar(d.o.u / origin.u);
       d.under.position.copy(d.group.position); d.under.scale.copy(d.group.scale); d.group.visible = gloom < 1 || depth > -2.5; { // only what can be in the picture
         const [x0, y0, x1, y1] = sight ? (([x, y]) => [x - 800, y - 800, x + 800, y + 800])(d.o.local(sight.eye)) : (([p, q]) => [p[0], p[1], q[0], q[1]])([d.o.local([mx(b.getWest()), my(b.getSouth()), 0]), d.o.local([mx(b.getEast()), my(b.getNorth()), 0])]), [u0, v0, u1, v1] = d.reach;
         d.under.visible = u0 < x1 + 60 && u1 > x0 - 60 && v0 < y1 + 60 && v1 > y0 - 60; }
-      for (const [g, set] of [[d.group, this.glass && !cab ? this.ghost : this.solid], [d.under, cab ? this.dark : this.glass ? this.solid : this.faint]] as const) for (const o of g.children) if (o instanceof Mesh) { const u = o.userData as { k?: Paint; keep?: boolean; inside?: boolean; street?: boolean; hill?: boolean }; if (u.k) o.material = (u.keep ? this.solid : set)[u.k]; if (u.inside) o.visible = cab; if (u.street) o.visible = cab || !this.glass; if (u.hill) o.visible = cab; }
+      for (const [g, set] of [[d.group, this.glass && !cab ? this.ghost : this.solid], [d.under, cab ? this.dark : this.glass ? this.solid : this.faint]] as const) for (const o of g.children) if (o instanceof Mesh) { const u = o.userData as { face?: boolean; k?: Paint; keep?: boolean; inside?: boolean; street?: boolean; hill?: boolean }; if (u.k) o.material = u.k === 'roof' && cab ? this.solid.plat : (u.keep ? this.solid : set)[u.k]; if (u.face) o.visible = g === d.under ? cab || this.glass : !this.glass;  if (u.inside) o.visible = cab; if (u.street) o.visible = cab || !this.glass; if (u.hill) o.visible = cab; }
       if (d.pipe) d.pipe.visible = cab;
       { // the overhead line: what is near enough to be more than a speck
         const on = cab || (zoom > 15.9 && !this.glass), eye = d.o.local(sight ? sight.eye : [mx(c.lng), my(c.lat), 0]), far = (cab ? 1250 : 650 + 900 * 2 ** (16 - zoom)) / Math.sqrt(this.thrift);
         for (const q of d.line) { const see = on && Math.hypot(q.x - eye[0], q.y - eye[1]) < far + SQUARE * 0.7; for (const m of q.on) m.visible = see; } }
       const [lon, lat] = d.zone.f.base, here = zoom > 17 && lon > b.getWest() - 0.005 && lon < b.getEast() + 0.005 && lat > b.getSouth() - 0.005 && lat < b.getNorth() + 0.005; for (const m of d.posts) m.visible = here;
+      const close = cab || zoom > NEAR; { // rails in detail: around the cab, or what the window shows
+        const eye = d.o.local(sight ? sight.eye : [mx(c.lng), my(c.lat), 0]), size = this.map.getCanvas(), reach = Math.max(70, Math.hypot(size.clientWidth, size.clientHeight) / 2 / this.scale); if (d.track.keep(eye, !close ? -1 : (cab ? 420 : Math.min(420, reach * 1.1)) / Math.sqrt(this.thrift), d.group, d.under)) this.stale = true;
+        if (!d.station && !built && d.faces.length && !this.busy) built = this.furnish(d); if (d.station?.keep(eye, zoom < 16.8 && !cab ? -1 : (cab ? 320 : Math.min(320, reach * 1.1)) / Math.sqrt(this.thrift), d.group, d.under)) this.stale = true; }
       if (!d.mesh) continue;
-      d.mesh.visible = zoom > 16;
-      if (!d.mesh.visible) continue;
+      d.mesh.visible = zoom > 16 && !close;
+      if (!d.mesh.visible && !close) continue;
       d.tongues.forEach((t, i) => {
-        const w = wants.get(`${d.zone.code}/${i}`), was = t.pos, locked = !!w;
+        const w = wants.get(t.key), was = t.pos, locked = !!w;
         if (w) t.want = w.leg;
         t.pos += Math.sign(t.want - t.pos) * Math.min(Math.abs(t.want - t.pos), dt / 4); // about four seconds to throw
+        if (close) d.track.set(i, t.pos, locked, Math.abs(t.want - t.pos) > 0.01);
         if (!d.dirty && was === t.pos && locked === t.locked) return;
         t.locked = locked;
         const lo = Math.floor(t.pos), hi = Math.min(t.angles.length - 1, lo + 1), da = Math.atan2(Math.sin(t.angles[hi] - t.angles[lo]), Math.cos(t.angles[hi] - t.angles[lo])), ang = t.angles[lo] + da * (t.pos - lo), cs = Math.cos(ang), sn = Math.sin(ang);
@@ -467,9 +448,13 @@ export class Micro implements CustomLayerInterface {
       });
       d.dirty = false;
     }
+    { // woods and single trees around the eye
+      const size = this.map.getCanvas(), reach = cab ? 420 : Math.min(620, (Math.hypot(size.clientWidth, size.clientHeight) / 2 / this.scale) * 1.25), show = !this.glass && (cab ? gloom < 1 : zoom > 16.5 && !this.deep);
+      if ((this.trees ??= new Trees(this.scene, this.map)).update(sight ? [sight.eye[0], sight.eye[1]] : [mx(c.lng), my(c.lat)], show ? reach / Math.sqrt(this.thrift) : -1, this.drawn, origin, this.thrift, cab ? 1 : Math.min(1, (zoom - 16.5) / 0.5))) this.stale = true;
+    }
     this.drawCourse(tracksOf);
   }
-  private hull = new Matrix4();
+  private trees: Trees | null = null; private hull = new Matrix4();
   /** Places something whose front point is A and rear point is B; `rear` is how far its origin lies in front of B. */
   private pose(m: Matrix4, A: P3, B: P3, rear: number): Matrix4 {
     const dx = A[0] - B[0], dy = A[1] - B[1], dz = A[2] - B[2], l = Math.hypot(dx, dy) || 1, L = Math.hypot(l, dz) || 1, cx = dx / l, sy = dy / l, up = dz / L, fl = l / L;

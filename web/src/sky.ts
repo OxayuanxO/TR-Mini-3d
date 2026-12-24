@@ -24,12 +24,13 @@ export class Sky {
   /** Works out the light for this moment; true when it changed enough to be drawn again. */
   update(): boolean {
     const { app } = this, { lat, lng } = app.map.getCenter(), at = sun(app.clock.ms, lat, lng), d = dark(), night = this.follow ? nightness(at.alt) : d ? 1 : 0, low = this.follow ? glow(at.alt) : 0;
-    const key = `${d}|${this.follow}|${Math.round(night * STEPS)}|${Math.round(low * STEPS)}|${this.follow ? Math.round(at.az / 3) : ''}`; if (key === this.key || !app.map.isStyleLoaded()) return false;
+    const key = `${d}|${this.follow}|${Math.round(night * STEPS)}|${Math.round(low * STEPS)}|${this.follow ? Math.round(at.az / 3) : ''}`; if (key === this.key || !app.map.getSource('spot')) return false;
     this.key = key; this.now = { ...at, night, low, dim: d ? 0.86 : 1 }; setScene(night > 0.5);
     const ground = d ? 1 : night; paintGround(app.map, ground, d ? low * 0.4 : low);
     // the upper sky, the horizon, and the haze between it and the ground
     const top = mixColor(mixColor(d ? '#42617a' : '#8dbde0', '#08111d', night), '#5a6f9c', low * 0.6), rim = mixColor(mixColor(d ? '#7f959f' : '#e6f0f2', '#1b2d39', night), '#f5ac74', low * 0.85);
     app.map.setSky({ 'sky-color': top, 'horizon-color': rim, 'fog-color': mixColor('#eaf0ef', '#0f1a1f', ground), 'sky-horizon-blend': 0.75, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0 });
+    app.map.setLight({ anchor: 'map', position: [1.5, this.follow ? at.az : 215, 90 - Math.max(24, Math.min(66, this.follow ? at.alt : 50))], color: mixColor('#ffffff', '#ffd9b8', low * 0.7), intensity: 0.3 - 0.12 * ground });
     for (const f of this.heard) f(this.now); return true;
   }
 }

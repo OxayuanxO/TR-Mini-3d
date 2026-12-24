@@ -254,6 +254,7 @@ console.log(`platforms lengthened for the trains that stop at them: ${grown.size
   console.log('tunnel mouths, length of the ramp:', G.dig(stops.map((t) => t.e), (e, s) => { const p = G.pointAt(e, s).p; return (halt.has(e.id) && Math.abs(halt.get(e.id)! - s) < 170) || crossings.some((c) => G.dist(c, p) < 4); }).join('；'));
   const flats: G.Flat[] = [];
   for (const st of built.values()) G.align(st.tracks.filter((t) => t.plats.length).map((t) => t.e));
+  G.settle([]);
   for (const st of built.values()) {
     const beside = st.platforms.map((p, i) => {
       const { u, c, len } = p, al = (q: V) => (q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1], off = (q: V) => Math.min(...p.rings.flatMap((l) => l.slice(1).map((b, k) => segDist(q, l[k], b))));
@@ -270,7 +271,21 @@ console.log(`platforms lengthened for the trains that stop at them: ${grown.size
     for (let again = true; again;) { again = false; for (let i = 0; i < low.length; i++) for (let j = 0; j < low.length; j++) if (low[j] < low[i] && (low[i] - low[j] <= 3 || low[j] > 0 || st.tracks.some((t) => t.plats.some((x) => x.i === i) && t.plats.some((x) => x.i === j)))) { low[i] = low[j]; again = true; } }
     beside.forEach((l, i) => { for (const f of l) flats.push({ ...f, h: low[i] }); });
   }
-  G.settle(flats);
+  // banks stay on the ground at level crossings and where there are platforms, yards and tracks that end; tracks side by side rise together
+  const down: G.Flat[] = [], floor = [...built.values()].flatMap((st) => st.platforms.filter((p, i) => { const t = st.tracks.find((x) => x.plats.some((y) => y.i === i)); return !t || G.edges[t.e].st === 'g'; }).map((p) => ({ c: p.c, u: p.u, len: p.len })));
+  for (const e of G.edges) if (e.st !== 't' && !G.isRamp(e)) for (let k = 0, n = Math.max(1, Math.ceil(e.len / 6)); k <= n; k++) {
+    const s = (e.len * k) / n, q = G.pointAt(e, s).p;
+    if (crossings.some((c) => G.dist(c, q) < 9) || (e.st === 'g' && floor.some((p) => { const x = q[0] - p.c[0], y = q[1] - p.c[1]; return Math.abs(x * p.u[0] + y * p.u[1]) < p.len / 2 + 6 && Math.abs(y * p.u[0] - x * p.u[1]) < 30; }))) down.push({ e: e.id, s0: s, s1: s, h: 0 });
+  }
+  G.settle([...flats, ...down]);
+  let again = 0; for (let round = 0; round < 12; round++) {
+    const more: G.Flat[] = []; for (const e of G.edges) if (e.st !== 't') for (let k = 0, n = Math.max(1, Math.ceil(e.len / 8)); k <= n; k++) {
+      const s = (e.len * k) / n, h = G.heightAt(e, s); if (h < 0.05) continue; const { p, d } = G.pointAt(e, s);
+      for (const o of G.crossSection(p, d, 5.6)) { const f = G.edges[o.e]; if (o.e === e.id || f.st === 't' || f.cls === 'y' || f.cls === 'p') continue; const g = G.heightAt(f, o.s); if (h - g > 0.04 && (h - g < 1.6 || e.st === f.st)) more.push({ e: e.id, s0: s, s1: s, h: g }); }
+    }
+    if (!more.length) break; again += more.length; down.push(...more); G.settle([...flats, ...down]);
+  }
+  console.log(`banks: ${Math.round(G.edges.filter((e) => e.st === 'g').reduce((t, e) => t + (Math.max(G.heightAt(e, 0), G.heightAt(e, e.len), G.heightAt(e, e.len / 2)) > 0.3 ? e.len : 0), 0) / 100) / 10} km of track, ${again} places lowered to the track beside them`);
   for (const st of built.values()) st.platforms.forEach((p, i) => { const t = st.tracks.find((x) => x.plats.some((y) => y.i === i)); if (t) p.z = G.heightAt(G.edges[t.e], t.x); });
 }
 
@@ -395,11 +410,15 @@ const line = overhead([...built.values()].flatMap((st) => st.platforms.filter((p
 const edgeDone = new Map<number, unknown>(), edgeOut = (e: G.Edge) => edgeDone.get(e.id) ?? edgeDone.set(e.id, edgeMade(e)).get(e.id);
 const edgeMade = (e: G.Edge) => {
   const s = new Set(e.cum);
-  if (e.st !== 'g' || G.isRamp(e)) { for (let x = 60; x < e.len; x += 60) s.add(x); for (const x of G.bends(e)) s.add(x); } // extra points so slopes are visible on long straight spans
+  if (e.st === 't' || G.isRamp(e)) { for (let x = 60; x < e.len; x += 60) s.add(x); for (const x of G.bends(e)) s.add(x); } // extra points so slopes are visible on long straight spans
+  else { // above the ground: a point wherever the slope changes
+    const n = Math.max(1, Math.ceil(e.len / 5)), h = Array.from({ length: n + 1 }, (_, i) => G.heightAt(e, (e.len * i) / n)), keep = (a: number, b: number) => { let far = 0.03, at = -1; for (let i = a + 1; i < b; i++) { const d = Math.abs(h[i] - h[a] - ((h[b] - h[a]) * (i - a)) / (b - a)); if (d > far) { far = d; at = i; } } if (at < 0) return; s.add((e.len * at) / n); keep(a, at); keep(at, b); };
+    if (Math.max(...h) > 0.02) keep(0, n);
+  }
   const w = space(e, decks);
   const ends = line.ends.get(e.id), held = line.hooks.get(e.id) ?? []; // the overhead line: where masts hold it and how far off the middle (both in 0.1 m), and its height at both ends (cm)
   const loose = line.held.get(e.id); // ends of the wire that nothing would hold
-  return { c: e.cls, t: e.st, ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)), ...(loose ? { h: loose.map(Number) } : {}) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), ...(level.on.has(e.id) ? { x: level.on.get(e.id) } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), r1(G.heightAt(e, x))]) };
+  return { c: e.cls, t: e.st, ...(e.st === 'b' ? { g: G.bridgeKind(e) } : {}), ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)), ...(loose ? { h: loose.map(Number) } : {}) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), ...(level.on.has(e.id) ? { x: level.on.get(e.id) } : {}), p: [...s].sort((a, b) => a - b).map((x) => [...ll(G.pointAt(e, x).p), +G.heightAt(e, x).toFixed(2)]) };
 };
 
 rmSync(out, { recursive: true, force: true });

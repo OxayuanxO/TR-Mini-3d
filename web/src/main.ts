@@ -29,6 +29,7 @@ import { aboutPanel } from './about.ts';
 import { noticeBar } from './notices.ts';
 import { firstVisit, welcome } from './welcome.ts';
 import { applyTheme, dark, scene as colours } from './theme.ts';
+import { Relief } from './relief.ts';
 import { Sky } from './sky.ts';
 import { Cab } from './cab.ts';
 import { lookMenu } from './look.ts';
@@ -71,7 +72,7 @@ async function boot() {
     map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: header.offsetHeight + 40, bottom: pad.bottom + (isPhone() ? 24 : 72) - now.bottom!, left: pad.left + 40 - now.left!, right: 60 }, maxZoom: 13.5, pitch: 0, bearing: 0, duration: 850 });
   };
   const app: App = {
-    data, clock, map, live: new NoLive(), liveState: null, micro: null, control: null as unknown as LiveControl, sky: null as unknown as Sky, ghost: null, pick: null, spot: null, selected: null, follow: false, hidden: new Set(),
+    data, clock, map, live: new NoLive(), liveState: null, micro: null, control: null as unknown as LiveControl, sky: null as unknown as Sky, relief: null as unknown as Relief, ghost: null, pick: null, spot: null, selected: null, follow: false, hidden: new Set(),
     name: (c) => data.net.stations.get(c)?.n ?? c,
     delayOf: (r) => control.delayOf(r),
     selectRun(r, opts = {}) {
@@ -108,7 +109,7 @@ async function boot() {
     toast(text, ms = 3500) { toastEl.textContent = text; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms); },
   };
   const sheet = makeSheet(panel), course = new CourseLine(app), control = new LiveControl(app), diagram = new Diagram(app), notices = noticeBar(app);
-  app.control = control; const sky = (app.sky = new Sky(app)), cab = new Cab(app), here = new Here(app, padding); $('#overlay').after(here.el);
+  app.control = control; const sky = (app.sky = new Sky(app)), relief = (app.relief = new Relief(app, map)), cab = new Cab(app), here = new Here(app, padding); $('#overlay').after(here.el);
   installCorrections(); installYields(app, diagram);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const bar = new TimeBar(clock, data); bar.daylight = () => sky.today(); const leg = legend(app, KINDS, () => specialPanel(app, diagram, 'tour')); macro.mark = (r) => markOf(app, r);
@@ -132,7 +133,7 @@ async function boot() {
   };
   /** The 3D code is only fetched once someone zooms in. */
   const loadMicro = async () => {
-    if (microLoading || map.getZoom() < 13 || !map.isStyleLoaded()) return;
+    if (microLoading || map.getZoom() < 13 || !map.getSource('spot')) return;
     microLoading = true;
     try {
       const [m, l] = await Promise.all([import('./micro.ts'), import('./microlabels.ts')]);
@@ -194,7 +195,7 @@ async function boot() {
     if (cab.run) cab.steer(trains.find((x) => x.run.key === cab.run!.key), now);
     else if (app.follow && app.selected && now > flyUntil) { const a = trains.find((x) => x.run.key === app.selected); if (a) map.jumpTo({ center: centreOf(a), padding: padding() }); else app.follow = false; }
     const zoom = map.getZoom(), { micro } = app, ghosts = app.ghost?.date === clock.date ? data.moving(app.ghost.runs, clock.sec) : [];
-    void loadMicro(); macro.cabin = !!cab.run;
+    void loadMicro(); macro.cabin = !!cab.run; if (!cab.run) relief.update(null, false, !!micro?.glass);
     course.update(trains); macro.course = course.now && course.marks ? { marks: course.marks, color: colours.kinds[course.now.run.kind] } : null;
     if (micro) {
       micro.course = course.now;

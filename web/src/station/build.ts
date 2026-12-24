@@ -1,0 +1,129 @@
+// Platforms with what stands on them: name boards, roofs, columns, benches, bins, lamps, platform numbers, footbridges with stairs and lifts.
+// Shapes follow photographs of TRA stations; what is taken from the map and what is estimated is said in layout.ts.
+import { Group, Mesh, MeshBasicMaterial, type Material } from 'three';
+import names from '../../../data/station-names.json' with { type: 'json' };
+import use from '../../../data/boards.json' with { type: 'json' };
+import scenes from '../../../data/scene.json' with { type: 'json' };
+import { Builder } from '../builder.ts';
+import type { Origin } from '../zone.ts';
+import { bar } from '../overhead.ts';
+import { hasStaff, type Face as Edge } from '../platform.ts';
+import type { Mids } from '../track/mid.ts';
+import { mx, my, type Zone } from '../zone.ts';
+import { says, Ways, type Lines, type Say } from './boards.ts';
+import { back, inside, on, plans, spot, type P3, type Plan, type Row, type Scene } from './layout.ts';
+import { board, number, type Name } from './sign.ts';
+
+type V = [number, number];
+const C = { frame: '#1d2022', post: '#24282a', steel: '#8f979a', white: '#e4e7e4', roof: '#c3ccca', under: '#eceeea', seat: '#3f7f8f', seat2: '#c9cfd0', bin: '#4d8a5b', bin2: '#4a6f9e', bin3: '#7c8487', lamp: '#fff7e2', wall: '#d3d6cf', floor: '#b7b8b1', step: '#c4c3bb', glass: '#a9c0c6', vend: '#c8352f', vend2: '#e9ebea', yellow: '#e2a51f' };
+/** Height of the floor of a footbridge above the rails' base: clear of the wires. */
+const OVER = 7.5;
+export interface Info { lines: Lines; en: Map<string, { n: string; en: string }> }
+const NAMES = names.stations as unknown as Record<string, { ja: string; ko: string; at?: [string, string] }>, USE = use.stations as unknown as Record<string, Record<string, [0 | 1, string | null, string | null][]>>, SCENE = scenes as unknown as Record<string, Scene>;
+let ways: Ways | null = null;
+
+/** What the boards along one platform edge say, the usual way first. */
+export function sayings(z: Zone, face: Edge, info: Info): Say[] { ways ??= new Ways(info.lines); const u = USE[z.code]?.[face.track]; return u?.length ? u.map(([dir, prev, next]) => ({ dir, prev, next, south: ways!.bound(prev, z.code, next) })) : says(z.f, face.track, ways); }
+
+/** Painted faces in use, with how many pieces show each: thrown away with the last one, for each takes three megabytes. */
+export type Faces = Map<string, { m: MeshBasicMaterial; n: number }>;
+interface Piece { x: number; y: number; r: number; low: boolean; make: () => Mesh[]; on: Mesh[] | null; faces: Set<string> }
+/** Everything around the platforms of one station. */
+export class Station {
+  plans: Plan[]; private pieces: Piece[] = []; private z: Zone; private o: Origin; private info: Info; private faces: Faces; private using = new Set<string>(); private m: Mids; private scene: { roofs: number[][][]; shelter: number[] } | null;
+  constructor(z: Zone, o: Origin, edges: Edge[], m: Mids, info: Info, faces: Faces) {
+    this.z = z; this.o = o; this.info = info; this.faces = faces; this.m = m; const s = SCENE[z.code], at = ([lon, lat]: V) => { const p = o.local([mx(lon), my(lat), 0]); return [p[0], p[1]] as V; }; this.scene = s ? { roofs: s.roofs.map((r) => r.map(at)), shelter: s.shelter } : null;
+    const rings = z.f.platforms.map((p) => p.p.map(at)); this.plans = plans(z.f, edges, rings, hasStaff(z.code), this.scene);
+    for (const p of this.plans) for (let x = 0; x < p.len; x += 60) { const c = on(p, Math.min(p.len, x + 30)).p; this.pieces.push({ x: c[0], y: c[1], r: 40, low: p.kind === 'low', faces: new Set(), make: () => this.furnish(p, x, x + 60 >= p.len ? p.len + 1 : x + 60), on: null }); }
+  }
+  /** Roofs, footbridges and lifts: seen from further off as well. `put` takes a finished piece, its paint, and whether it is below the ground. */
+  coarse(put: (b: Builder, k: 'plat' | 'rail' | 'roof') => void) {
+    const solid = new Builder(), roof = new Builder(); for (const p of this.plans) for (const [a, b] of p.roof) this.canopy(p, a, b, solid, roof);
+    const s = SCENE[this.z.code]; if (s) this.over(s, solid, roof); put(solid, 'plat'); put(roof, 'roof');
+  }
+  private canopy(p: Plan, a: number, b: number, solid: Builder, roof: Builder) {
+    const n = Math.max(1, Math.round((b - a) / 6)), high = p.kind === 'high', cut = (s: number) => { const r = on(p, s), y0 = 0.3, y1 = p.b ? r.w - 0.3 : Math.max(2.2, Math.min(r.w - 0.05, 5.2)), mid = p.b ? r.w / 2 : back(p, r), rise = high ? 0.95 : 0.55, base = high ? 4.3 : 3.45;
+      // a gull wing over an island, a single slope over a side platform, an arch on a viaduct
+      const k = high ? 7 : p.b ? 3 : 2, y = (i: number) => y0 + ((y1 - y0) * i) / (k - 1), h = (v: number) => (high ? base + rise * (1 - ((v - (y0 + y1) / 2) / ((y1 - y0) / 2)) ** 2) : p.b ? base + rise * Math.abs((v - mid) / ((y1 - y0) / 2)) : base + rise * (1 - (v - y0) / (y1 - y0))); return Array.from({ length: k }, (_, i) => ({ p: spot(r, p.b && !high && i === 1 ? mid : y(i), 0, h(p.b && !high && i === 1 ? mid : y(i))) })); };
+    let was = cut(a); for (let i = 1; i <= n; i++) { const now = cut(a + ((b - a) * i) / n), t = 0.13, up = (q: P3, h: number): P3 => [q[0], q[1], q[2] + h]; for (let j = 1; j < now.length; j++) { const [A, B, D, E] = [was[j - 1].p, now[j - 1].p, now[j].p, was[j].p]; roof.quad(up(A, t), up(B, t), up(D, t), up(E, t), C.roof); roof.quad(A, B, D, E, C.under); } for (const j of [0, now.length - 1]) roof.quad(was[j].p, now[j].p, up(now[j].p, 0.24), up(was[j].p, 0.24), C.white); if (i === 1 || i === n) { const e = i === 1 ? was : now; for (let j = 1; j < e.length; j++) roof.quad(e[j - 1].p, e[j].p, up(e[j].p, 0.24), up(e[j - 1].p, 0.24), C.white); } was = now; }
+    for (const s of p.columns) if (s >= a && s <= b) this.column(p, s, solid);
+  }
+  private column(p: Plan, s: number, b: Builder) {
+    const r = on(p, s), high = p.kind === 'high', y = p.b ? r.w / 2 : back(p, r), foot = spot(r, y), top = high ? 4.9 : 3.35; box(b, r, y, 0, 0.14, 0.14, 0, top, C.white); box(b, r, y, 0, 0.24, 0.24, 0, 0.35, C.steel);
+    const arm = (v: number, h: number) => bar(b, [foot[0], foot[1], foot[2] + top - 0.75], spot(r, v, 0, h), 0.06, C.white); if (high) { arm(Math.max(0.7, y - 2.6), 4.45); arm(Math.min(r.w - 0.7, y + 2.6), 4.45); } else { arm(Math.max(0.5, y - 2.3), p.b ? 3.7 : 3.75); if (r.w - y > 1.6) arm(Math.min(r.w - 0.5, y + 2.3), p.b ? 3.7 : 3.4); }
+  }
+  /** Footbridges, their stairs and lifts, where OpenStreetMap has them. */
+  private over(s: Scene, b: Builder, roof: Builder) {
+    const at = ([lon, lat]: V) => { const p = this.o.local([mx(lon), my(lat), 0]); return [p[0], p[1]] as V; }, rings = this.z.f.platforms.map((p) => ({ ring: p.p.map(at), z: p.z })), ground = ([x, y]: V) => (rings.some((q) => Math.abs(q.z) < 2 && inside(q.ring, x, y)) ? 1.15 : 0);
+    const walk = (pts: V[], w: number, covered: boolean, h: (t: number) => number, stairs: boolean) => {
+      const cum = [0]; pts.forEach((q, i) => { if (i) cum.push(cum[i - 1] + Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1])); }); const L = cum[cum.length - 1]; if (L < 1) return; const n = pts.map((_, i) => { const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; return [-(c[1] - a[1]) / l, (c[0] - a[0]) / l] as V; }), W = w / 2;
+      for (let i = 1; i < pts.length; i++) {
+        const d = cum[i] - cum[i - 1], k = stairs ? Math.max(1, Math.round((Math.abs(h(cum[i] / L) - h(cum[i - 1] / L)) || 0.17) / 0.17)) : 1, q = (t: number, y: number, z: number): P3 => { const N = [n[i - 1][0] + (n[i][0] - n[i - 1][0]) * t, n[i - 1][1] + (n[i][1] - n[i - 1][1]) * t]; return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t + N[0] * y, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t + N[1] * y, z]; }, z = (t: number) => h((cum[i - 1] + d * t) / L);
+        if (stairs) for (let j = 0; j < k; j++) { const t0 = j / k, t1 = (j + 1) / k, z1 = z(t1), z0 = z(t0); b.quad(q(t0, -W, z1), q(t1, -W, z1), q(t1, W, z1), q(t0, W, z1), C.step); b.quad(q(t0, -W, z0), q(t0, W, z0), q(t0, W, z1), q(t0, -W, z1), '#a9a89f'); } else b.quad(q(0, -W, z(0)), q(1, -W, z(1)), q(1, W, z(1)), q(0, W, z(0)), C.floor);
+        b.quad(q(0, -W, z(0) - 0.4), q(1, -W, z(1) - 0.4), q(1, W, z(1) - 0.4), q(0, W, z(0) - 0.4), C.wall);
+        for (const s of [1, -1]) { b.quad(q(0, W * s, z(0) - 0.45), q(1, W * s, z(1) - 0.45), q(1, W * s, z(1) + 1.1), q(0, W * s, z(0) + 1.1), C.wall); const posts = Math.max(1, Math.round(d / 3)); if (covered) for (let j = 0; j <= posts; j++) bar(b, q(j / posts, W * s, z(j / posts) + 1.1), q(j / posts, W * s, z(j / posts) + 2.55), 0.05, C.steel); }
+        if (covered) { const O = W + 0.25; roof.quad(q(0, -O, z(0) + 2.55), q(1, -O, z(1) + 2.55), q(1, 0, z(1) + 2.85), q(0, 0, z(0) + 2.85), C.roof); roof.quad(q(0, 0, z(0) + 2.85), q(1, 0, z(1) + 2.85), q(1, O, z(1) + 2.55), q(0, O, z(0) + 2.55), C.roof); }
+      }
+      if (!stairs) { const legs = Math.max(2, Math.round(L / 14) + 1); for (let j = 0; j < legs; j++) { const x = (L * j) / (legs - 1); let i = 1; while (i < pts.length - 1 && cum[i] < x) i++; const t = (x - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), p: V = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; if (this.free(p, 2.4)) for (const s of [1, -1]) { const e: P3 = [p[0] + n[i][0] * W * 0.8 * s, p[1] + n[i][1] * W * 0.8 * s, ground(p)]; if (this.free([e[0], e[1]], 2.1)) bar(b, e, [e[0], e[1], OVER - 0.4], 0.22, C.wall, 6); } } }
+    };
+    for (const x of s.bridges) walk(x.p.map(at), x.w, x.roof === 1 || !!s.roofs.length, () => OVER, false);
+    for (const x of s.stairs) { const p = x.p.map(at), foot = ground(p[0]); let L = 0; p.forEach((q, i) => { if (i) L += Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]); }); if ((OVER - foot) / L > 0.95) continue; walk(p, Math.min(x.w, 3), true, (t) => foot + (OVER - foot) * t, true); }
+    const bridge = s.bridges.flatMap((x) => x.p.map(at)); for (const e of s.lifts) { const p = at(e); if (!bridge.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 14) || !this.free(p, 2.6)) continue; const z0 = ground(p), top = OVER + 3.2, r = 1.15, c = (x: number, y: number, h: number): P3 => [p[0] + x * r, p[1] + y * r, h]; for (const [x0, y0, x1, y1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) { b.quad(c(x0, y0, z0), c(x1, y1, z0), c(x1, y1, top), c(x0, y0, top), C.glass); bar(b, c(x0, y0, z0), c(x0, y0, top), 0.09, C.steel); } b.quad(c(-1.1, -1.1, top), c(1.1, -1.1, top), c(1.1, 1.1, top), c(-1.1, 1.1, top), C.white); }
+  }
+  /** No track on the ground within `d` metres. */
+  private free(p: V, d: number) { for (const n of [[1, 0], [0, 1]] as V[]) if (this.m.beside({ s: 0, p: [p[0], p[1], 0], n }, d * 1.42).some((x) => x.z > -3)) return false; return true; }
+
+  private mat(key: string, make: () => MeshBasicMaterial) { const f = this.faces.get(key) ?? this.faces.set(key, { m: make(), n: 0 }).get(key)!; if (!this.using.has(key)) { this.using.add(key); f.n++; } return f.m; }
+  private drop(q: Piece) { for (const m of q.on ?? []) { m.removeFromParent(); m.geometry.dispose(); } for (const k of q.faces) { const f = this.faces.get(k); if (f && --f.n <= 0) { f.m.map?.dispose(); f.m.dispose(); this.faces.delete(k); } } q.faces.clear(); q.on = null; }
+  dispose() { for (const q of this.pieces) if (q.on) this.drop(q); }
+  private name(c: string): Name { const n = this.info.en.get(c)!, x = NAMES[c]; return { zh: n.n, en: n.en, ja: x.ja, ko: x.ko, at: x.at }; }
+  private furnish(p: Plan, from: number, to: number): Mesh[] {
+    const b = new Builder(), out: Mesh[] = [], panels = new Map<Material, Builder>(), panel = (m: Material) => panels.get(m) ?? panels.set(m, new Builder()).get(m)!, here = (s: number) => s >= from && s < to, staffed = hasStaff(this.z.code), ref = this.z.f.platforms[p.plat].ref;
+    const w = (ways ??= new Ways(this.info.lines)), main = w.main.has(this.z.code), A = sayings(this.z, p.a, this.info), B = p.b ? sayings(this.z, p.b, this.info) : A;
+    for (const s of p.boards) if (here(s)) { const n = main ? Math.max(A.length, B.length) : 1; for (let i = 0; i < n; i++) this.board(b, panel, on(p, Math.max(1, Math.min(p.len - 1, s + (i - (n - 1) / 2) * 2.15))), p, A[Math.min(i, A.length - 1)], B[Math.min(i, B.length - 1)], main); }
+    p.columns.forEach((s, i) => { if (!here(s) || i % 2 || !ref) return; const r = on(p, s), y = p.b ? r.w / 2 : back(p, r); for (const k of [1, -1] as const) this.plate(panel, r, y, k, ref, A[0], main); });
+    p.benches.forEach((s, i) => { if (!here(s)) return; const r = on(p, s); this.bench(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, !!p.b); if (i % 3 === 1) this.bins(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, 2.6); if (staffed && i === 1) this.vending(b, r, p.b ? r.w / 2 : back(p, r) + 0.2, -2.9); });
+    for (const s of p.lamps) if (here(s)) this.lamp(b, on(p, s), p);
+    for (const [e, x] of [[0, 0], [1, p.len]] as const) if (here(x)) this.fence(b, on(p, x), e ? 1 : -1);
+    for (const [a, z] of p.roof) for (let s = a + 3; s < z - 1; s += 6) if (here(s)) { const r = on(p, s), high = p.kind === 'high', h = high ? 4.55 : 3.5, y = p.b ? r.w / 2 : back(p, r); for (const d of p.b ? [-1.5, 1.5] : [-1.2]) if (y + d > 0.5 && y + d < r.w - 0.4) { box(b, r, y + d, 0, 0.09, 0.62, h - 0.12, h, C.white); b.quad(spot(r, y + d - 0.07, -0.6, h - 0.125), spot(r, y + d + 0.07, -0.6, h - 0.125), spot(r, y + d + 0.07, 0.6, h - 0.125), spot(r, y + d - 0.07, 0.6, h - 0.125), C.lamp); } }
+    const mesh = (x: Builder, m: Material | null) => { const g = x.geometry(); if (!g) return; const o = new Mesh(g, m ?? undefined); if (!m) o.userData.k = 'plat'; else o.userData.face = true; out.push(o); }; mesh(b, null); for (const [m, x] of panels) mesh(x, m); return out;
+  }
+  private board(b: Builder, panel: (m: Material) => Builder, r: Row, p: Plan, a: Say | undefined, c: Say | undefined, main: boolean) {
+    if (!a && !c) return; const y = back(p, r), old = !main, W = old ? 0.86 : 0.81, H = old ? 1.06 : 1, low = old ? 1.15 : 1.12, T = 0.045, km = (say: Say): [number | null, number | null] => [say.prev ? ways!.km(say.prev, this.z.code) : null, say.next ? ways!.km(this.z.code, say.next) : null];
+    const frame = old ? C.steel : C.frame, F = old ? 0.035 : 0.055; for (const s of [-1, 1]) { const x = s * (W + F + (old ? -0.12 : 0.055)); if (old) { bar(b, spot(r, y, x, 0), spot(r, y, x, low), 0.045, C.steel, 6); } else box(b, r, y, x, 0.07, 0.055, 0, low + H + 0.12, C.post); box(b, r, y, s * (W + F / 2), T, F / 2, low - F, low + H + F, frame); } for (const h of [low - F, low + H]) box(b, r, y, 0, T, W, h, h + F, frame);
+    for (const [k, say, edge] of [[-1, a, p.a], [1, c, p.b ?? p.a]] as const) { // k = -1: the face towards the first edge, seen looking away from it
+      if (!say) continue; const u: V = this.along(edge, r), run = say.dir === edge.dir ? 1 : -1, look: V = [r.inn[0] * -k, r.inn[1] * -k], right: V = [look[1], -look[0]], to = (u[0] * right[0] + u[1] * right[1]) * run > 0, key = `${this.z.code}|${say.prev}|${say.next}|${say.south}|${to}|${old}`;
+      const m = this.mat(key, () => new MeshBasicMaterial({ map: board({ me: this.name(this.z.code), prev: say.prev ? this.name(say.prev) : null, next: say.next ? this.name(say.next) : null, south: say.south, right: to, old, km: km(say) }) })), s = right[0] * r.u[0] + right[1] * r.u[1] > 0 ? 1 : -1, d = y + k * (T + 0.004);
+      panel(m).quad(spot(r, d, -W * s, low), spot(r, d, W * s, low), spot(r, d, W * s, low + H), spot(r, d, -W * s, low + H), '#ffffff', [0, 0, 1, 0, 1, 1, 0, 1]);
+    }
+  }
+  /** Which way the edge's own direction points here. */
+  private along(e: Edge, r: Row): V { const a = e.spots[0], b = e.spots[e.spots.length - 1], s = (b[0] - a[0]) * r.u[0] + (b[1] - a[1]) * r.u[1] > 0 ? 1 : -1; return [r.u[0] * s, r.u[1] * s]; }
+  /** A platform number on a column, read walking along the platform. */
+  private plate(panel: (m: Material) => Builder, r: Row, y: number, k: 1 | -1, ref: string, say: Say | undefined, main: boolean) {
+    const ring = say && main ? this.ring(say) : '', m = this.mat(`n|${this.z.code}|${ref}|${main && say ? say.south : ''}`, () => new MeshBasicMaterial({ map: number(ref, this.name(this.z.code), main && say ? { south: say.south, ring } : null) })), W = 0.21, x = 0.155 * k, s = k; // looking against `k`
+    panel(m).quad(spot(r, y + W * s * this.hand(r), x, 1.55), spot(r, y - W * s * this.hand(r), x, 1.55), spot(r, y - W * s * this.hand(r), x, 2.23), spot(r, y + W * s * this.hand(r), x, 2.23), '#ffffff', [0, 0, 1, 0, 1, 1, 0, 1]);
+  }
+  /** 1 when `inn` lies to the left of `u`. */
+  private hand(r: Row) { return r.u[0] * r.inn[1] - r.u[1] * r.inn[0] > 0 ? -1 : 1; }
+  /** 順行 and 逆行 go with north and south only on the western line. */
+  private ring(say: Say) { const l = this.info.lines.lines.filter((x) => x.name.startsWith('西部')), has = (c: string | null) => !c || l.some((x) => x.stops.some((q) => q[0] === c)); return has(this.z.code) && has(say.prev) && has(say.next) ? (say.south ? '逆行' : '順行') : ''; }
+  private bench(b: Builder, r: Row, y: number, twice: boolean) { for (const k of twice ? [1, -1] : [-1]) { const o = twice ? 0.32 : 0; for (let i = -1; i <= 1; i++) { box(b, r, y + k * o, i * 0.52, 0.21, 0.23, 0.38, 0.43, C.seat); const q = (v: number, x: number, h: number) => spot(r, y + k * (o - v), i * 0.52 + x, h); b.quad(q(0.2, -0.23, 0.45), q(0.2, 0.23, 0.45), q(0.29, 0.23, 0.83), q(0.29, -0.23, 0.83), C.seat); } for (const x of [-0.62, 0.62]) { bar(b, spot(r, y + k * o, x, 0), spot(r, y + k * o, x, 0.38), 0.03, C.steel); } bar(b, spot(r, y + k * o, -0.8, 0.36), spot(r, y + k * o, 0.8, 0.36), 0.03, C.steel); } }
+  private bins(b: Builder, r: Row, y: number, x: number) { [C.bin, C.bin2, C.bin3].forEach((c, i) => { box(b, r, y, x + (i - 1) * 0.48, 0.21, 0.21, 0, 0.82, c); box(b, r, y, x + (i - 1) * 0.48, 0.22, 0.22, 0.82, 0.9, '#33393b'); }); }
+  private vending(b: Builder, r: Row, y: number, x: number) { for (const [i, c] of [C.vend, C.vend2].entries()) { box(b, r, y, x - i * 1.06, 0.36, 0.5, 0.05, 1.83, c); const f = (a: number, h: number) => spot(r, y - 0.365, x - i * 1.06 + a, h); b.quad(f(-0.42, 0.95), f(0.42, 0.95), f(0.42, 1.72), f(-0.42, 1.72), '#dfeef2'); for (let j = 0; j < 3; j++) b.quad(spot(r, y - 0.37, x - i * 1.06 - 0.38, 1.02 + j * 0.24), spot(r, y - 0.37, x - i * 1.06 + 0.38, 1.02 + j * 0.24), spot(r, y - 0.37, x - i * 1.06 + 0.38, 1.17 + j * 0.24), spot(r, y - 0.37, x - i * 1.06 - 0.38, 1.17 + j * 0.24), ['#c9713a', '#4f8f63', '#4c78ad'][j]); } }
+  private lamp(b: Builder, r: Row, p: Plan) { const y = back(p, r), top = spot(r, y, 0, 4.6); bar(b, spot(r, y), top, 0.055, C.steel, 6, 0.04); for (const k of p.b ? [1, -1] : [-1]) { const e = spot(r, y + k * 0.75, 0, 4.7); bar(b, top, e, 0.03, C.steel); box(b, r, y + k * 0.85, 0, 0.26, 0.09, 4.66, 4.73, '#6f777a'); b.quad(spot(r, y + k * 0.85 - 0.24, -0.08, 4.655), spot(r, y + k * 0.85 + 0.24, -0.08, 4.655), spot(r, y + k * 0.85 + 0.24, 0.08, 4.655), spot(r, y + k * 0.85 - 0.24, 0.08, 4.655), C.lamp); } }
+  private fence(b: Builder, r: Row, k: 1 | -1) { if (r.w < 1.8) return; const n = Math.max(1, Math.round((r.w - 1.2) / 1.5)); for (let i = 0; i <= n; i++) { const y = 0.6 + ((r.w - 1.2) * i) / n; bar(b, spot(r, y, k * -0.25), spot(r, y, k * -0.25, 1.1), 0.03, C.yellow); } for (const h of [0.55, 1.08]) bar(b, spot(r, 0.6, k * -0.25, h), spot(r, r.w - 0.6, k * -0.25, h), 0.025, C.yellow); }
+
+  /** Keeps what stands within `range` metres of `eye` ready, a piece at a time. True while there is more to make. */
+  keep(eye: number[], range: number, group: Group, under: Group): boolean {
+    let made = 0, more = false; for (const q of this.pieces) {
+      const d = Math.hypot(q.x - eye[0], q.y - eye[1]) - q.r; if (q.on && d > range + 60) this.drop(q);
+      if (!q.on && d < range) { if (made >= 2) { more = true; continue; } made++; this.using = q.faces; q.on = q.make(); for (const m of q.on) (q.low ? under : group).add(m); }
+    } return more;
+  }
+}
+/** An upright box: `y` in from the edge, `x` along, half sizes across and along, from one height to another. */
+function box(b: Builder, r: Row, y: number, x: number, dy: number, dx: number, h0: number, h1: number, hex: string) {
+  const q = (a: number, c: number, h: number) => spot(r, y + a * dy, x + c * dx, h); b.quad(q(-1, -1, h1), q(1, -1, h1), q(1, 1, h1), q(-1, 1, h1), hex); b.quad(q(-1, -1, h0), q(1, -1, h0), q(1, 1, h0), q(-1, 1, h0), hex);
+  b.quad(q(-1, -1, h0), q(-1, 1, h0), q(-1, 1, h1), q(-1, -1, h1), hex); b.quad(q(1, 1, h0), q(1, -1, h0), q(1, -1, h1), q(1, 1, h1), hex); b.quad(q(1, -1, h0), q(-1, -1, h0), q(-1, -1, h1), q(1, -1, h1), hex); b.quad(q(-1, 1, h0), q(1, 1, h0), q(1, 1, h1), q(-1, 1, h1), hex);
+}

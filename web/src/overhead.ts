@@ -1,7 +1,8 @@
 // The overhead line above ground: masts, arms, lattice beams and the wires they hold. Which tracks have one comes from OpenStreetMap; where the masts stand is laid out
 // by pipeline/src/overhead.ts. Shapes follow photographs of TRA's 25 kV line: concrete poles on older lines, white steel tubes on viaducts, beams over several tracks.
 import { BufferAttribute, Color, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector2 } from 'three';
-import type { Builder, Origin } from './micro.ts';
+import type { Builder } from './builder.ts';
+import type { Origin } from './zone.ts';
 import { at, mx, my, type Line, type Row, type Zone } from './zone.ts';
 
 type P3 = [number, number, number];

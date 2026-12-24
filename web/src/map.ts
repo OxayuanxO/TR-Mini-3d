@@ -2,30 +2,35 @@ import { Map as MapLibre, AttributionControl, NavigationControl, setWorkerUrl, t
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Net } from '../../shared/engine.ts';
-import { ground, mixColor, pal, scene } from './theme.ts';
+import { houseColour, tall } from './relief.ts';
+import { ground, pal, scene } from './theme.ts';
 
 setWorkerUrl(new URL(workerUrl, location.href).href);
 const omt = (id: string, type: 'fill' | 'line' | 'fill-extrusion', layer: string, paint: object, extra: object = {}) => ({ id, type, source: 'omt', 'source-layer': layer, paint, ...extra }) as never;
 /** A deliberately faint base map: land, water, and roads only when close. Tiles need no key. */
 const style = (PAPER = pal.map.paper, WATER = pal.map.water): StyleSpecification => ({
   version: 8,
-  sources: { omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' } },
+  sources: { omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }, },
   layers: [
     { id: 'paper', type: 'background', paint: { 'background-color': PAPER } },
-    omt('wood', 'fill', 'landcover', { 'fill-color': pal.map.wood, 'fill-opacity': 0.8 }, { filter: ['==', ['get', 'class'], 'wood'] }),
+    omt('town', 'fill', 'landuse', { 'fill-color': pal.map.town, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 7, 0, 10, 0.9] }, { filter: ['in', ['get', 'class'], ['literal', ['residential', 'commercial', 'industrial', 'retail', 'school', 'university', 'hospital', 'railway']]] }),
+    omt('farm', 'fill', 'landcover', { 'fill-color': pal.map.farm }, { filter: ['==', ['get', 'class'], 'farmland'] }),
+    omt('grass', 'fill', 'landcover', { 'fill-color': pal.map.grass }, { filter: ['in', ['get', 'class'], ['literal', ['grass', 'wetland']]] }),
+    omt('sand', 'fill', 'landcover', { 'fill-color': pal.map.sand }, { filter: ['in', ['get', 'class'], ['literal', ['sand', 'rock']]] }),
+    omt('wood', 'fill', 'landcover', { 'fill-color': pal.map.wood, 'fill-opacity': 0.85 }, { filter: ['==', ['get', 'class'], 'wood'] }),
     omt('water', 'fill', 'water', { 'fill-color': WATER }),
     omt('river', 'line', 'waterway', { 'line-color': WATER, 'line-width': 1 }, { minzoom: 9 }),
     omt('road-minor', 'line', 'transportation', { 'line-color': pal.map.road, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13, 0.6, 18, 10] }, { minzoom: 13, filter: ['in', ['get', 'class'], ['literal', ['minor', 'service', 'tertiary', 'track']]] }),
     omt('road-major', 'line', 'transportation', { 'line-color': pal.map.road, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 9, 0.5, 18, 18] }, { minzoom: 9, filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary']]] }),
     omt('building', 'fill', 'building', { 'fill-color': pal.map.building, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, 0.9] }, { minzoom: 14 }),
-    // only from a cab (cab.ts): elsewhere buildings would stand in front of the trains
-    omt('building-3d', 'fill-extrusion', 'building', { 'fill-extrusion-color': pal.map.building, 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 1 }, { minzoom: 14, layout: { visibility: 'none' } }),
+    // shown by relief.ts: solid from a cab, half see-through elsewhere, so that no train is hidden
+    omt('building-3d', 'fill-extrusion', 'building', { 'fill-extrusion-color': houseColour(pal.map.building, 0), 'fill-extrusion-height': tall(), 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 1 }, { minzoom: 14, layout: { visibility: 'none' } }),
     omt('county', 'line', 'boundary', { 'line-color': pal.map.county, 'line-width': 0.7, 'line-dasharray': [3, 3] }, { minzoom: 7, filter: ['==', ['get', 'admin_level'], 4] }),
   ],
 });
 
 export function createMap(net: Net, camera?: { center: [number, number]; zoom: number; bearing: number; pitch: number }): MapLibre {
-  const map = new MapLibre({ container: 'map', style: style(), attributionControl: false, maxPitch: 75, minZoom: 5.5, maxZoom: 21.5, pixelRatio: Math.min(devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true }, ...(camera ?? { bounds: [[119.6, 21.85], [122.2, 25.35]], fitBoundsOptions: { padding: { top: innerWidth <= 760 ? 116 : 34, bottom: innerWidth <= 760 ? 96 : 62, left: 12, right: 12 } } }) });
+  const map = new MapLibre({ container: 'map', style: style(), attributionControl: false, maxPitch: 75, minZoom: 5.5, maxZoom: 23.5, pixelRatio: Math.min(devicePixelRatio || 1, 2), canvasContextAttributes: { antialias: true }, ...(camera ?? { bounds: [[119.6, 21.85], [122.2, 25.35]], fitBoundsOptions: { padding: { top: innerWidth <= 760 ? 116 : 34, bottom: innerWidth <= 760 ? 96 : 62, left: 12, right: 12 } } }) });
   map.addControl(new AttributionControl({ compact: true, customAttribution: '臺鐵開放資料' }), 'top-right');
   map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
   map.on('load', () => {
@@ -57,6 +62,9 @@ export function createMap(net: Net, camera?: { center: [number, number]; zoom: n
     map.addSource('here', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'here-area', type: 'fill', source: 'here', paint: { 'fill-color': '#1580ff', 'fill-opacity': 0.13 } });
     map.addLayer({ id: 'here-edge', type: 'line', source: 'here', paint: { 'line-color': '#1580ff', 'line-width': 1.2, 'line-opacity': 0.45 } });
+    // hills: open elevation tiles, no key; in Taiwan they hold SRTM and GMTED2010. They come from far away, so nothing waits for them
+    map.addSource('dem', { type: 'raster-dem', tiles: ['https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 12, attribution: '<a href="https://registry.opendata.aws/terrain-tiles/">地形 USGS</a>' });
+    map.addLayer({ id: 'hills', type: 'hillshade', source: 'dem', maxzoom: 15, paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 6, 0.42, 11, 0.34, 13, 0.2, 15, 0], 'hillshade-shadow-color': pal.map.shade, 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': pal.map.shade, 'hillshade-illumination-direction': 320 } } as never, 'water');
     // the place picked in 拍車助手
     map.addSource('spot', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'spot-ring', type: 'circle', source: 'spot', paint: { 'circle-radius': 15, 'circle-color': '#f2bd3b', 'circle-opacity': 0.28, 'circle-stroke-color': '#b4122f', 'circle-stroke-width': 2.5 } });
@@ -66,7 +74,7 @@ export function createMap(net: Net, camera?: { center: [number, number]; zoom: n
 }
 /** Paints the base map for a given darkness, 0 day to 1 night, without reloading tiles; a low sun warms it a little. */
 export function paintGround(map: MapLibre, dark: number, low = 0) {
-  const m = ground(dark, low), set = (id: string, k: string, v: string) => { if (map.getLayer(id)) map.setPaintProperty(id, k as never, v as never); };
-  set('paper', 'background-color', m.paper); set('wood', 'fill-color', m.wood); set('water', 'fill-color', m.water); set('river', 'line-color', m.water); set('road-minor', 'line-color', m.road); set('road-major', 'line-color', m.road);
-  set('building', 'fill-color', m.building); set('building-3d', 'fill-extrusion-color', mixColor(m.building, dark > 0.5 ? '#31474f' : '#b9c4c2', 0.45)); set('county', 'line-color', m.county); set('trip-edge', 'line-color', m.paper); set('course-edge', 'line-color', m.paper); set('course-off', 'line-color', scene.off); set('double', 'line-color', m.rail); set('double-core', 'line-color', m.paper); set('single', 'line-color', m.rail);
+  const m = ground(dark, low), set = (id: string, k: string, v: unknown) => { if (map.getLayer(id)) map.setPaintProperty(id, k as never, v as never); };
+  set('paper', 'background-color', m.paper); set('wood', 'fill-color', m.wood); set('grass', 'fill-color', m.grass); set('farm', 'fill-color', m.farm); set('sand', 'fill-color', m.sand); set('town', 'fill-color', m.town); set('hills', 'hillshade-shadow-color', m.shade); set('hills', 'hillshade-accent-color', m.shade); set('hills', 'hillshade-highlight-color', dark > 0.5 ? '#24363d' : '#ffffff'); set('water', 'fill-color', m.water); set('river', 'line-color', m.water); set('road-minor', 'line-color', m.road); set('road-major', 'line-color', m.road);
+  set('building', 'fill-color', m.building); set('building-3d', 'fill-extrusion-color', houseColour(m.building, dark)); set('county', 'line-color', m.county); set('trip-edge', 'line-color', m.paper); set('course-edge', 'line-color', m.paper); set('course-off', 'line-color', scene.off); set('double', 'line-color', m.rail); set('double-core', 'line-color', m.paper); set('single', 'line-color', m.rail);
 }

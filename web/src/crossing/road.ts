@@ -2,7 +2,8 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Color, MeshLambertMaterial, RepeatWrapping, SRGBColorSpace } from 'three';
 import { beyond, half, rail, roadAt, roadEnds, type Crossing, type Layout } from '../../../shared/crossing.ts';
 import { at, type Zone } from '../zone.ts';
-import type { Builder, Origin } from '../micro.ts';
+import type { Builder } from '../builder.ts';
+import type { Origin } from '../zone.ts';
 
 /** Rails are drawn 0.3 m above the track's height; the road ends just below their heads. */
 const TOP = 0.272, LOW = 0.05, APRON = 0.9;

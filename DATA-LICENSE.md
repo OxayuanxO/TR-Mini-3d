@@ -9,6 +9,8 @@
 | `data/track-calibration.json`、`data/crossings-measured.json` | 本專案對照國土測繪中心正射影像與 OpenStreetMap 量得的軌道位移、平交道路面位置，不含影像 | 同上 |
 | `data/crossings-official.json` | 臺鐵公司開放資料：[平交道遠端監控系統設置地點](https://data.gov.tw/dataset/161254)、[平交道公開資料](https://data.gov.tw/dataset/11970) | 政府資料開放授權條款第 1 版 |
 | `data/crossings.json` | 上列平交道資料與 © OpenStreetMap contributors 的道路配對而成 | ODbL 1.0；名稱、編號、里程與種類為政府資料開放授權條款第 1 版 |
+| `data/scene.json`、`data/boards.json` | © OpenStreetMap contributors 的雨棚、天橋、樓梯、電梯與樹木；股道方向由本專案統計臺鐵開放資料的時刻表 | ODbL 1.0 |
+| `data/station-names.json` | 日文、韓文站名取自臺鐵訂票網站；縣市與鄉鎮取自臺鐵開放資料的車站地址 | 站名屬臺鐵；地址為政府資料開放授權條款第 1 版 |
 | `data/archive/`、`data/fares/` | 臺鐵開放資料 | [政府資料開放授權條款第 1 版](https://data.gov.tw/license) |
 | `data/platform-signs.json` 的警示燈資料 | [臺鐵公司開放資料](https://data.gov.tw/dataset/44081) | 政府資料開放授權條款第 1 版 |
 | `data/formations.json` | 編組運用整理自[臺灣鐵道維基館](https://taiwanrailwiki.miraheze.org/)，經本專案改寫 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
@@ -17,4 +19,4 @@
 
 建置後的 `web/dist/data/` 是上述資料的整理結果，授權相同。轉用時請保留來源標示；修改後公開 ODbL 或 CC BY-SA 的資料，也要用相同授權釋出。
 
-第三方套件、字型與圖磚依各自的授權。本專案不是臺鐵官方產品，授權不包含臺鐵或其他單位的名稱與商標。
+第三方套件、字型與圖磚依各自的授權。`web/src/assets/tra-sign.woff2` 是 Noto Sans CJK TC 的子集，依 [SIL Open Font License 1.1](web/src/assets/OFL.txt) 釋出。地形圖磚由瀏覽器向 AWS 開放資料的 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 下載，不含在儲存庫裡。本專案不是臺鐵官方產品，授權不包含臺鐵或其他單位的名稱與商標。

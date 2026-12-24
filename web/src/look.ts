@@ -10,8 +10,8 @@ const group = <T extends string>(label: string, list: [T, string][], now: () => 
 };
 export function lookMenu(app: App): HTMLElement {
   const sun = h('p.note'), button = h('button.theme', { type: 'button', title: '外觀', 'aria-label': '外觀', 'aria-expanded': 'false', onclick: () => show(!!box.hidden) }, '◐');
-  const theme = group<Choice>('介面', [['auto', '跟隨系統'], ['light', '淺色'], ['dark', '深色']], choice, setTheme), day = group<'on' | 'off'>('地圖', [['on', '日夜跟著時間'], ['off', '和介面一樣']], () => (app.sky.follow ? 'on' : 'off'), (v) => app.sky.setFollow(v === 'on'));
-  const box = h('div.look-menu', { hidden: true }, theme.el, day.el, sun), show = (on: boolean) => { box.hidden = !on; button.setAttribute('aria-expanded', String(on)); if (on) { theme.sync(); day.sync(); const t = app.sky.today(); sun.textContent = `時間軸上這天，地圖中央 ${hms(t.rise)} 日出，${hms(t.set)} 日落。`; } };
+  const theme = group<Choice>('介面', [['auto', '跟隨系統'], ['light', '淺色'], ['dark', '深色']], choice, setTheme), day = group<'on' | 'off'>('地圖', [['on', '日夜跟著時間'], ['off', '和介面一樣']], () => (app.sky.follow ? 'on' : 'off'), (v) => app.sky.setFollow(v === 'on')), town = group<'on' | 'off'>('建物', [['on', '立體'], ['off', '平面']], () => (app.relief.on ? 'on' : 'off'), (v) => app.relief.set(v === 'on'));
+  const box = h('div.look-menu', { hidden: true }, theme.el, day.el, town.el, sun), show = (on: boolean) => { box.hidden = !on; button.setAttribute('aria-expanded', String(on)); if (on) { theme.sync(); day.sync(); town.sync(); const t = app.sky.today(); sun.textContent = `時間軸上這天，地圖中央 ${hms(t.rise)} 日出，${hms(t.set)} 日落。`; } };
   onTheme(() => theme.sync());
   addEventListener('pointerdown', (e) => { if (!box.hidden && !(e.target as HTMLElement).closest?.('.look')) show(false); }); addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) { show(false); e.stopImmediatePropagation(); } }, true);
   return h('div.look', {}, button, box);

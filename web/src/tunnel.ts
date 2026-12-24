@@ -1,7 +1,8 @@
 // Tunnels as they are built. City tunnels are cut and cover: one wide concrete box around all tracks and platforms, with an open ramp in front.
 // Mountain tunnels are arched. Where the walls stand comes from the station files; heights, columns, lamps and pipes are made up after photographs.
 import { Color, DoubleSide, ShaderMaterial, Vector3, type Side, type Texture } from 'three';
-import type { Builder, Origin } from './micro.ts';
+import type { Builder } from './builder.ts';
+import type { Origin } from './zone.ts';
 import { HOLD, LOW, WIRE } from './overhead.ts';
 import { at, mx, my, ROOF, type Line, type Limit, type Zone } from './zone.ts';
 

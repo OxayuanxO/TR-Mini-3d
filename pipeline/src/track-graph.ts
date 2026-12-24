@@ -244,11 +244,17 @@ export function search(sources: Source[], targets: Source[], limit: number, back
 
 // --- heights: bridges climb and tunnels descend at 3 % from where they meet the ground, then stay level. OSM's `layer` only tells what
 // passes over what, and mappers give tracks of one station different numbers, so everything that hangs together shares one level.
-interface Structure { st: 'b' | 't'; edges: Edge[]; level: number }
+// Bridges over rivers and roads are level from end to end and stand at that height already at their ends: banks lead up to them, no steeper than
+// TRA's 25 in 1000, which stay on the ground at level crossings, platforms and tunnels. City viaducts leave a lower bank and climb the rest themselves.
+interface Structure { st: 'b' | 't'; edges: Edge[]; level: number; /** Height of the bank at its ends. */ mouth: number; /** What it looks like: a short span between two girders, a girder bridge on piers, a city viaduct. */ k: 's' | 'r' | 'v' }
 const structure = new Map<number, Structure>();
-function shape(st: 'b' | 't', list: Edge[]): void {
+/** Shortest bridge that gets a bank: anything less is a culvert or an underpass, whose track stays at the height of the line around it. */
+const BANKED = 60, BANK = 5, VIADUCT = 2000;
+function shape(st: 'b' | 't', list: Edge[], city = false): void {
   const long = new Map<number, number>(); for (const e of list) long.set(e.layer, (long.get(e.layer) ?? 0) + e.len * (e.cls === 'm' ? 1 : 0.01));
-  const layer = [...long].sort((a, b) => b[1] - a[1])[0][0], x: Structure = { st, edges: list, level: st === 'b' ? 7 * Math.min(2, layer) : 6 + 4 * Math.min(3, layer) };
+  const layer = [...long].sort((a, b) => b[1] - a[1])[0][0], tall = 7 * Math.min(2, layer), ends = list.flatMap((e) => [pos.get(e.a)!, pos.get(e.b)!]);
+  let reach = 0; if (st === 'b') for (const p of ends) reach = Math.max(reach, dist(p, ends[0])); // near enough: a bridge hardly bends back on itself
+  const x: Structure = st === 't' ? { st, edges: list, level: 6 + 4 * Math.min(3, layer), mouth: 0, k: 'v' } : city || reach > VIADUCT ? { st, edges: list, level: tall, mouth: 2.5, k: 'v' } : layer > 1 ? { st, edges: list, level: tall, mouth: Math.min(tall, BANK), k: 'v' } : { st, edges: list, level: reach < BANKED ? 0 : Math.min(BANK, 2 + reach / 50), mouth: BANK, k: reach < BANKED ? 's' : 'r' };
   for (const e of list) structure.set(e.id, x);
 }
 for (const e0 of edges) if (e0.st !== 'g' && !structure.has(e0.id)) {
@@ -258,7 +264,7 @@ for (const e0 of edges) if (e0.st !== 'g' && !structure.has(e0.id)) {
 }
 /** Viaducts (or tunnels) that run side by side through one station are equally high. */
 export function align(ids: number[]): void {
-  for (const st of ['b', 't'] as const) { const all = [...new Set(ids.map((id) => structure.get(id)).filter((x) => x?.st === st))] as Structure[]; if (all.length > 1) shape(st, all.flatMap((x) => x.edges)); }
+  for (const st of ['b', 't'] as const) { const all = [...new Set(ids.map((id) => structure.get(id)).filter((x) => x?.st === st))] as Structure[]; if (all.length > 1 || (st === 'b' && all.length)) shape(st, all.flatMap((x) => x.edges), true); }
 }
 const GRADE = 0.03;
 // --- cut-and-cover tunnels: the rails are already below the street at the mouth, at the bottom of an open ramp
@@ -266,6 +272,7 @@ const MOUTH = 7.2, RAMP = 330;
 const boxes = new Set<Structure>(), boxed = new Set<number>(), ramps = new Map<number, { da: number; db: number; far: number; grade: number }>(), mouths = new Map<number, number>();
 export const isBox = (e: Edge) => boxed.has(e.id);
 export const isRamp = (e: Edge) => ramps.has(e.id);
+export const bridgeKind = (e: Edge) => (e.st === 'b' ? structure.get(e.id)!.k : null);
 export const structureLength = (e: Edge) => structure.get(e.id)!.edges.reduce((t, x) => Math.max(t, x.len), 0) + structure.get(e.id)!.edges.filter((x) => x.cls === 'm').reduce((t, x) => t + x.len, 0) / 2;
 /** `stops` are underground platform tracks: the tunnels they are in are city tunnels. `level` tells where a track has to be at street level. Returns a line of text for each mouth. */
 export function dig(stops: number[], level: (e: Edge, s: number) => boolean): string[] {
@@ -285,25 +292,35 @@ export function dig(stops: number[], level: (e: Edge, s: number) => boolean): st
   }
   return out;
 }
-/** A stretch of track, `s0` to `s1` on edge `e`, that keeps to `h` metres above or below the ground: the track along a platform. */
+/** A stretch of track, `s0` to `s1` on edge `e`, that keeps to `h` metres above or below the ground: the track along a platform, or over a level crossing. */
 export interface Flat { e: number; s0: number; s1: number; h: number }
-let flats = new Map<number, Flat[]>(), most = new Map<number, number>();
-/** Works out how far from the ground every end of an edge can be: nothing where it meets the ground, `h` on a flat stretch, 3 % more with every metre from there. */
+const UP = 0.025;
+let flats = new Map<number, Flat[]>(), most = { t: new Map<number, number>(), up: new Map<number, number>() }, bank = new Map<number, number>();
+const steep = (e: Edge) => (e.st === 't' ? GRADE : UP), side = (e: Edge) => (e.st === 't' ? 't' : 'up');
+/** The height a flat stretch allows at `s`. */
+const under = (e: Edge, s: number) => (flats.get(e.id) ?? []).reduce((h, f) => Math.min(h, f.h + Math.max(0, f.s0 - s, s - f.s1) * steep(e)), Infinity);
+/** Works out how far from the ground every end of an edge can be, tunnels below it and the rest above: nothing where the two meet, the height of the bank where a bridge begins, `h` on a flat stretch, and
+ *  a little more with every metre from there (`most`); and how high the banks of the bridges around still are there (`bank`). */
 export function settle(list: Flat[]): void {
-  flats = new Map(); most = new Map(); const q: number[] = [], put = (n: number, h: number) => { if (h < (most.get(n) ?? Infinity) - 0.001) { most.set(n, h); q.push(n); } };
+  flats = new Map(); most = { t: new Map(), up: new Map() }; bank = new Map();
+  const q = { t: [] as number[], up: [] as number[] }, put = (k: 't' | 'up', n: number, h: number) => { if (h < (most[k].get(n) ?? Infinity) - 0.001) { most[k].set(n, h); q[k].push(n); } }, rise: number[] = [], lift = (n: number, h: number) => { if (h > (bank.get(n) ?? 0) + 0.001) { bank.set(n, h); rise.push(n); } };
   for (const f of list) (flats.get(f.e) ?? flats.set(f.e, []).get(f.e)!).push(f);
-  for (const [n, s] of starts) if (s.some((x) => edges[x >> 1].st !== edges[s[0] >> 1].st)) put(n, mouths.get(n) ?? 0);
-  for (const f of list) if (edges[f.e].st !== 'g') { put(edges[f.e].a, f.h + f.s0 * GRADE); put(edges[f.e].b, f.h + (edges[f.e].len - f.s1) * GRADE); }
-  for (let i = 0; i < q.length; i++) for (const s of starts.get(q[i])!) if (edges[s >> 1].st !== 'g') put(endNode(s), most.get(q[i])! + edges[s >> 1].len * GRADE);
+  for (const [n, s] of starts) {
+    const on = s.map((x) => edges[x >> 1]), b = on.find((e) => e.st === 'b'); if (on.every((e) => e.st === on[0].st)) continue;
+    if (on.some((e) => e.st === 't')) { put('t', n, mouths.get(n) ?? 0); put('up', n, 0); } else { const x = structure.get(b!.id)!, h = on.some(isRamp) ? 0 : Math.min(x.mouth, x.level); put('up', n, h); lift(n, h); }
+  }
+  for (const f of list) { const e = edges[f.e]; put(side(e), e.a, f.h + f.s0 * steep(e)); put(side(e), e.b, f.h + (e.len - f.s1) * steep(e)); }
+  for (const k of ['t', 'up'] as const) for (let i = 0; i < q[k].length; i++) for (const s of starts.get(q[k][i])!) { const e = edges[s >> 1]; if (side(e) === k) put(k, endNode(s), most[k].get(q[k][i])! + e.len * steep(e)); }
+  for (let i = 0; i < rise.length; i++) for (const s of starts.get(rise[i])!) { const e = edges[s >> 1]; if (e.st === 'g' && !isRamp(e)) lift(endNode(s), bank.get(rise[i])! - e.len * UP); }
 }
 settle([]);
 /** Where the slope of an edge changes next to a platform. */
 export const bends = (e: Edge): number[] => (flats.get(e.id) ?? []).flatMap((f) => [f.s0, f.s1]);
 export function heightAt(e: Edge, s: number): number {
-  if (e.st === 'g') { const r = ramps.get(e.id); return r ? -r.grade * Math.max(0, r.far - Math.min(r.da + s, r.db + e.len - s)) : 0; }
-  let h = Math.min(structure.get(e.id)!.level, (most.get(e.a) ?? Infinity) + s * GRADE, (most.get(e.b) ?? Infinity) + (e.len - s) * GRADE);
-  for (const f of flats.get(e.id) ?? []) h = Math.min(h, f.h + Math.max(0, f.s0 - s, s - f.s1) * GRADE);
-  return h * (e.st === 'b' ? 1 : -1);
+  const ramp = e.st === 'g' && ramps.get(e.id); if (ramp) return -ramp.grade * Math.max(0, ramp.far - Math.min(ramp.da + s, ramp.db + e.len - s));
+  const k = steep(e), m = most[side(e)], h = Math.min((m.get(e.a) ?? Infinity) + s * k, (m.get(e.b) ?? Infinity) + (e.len - s) * k, under(e, s));
+  if (e.st === 'g') return Math.max(0, Math.min(h, Math.max((bank.get(e.a) ?? 0) - s * UP, (bank.get(e.b) ?? 0) - (e.len - s) * UP)));
+  return Math.min(structure.get(e.id)!.level, h) * (e.st === 'b' ? 1 : -1);
 }
 
 // --- platforms
