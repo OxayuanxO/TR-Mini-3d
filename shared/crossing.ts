@@ -100,9 +100,13 @@ export function closing(t: number, on: number, off: number): { lamp: boolean; en
   const at = (late: number) => { const down = Math.max(0, Math.min(1, (Math.min(t, off) - on - WAIT - late) / DROP)); return Math.max(0, down - Math.max(0, (t - off - CLEAR) / RISE)); };
   return t < on ? { lamp: false, entry: 0, exit: 0 } : { lamp: t < off + CLEAR, entry: at(0), exit: at(BEHIND) };
 }
-/** The same for several trains, each as the times (seconds from now) it starts the alarm and is clear: while the next train is already on its way, the road stays closed behind the last. */
-export function closed(trains: [on: number, off: number][]): { lamp: boolean; entry: number; exit: number } {
-  const out = { lamp: false, entry: 0, exit: 0 }, sorted = trains.filter((q) => q[0] <= 0).sort((a, b) => a[0] - b[0]);
-  for (let i = 0; i < sorted.length; ) { const on = sorted[i][0]; let off = sorted[i][1]; for (i++; i < sorted.length && sorted[i][0] <= off + CLEAR; i++) off = Math.max(off, sorted[i][1]); const s = closing(0, on, off); out.lamp ||= s.lamp; out.entry = Math.max(out.entry, s.entry); out.exit = Math.max(out.exit, s.exit); }
-  return out;
+/** One stretch of time during which the road is closed, and for which trains. */
+export interface Span<T> { on: number; off: number; by: T[] }
+/** Puts trains together that close the road once: while the next one is already on its way, it stays closed behind the last. */
+export function spans<T extends { on: number; off: number }>(trains: T[]): Span<T>[] {
+  const out: Span<T>[] = []; for (const q of [...trains].sort((a, b) => a.on - b.on)) { const s = out.at(-1); if (s && q.on <= s.off + CLEAR) { s.off = Math.max(s.off, q.off); s.by.push(q); } else out.push({ on: q.on, off: q.off, by: [q] }); } return out;
+}
+/** How far the arms are down for several trains, each with the times (seconds from now) it starts the alarm and is clear. */
+export function closed(trains: { on: number; off: number }[]): { lamp: boolean; entry: number; exit: number } {
+  const out = { lamp: false, entry: 0, exit: 0 }; for (const q of spans(trains.filter((x) => x.on <= 0))) { const s = closing(0, q.on, q.off); out.lamp ||= s.lamp; out.entry = Math.max(out.entry, s.entry); out.exit = Math.max(out.exit, s.exit); } return out;
 }

@@ -99,6 +99,8 @@ const ribbonPaint = (opacity: number) => {
 interface Tongue { pos: number; want: number; locked: boolean; angles: number[]; p: P3 }
 interface Drawn { /** Outline of everything below the ground, in metres: west, south, east, north. */ reach: [number, number, number, number]; zone: Zone; o: Origin; group: Group; under: Group; tongues: Tongue[]; mesh: InstancedMesh | null; dirty: boolean; /** Platform edges, and the unlit lamps standing on them. */ faces: Face[]; posts: Mesh[]; /** The overhead line, in squares that are only drawn when near enough. */ line: { x: number; y: number; on: Object3D[] }[]; /** Wires in hill tunnels, for the cab. */ pipe: Object3D | null }
 interface Span { leg: Leg | null; rev: boolean }
+/** A train at crossing `i`, on its way from call `j`: when it starts the alarm and when it is clear, on its own clock; `up` = towards the left of the road. */
+export interface Meet { i: number; j: number; on: number; off: number; up: boolean }
 
 export class Micro implements CustomLayerInterface {
   id = 'micro'; type = 'custom' as const; renderingMode = '3d' as const;
@@ -320,34 +322,55 @@ export class Micro implements CustomLayerInterface {
     return { s, legs, roof: (x) => (x < 0 && prev ? over(prev, prev.len + x) : x > now.len && next ? over(next, x - now.len) : over(now, x)), at: (x, o) => (x < 0 && prev ? on(prev, prev.len + x, o) : x > now.len && next ? on(next, x - now.len, o) : on(now, x, o)) };
   }
 
-  private passes = new Map<string, { train: object; i: number; k: Int8Array; until: number; list: { i: number; on: number; off: number; up: boolean }[] }>();
+  private passes = new Map<string, { train: object; i: number; k: Int8Array; until: number; list: Meet[] }>();
   /** The crossings around a train: when it starts the alarm of each and when it is clear of it, on its own clock. */
   private crossed(a: Active, k: Int8Array) {
     const { run, where: w } = a, c = run.train.calls, i = w.kind === 'run' ? w.from : w.at, now = performance.now(), hit = this.passes.get(run.key); if (hit && hit.i === i && hit.train === run.train && hit.k === k && now < hit.until) return hit.list;
-    const path = this.sampler(run, a, k), list: { i: number; on: number; off: number; up: boolean }[] = [], i0 = w.kind === 'run' ? i : Math.min(i, c.length - 2), L = this.consist(this.rolling.of(run).id, false).len;
+    const list = this.meets(run, a, Math.min(i, c.length - 2), k); if (this.passes.size > 500) this.passes.clear(); this.passes.set(run.key, { train: run.train, i, k, until: now + 1500, list }); return list;
+  }
+  /** The crossings on leg `i0` of a train and on the legs before and after it. */
+  private meets(run: Run, a: Active, i0: number, k: Int8Array): Meet[] {
+    const c = run.train.calls, path = this.sampler(run, a, k), list: Meet[] = [], L = this.consist(this.rolling.of(run).id, false).len;
     if (path?.legs.some(({ l }) => l.a.cx.length || l.b.cx.length)) {
       const parts = path.legs.map(({ l, off }) => { const j = off < 0 ? i0 - 1 : off > 0 ? i0 + 1 : i0, alt = c[j + 1].alt ? '~' : ''; return { l, off, j, from: off + standAt(l.a.zone, k[j], 'out', c[j + 1].c + alt, L), to: off + l.len + standAt(l.b.zone, k[j + 1], 'in', c[j].c + alt, L), leg: run.train.legs.find((q) => q.from <= j && j < q.to)! }; }).sort((p, q) => p.off - q.off);
       /** When the middle of the train is at `s`. */
       const when = (s: number): number => { for (const [n, p] of parts.entries()) if (s <= p.to) { if (s < p.from) return n ? c[p.j].arr : -Infinity; const m = c[p.j].m + ((s - p.from) / (p.to - p.from || 1)) * (c[p.j + 1].m - c[p.j].m); return timeAt(p.leg, m - p.leg.m0); } return Infinity; };
       const p: P3 = [0, 0, 0], q: P3 = [0, 0, 0];
-      for (const { l, off } of parts) for (const [h, start] of [[l.a, off], [l.b, off + l.a.len]] as const) for (const x of h.cx) {
+      for (const { l, off, j } of parts) for (const [h, start] of [[l.a, off], [l.b, off + l.a.len]] as const) for (const x of h.cx) {
         const g = this.gates.list[x.i]; if (!g?.g) continue; const X = start + x.at, r = half(g) + L / 2, turn = (g.a * Math.PI) / 180; path.at(X - 3, p); path.at(X + 3, q);
-        list.push({ i: x.i, on: when(X - r) - (g.g === 3 ? LEAD_KEPT : LEAD), off: when(X + r), up: -Math.sin(turn) * (q[0] - p[0]) - Math.cos(turn) * (q[1] - p[1]) > 0 });
+        list.push({ i: x.i, j, on: when(X - r) - (g.g === 3 ? LEAD_KEPT : LEAD), off: when(X + r), up: -Math.sin(turn) * (q[0] - p[0]) - Math.cos(turn) * (q[1] - p[1]) > 0 });
       }
     }
-    if (this.passes.size > 500) this.passes.clear(); this.passes.set(run.key, { train: run.train, i, k, until: now + 1500, list }); return list;
+    return list;
+  }
+  private users = new Map<number, { zones: number; pairs: Set<string>; ready: boolean }>();
+  /** Between which neighbouring stations the trains that use a crossing run, as "from>to". `ready` once the tracks at both ends are all here; asks for those that are not. */
+  waysOver(i: number): { pairs: Set<string>; ready: boolean } {
+    const hit = this.users.get(i); if (hit?.ready && hit.zones === this.zones.all.size) return hit; const pairs = new Set<string>(), want = new Set<string>();
+    for (const z of this.zones.all.values()) {
+      const on = new Set(Object.entries(z.f.edges).filter(([, e]) => e.x?.some((x) => x[0] === i)).map(([id]) => +id)); if (!on.size) continue; for (const nb of this.data.net.neighbours(z.code)) want.add(nb);
+      for (const way of ['in', 'out'] as const) for (const [nb, rows] of Object.entries(z.f[way])) if (Object.values(rows).some((r) => r[1].some((s) => on.has(s >> 1)))) { const o = nb.replace('~', ''); want.add(o); pairs.add(way === 'out' ? `${z.code}>${o}` : `${o}>${z.code}`); }
+    }
+    this.zones.want(want); const out = { zones: this.zones.all.size, pairs, ready: pairs.size > 0 && [...want].every((q) => this.zones.get(q)) }; this.users.set(i, out); return out;
+  }
+  private due = new Map<string, { train: object; k: Int8Array; zones: number; hit: Meet[] }>();
+  /** When a train closes crossing `i` on its way from call `j` to the next, on its own clock, wherever it is now. */
+  meetAt(run: Run, j: number, i: number, k: Int8Array): Meet[] {
+    const key = `${run.key}|${j}`, was = this.due.get(key); let hit = was && was.train === run.train && was.k === k && was.zones === this.zones.all.size ? was.hit : null;
+    if (!hit) { hit = this.meets(run, { run, where: { kind: 'run', from: j, frac: 0, speed: 0, braking: false }, t: 0, delay: 0 }, j, k).filter((x) => x.j === j); if (this.due.size > 3000) this.due.clear(); this.due.set(key, { train: run.train, k, zones: this.zones.all.size, hit }); }
+    return hit.filter((x) => x.i === i);
   }
   /** Numbers of the trains a crossing is closed for. */
   passing(c: Crossing): string[] { return this.shut.get(this.gates.list.indexOf(c))?.by ?? []; }
   private shut = new Map<number, Shut & { by: string[] }>();
   /** What every crossing around here is doing. */
   private closed(trains: Active[], tracksOf: (r: Run) => Int8Array, selected: string | null, hidden: Set<Kind>): Map<number, Shut> {
-    const out = (this.shut = new Map<number, Shut & { by: string[] }>()), due = new Map<number, [number, number][]>(); if (!this.gates.count) return out;
+    const out = (this.shut = new Map<number, Shut & { by: string[] }>()), due = new Map<number, { on: number; off: number }[]>(); if (!this.gates.count) return out;
     for (const a of trains) {
       if (hidden.has(a.run.kind) && a.run.key !== selected) continue; const c = a.run.train.calls, i = a.where.kind === 'run' ? a.where.from : a.where.at; if (!this.zones.get(c[i].c) || !(this.zones.get(c[i + 1]?.c) || this.zones.get(c[i - 1]?.c))) continue;
       for (const x of this.crossed(a, tracksOf(a.run))) {
         if (a.t < x.on || a.t > x.off + 20) continue; const o = out.get(x.i) ?? out.set(x.i, { lamp: false, entry: 0, exit: 0, up: false, down: false, by: [] }).get(x.i)!;
-        (due.get(x.i) ?? due.set(x.i, []).get(x.i)!).push([x.on - a.t, x.off - a.t]); if (a.t < x.off + CLEAR) { o.by.push(a.run.train.no); if (x.up) o.up = true; else o.down = true; }
+        (due.get(x.i) ?? due.set(x.i, []).get(x.i)!).push({ on: x.on - a.t, off: x.off - a.t }); if (a.t < x.off + CLEAR) { o.by.push(a.run.train.no); if (x.up) o.up = true; else o.down = true; }
       }
     }
     for (const [i, list] of due) Object.assign(out.get(i)!, shutFor(list)); for (const [i, o] of out) if (!o.lamp && !o.entry && !o.exit) out.delete(i);

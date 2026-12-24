@@ -1,6 +1,6 @@
 // Checks the level crossings: that the data hangs together, that nothing stands in the way of a train, a mast or the road, and when they close.
 import { readdirSync, readFileSync } from 'node:fs';
-import { beyond, BEHIND, closed, closing, CLEAR, DROP, feet, half, layout, LEAD, LEAD_KEPT, RISE, roadAt, roadEnds, WAIT, type Crossing, type V2 } from '../../shared/crossing.ts';
+import { beyond, BEHIND, closed, closing, CLEAR, DROP, feet, half, layout, LEAD, LEAD_KEPT, RISE, roadAt, roadEnds, spans, WAIT, type Crossing, type V2 } from '../../shared/crossing.ts';
 const root = new URL('../../', import.meta.url).pathname, read = (f: string) => JSON.parse(readFileSync(root + f, 'utf8')); let bad = 0; const ok = (b: boolean, t: string) => { if (!b) { bad++; console.log('✗', t); } };
 type P3 = [number, number, number]; interface Station { code: string; base: V2; edges: Record<string, { t: string; x?: [number, number][]; p: P3[] }>; over?: number[][]; platforms: { z: number; p: V2[] }[] }
 const list = (read('data/rail/crossings.json') as { list: Crossing[] }).list, stations = readdirSync(`${root}data/rail/stations`).map((f) => read(`data/rail/stations/${f}`) as Station), M = 111319.49, R = Math.PI / 180;
@@ -40,6 +40,10 @@ for (const lead of [LEAD, LEAD_KEPT]) {
   const off = lead + 9, at = (t: number) => closing(t, 0, off); ok(lead >= 30, '警報早於列車不到 30 秒'); ok(!at(-0.1).lamp && at(0.1).lamp && at(WAIT - 0.1).entry === 0, '警報一響桿子就動'); ok(at(lead - 5).entry === 1 && at(lead - 5).exit === 1, '列車到時桿子還沒放好'); ok(at(off).entry === 1 && at(off + CLEAR + RISE + 0.1).entry === 0 && !at(off + CLEAR + 0.1).lamp, '列車過後沒有開放');
   ok(WAIT + DROP + BEHIND < lead - 10, '桿子放下得太晚'); let was = at(0).entry; for (let t = 0; t < off + 12; t += 0.1) { const v = at(t).entry; if (Math.abs(v - was) > 0.1 / Math.min(DROP, RISE) + 1e-6) { ok(false, '桿子跳動'); break; } was = v; }
 }
-{ let least = 1; for (let t = 25; t < 80; t += 0.5) least = Math.min(least, closed([[-t, 40 - t], [30 - t, 90 - t]]).entry); ok(least === 1, '後車已觸發警報，前車過後桿子卻升起'); ok(closed([[-60, -20], [5, 40]]).entry === 0 && !closed([]).lamp, '沒有列車時平交道沒有開放'); }
+{ let least = 1; for (let t = 25; t < 80; t += 0.5) least = Math.min(least, closed([{ on: -t, off: 40 - t }, { on: 30 - t, off: 90 - t }]).entry); ok(least === 1, '後車已觸發警報，前車過後桿子卻升起'); ok(closed([{ on: -60, off: -20 }, { on: 5, off: 40 }]).entry === 0 && !closed([]).lamp, '沒有列車時平交道沒有開放'); }
+{ // what the page of a crossing counts down to is what the arms do: over a mixed hour, each stretch starts and ends when they start to move
+  const day = [{ on: 300, off: 344 }, { on: 100, off: 144 }, { on: 120, off: 190 }, { on: 190.5, off: 230 }, { on: 232, off: 260 }], list = spans(day); ok(list.map((s) => `${s.on}-${s.off}-${s.by.length}`).join() === '100-230-3,232-260-1,300-344-1', '接連的列車沒有正確合併');
+  for (const s of list) { const at = (t: number) => closed(day.map((q) => ({ on: q.on - t, off: q.off - t }))); ok(!(at(s.on - 0.2).lamp && s !== list[1]) && at(s.on + 0.1).lamp, '警報和倒數不一致'); ok(at(s.on + WAIT + 0.5).entry > 0 && at(s.off).entry === 1 && at(s.off + CLEAR + 0.5).entry < 1, '遮斷桿和倒數不一致'); }
+}
 ok(closing(5, -Infinity, 10).entry === 1, '停在平交道上的列車沒有讓桿子放下'); ok(list.every((c) => half(c) > c.w / 2), '列車佔用平交道的長度不對');
 console.log(bad ? `平交道檢查：${bad} 個問題` : `平交道檢查通過：${list.length} 處（有編號 ${nos.length}、有遮斷設備 ${list.filter((c) => c.g).length}），設備 ${legs.reduce((t, l) => t + new Set(l.map((x) => x.q)).size, 0)} 件都不碰軌道，路上沒有電桿`); process.exit(bad ? 1 : 0);

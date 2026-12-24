@@ -6,6 +6,7 @@ import type { LiveSource, LiveState } from './live.ts';
 import type { Micro } from './micro.ts';
 import type { LiveControl } from './livepanel.ts';
 import type { Sky } from './sky.ts';
+import type { Crossing } from '../../shared/crossing.ts';
 
 export interface App {
   data: Data; clock: Clock; map: MapLibre; live: LiveSource; liveState: LiveState | null;
@@ -20,6 +21,8 @@ export interface App {
   /** `near` follows the train from close by, at its front. */
   selectRun(r: Run | null, opts?: { fly?: boolean; near?: boolean; panel?: boolean }): void;
   selectStation(code: string, opts?: { fly?: boolean }): void;
+  /** Opens the page of a level crossing: when it closes next, and for which trains. */
+  selectCrossing(c: Crossing): void;
   open(title: string | (Node | string)[], body: HTMLElement, opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void }): void;
   close(): void;
   /** While a station is being chosen in a form, a tap on the map answers it. */
