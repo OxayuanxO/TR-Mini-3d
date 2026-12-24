@@ -1,25 +1,28 @@
 // Middles of tracks in metres around a station, with the curves of the turnouts in them, and what lies beside a track.
 import { at, type Origin, type Zone } from '../zone.ts';
 import { bend, type Turnout } from './turnout.ts';
+import { cantAt, tip } from '../../../shared/cant.ts';
 
 export type P3 = [number, number, number];
 /** A place on the middle of a track: `n` points to its left. */
-export interface Mid { s: number; p: P3; n: [number, number] }
+export interface Mid { s: number; p: P3; n: [number, number]; /** How much higher the left rail is, metres. */ c?: number }
 const between = (a: Mid, b: Mid, s: number): Mid => {
   const t = b.s === a.s ? 0 : (s - a.s) / (b.s - a.s), nx = a.n[0] + (b.n[0] - a.n[0]) * t, ny = a.n[1] + (b.n[1] - a.n[1]) * t, l = Math.hypot(nx, ny) || 1;
-  return { s, p: [a.p[0] + (b.p[0] - a.p[0]) * t, a.p[1] + (b.p[1] - a.p[1]) * t, a.p[2] + (b.p[2] - a.p[2]) * t], n: [nx / l, ny / l] };
+  return { s, p: [a.p[0] + (b.p[0] - a.p[0]) * t, a.p[1] + (b.p[1] - a.p[1]) * t, a.p[2] + (b.p[2] - a.p[2]) * t], n: [nx / l, ny / l], c: (a.c ?? 0) + ((b.c ?? 0) - (a.c ?? 0)) * t };
 };
 export const on = (m: Mid[], s: number): Mid => { let lo = 1, hi = m.length - 1; while (lo < hi) { const k = (lo + hi) >> 1; if (m[k].s < s) lo = k + 1; else hi = k; } return between(m[lo - 1], m[lo], s); };
 /** The places from `from` to `to`, both included. */
 export const part = (m: Mid[], from: number, to: number): Mid[] => (to - from < 0.02 ? [] : [on(m, from), ...m.filter((q) => q.s > from + 0.02 && q.s < to - 0.02), on(m, to)]);
-export const flip = (q: Mid): Mid => ({ s: q.s, p: q.p, n: [-q.n[0], -q.n[1]] });
+export const flip = (q: Mid): Mid => ({ s: q.s, p: q.p, n: [-q.n[0], -q.n[1]], c: -(q.c ?? 0) });
 export const off = (q: Mid, y: number, up = 0): P3 => [q.p[0] + q.n[0] * y, q.p[1] + q.n[1] * y, q.p[2] + up];
+/** The same on a track that lies higher on the outside of a curve. */
+export const laid = (q: Mid, y: number, up = 0): P3 => off(q, y, up + (q.c ? tip(q.c, y) : 0));
 
 /** Where the drawn line has a corner, the rails stay square to each side of it up to a metre before, so that they keep their gauge. */
 const kinks = (m: Mid[]): Mid[] => {
   const side = m.slice(1).map((q, i): [number, number] => { const a = m[i].p, d = Math.hypot(q.p[0] - a[0], q.p[1] - a[1]) || 1; return [-(q.p[1] - a[1]) / d, (q.p[0] - a[0]) / d]; });
   return m.flatMap((q, i) => {
-    const a = side[i - 1], b = side[i]; if (!a || !b || a[0] * b[0] + a[1] * b[1] > 0.9976) return [q]; const l = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1, near = (o: Mid, n: [number, number]): Mid[] => { const d = Math.abs(o.s - q.s), k = 1 / d; return d < 2.1 ? [] : [{ s: q.s + (o.s - q.s) * k, p: [q.p[0] + (o.p[0] - q.p[0]) * k, q.p[1] + (o.p[1] - q.p[1]) * k, q.p[2] + (o.p[2] - q.p[2]) * k], n }]; };
+    const a = side[i - 1], b = side[i]; if (!a || !b || a[0] * b[0] + a[1] * b[1] > 0.9976) return [q]; const l = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1, near = (o: Mid, n: [number, number]): Mid[] => { const d = Math.abs(o.s - q.s), k = 1 / d; return d < 2.1 ? [] : [{ s: q.s + (o.s - q.s) * k, p: [q.p[0] + (o.p[0] - q.p[0]) * k, q.p[1] + (o.p[1] - q.p[1]) * k, q.p[2] + (o.p[2] - q.p[2]) * k], n, c: q.c }]; };
     return [...near(m[i - 1], a), { ...q, n: [(a[0] + b[0]) / l, (a[1] + b[1]) / l] as [number, number] }, ...near(m[i + 1], b)];
   });
 };
@@ -29,9 +32,9 @@ export class Mids {
   /** By track: how much of its start and end belongs to a turnout. */ cuts = new Map<number, [number, number]>();
   constructor(z: Zone, o: Origin) { this.z = z; this.o = o; }
   of(id: number): Mid[] {
-    const hit = this.done.get(id); if (hit) return hit; const l = this.z.edges.get(id)!, first = this.z.curve(id * 2), last = this.z.curve(id * 2 + 1), s = new Set<number>(l.cum);
+    const hit = this.done.get(id); if (hit) return hit; const l = this.z.edges.get(id)!, first = this.z.curve(id * 2), last = this.z.curve(id * 2 + 1), bank = this.z.f.edges[id].i, s = new Set<number>(l.cum); if (bank) for (let i = 0; i < bank.length; i += 2) s.add(Math.min(l.len, bank[i] / 10));
     for (const [c, end] of [[first, 0], [last, l.len]] as const) if (c) for (let d = 0; d <= c.reach; d += c.reach / 8) s.add(end ? end - d : d);
-    const q = [...s].filter((x) => x >= 0 && x <= l.len).sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > 0.01), out: Mid[] = q.map((x) => ({ s: x, p: this.o.local(at(l, x, [0, 0, 0])), n: [0, 1] }));
+    const q = [...s].filter((x) => x >= 0 && x <= l.len).sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > 0.01), out: Mid[] = q.map((x) => ({ s: x, p: this.o.local(at(l, x, [0, 0, 0])), n: [0, 1], c: cantAt(bank, x) }));
     const turn = () => out.forEach((m, i) => { const a = out[Math.max(0, i - 1)].p, b = out[Math.min(out.length - 1, i + 1)].p, d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; m.n = [-(b[1] - a[1]) / d, (b[0] - a[0]) / d]; }); turn();
     if (first || last) { const moved = out.map((m) => (first ? bend(first.turn, first.reach, m.s) : 0) - (last ? bend(last.turn, last.reach, l.len - m.s) : 0)); out.forEach((m, i) => { m.p = off(m, moved[i]); }); turn(); }
     const all = kinks(out); this.done.set(id, all); return all;

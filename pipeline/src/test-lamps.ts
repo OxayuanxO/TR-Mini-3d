@@ -14,7 +14,7 @@ import { net, planOf, trainsOf, yards } from './plan.ts';
 
 // on a straight track: a train coming the other way counts from SIGHT metres until its last car is past, and only on a track close by
 {
-  const own = { s: 0, roof: () => 0, legs: [], at: (s: number, o: P3) => { o[0] = s; o[1] = 0; o[2] = 0; return o; } } as Way, same = (p: P3) => p, len = 100;
+  const own = { s: 0, roof: () => 0, cant: () => 0, legs: [], at: (s: number, o: P3) => { o[0] = s; o[1] = 0; o[2] = 0; return o; } } as Way, same = (p: P3) => p, len = 100;
   const other = (nose: number, y: number, dir: 1 | -1, z = 0): [End, End] => [{ p: [nose, y, z], u: [dir, 0] }, { p: [nose - dir * 200, y, z], u: [dir, 0] }], met = (...o: [End, End][]) => meeting(own, len, o, same);
   assert(!met()); assert(!met(other(50 + SIGHT + 10, 4, -1))); assert(met(other(50 + SIGHT - 10, 4, -1))); assert(met(other(40, 4, -1)), 'its nose is past, its cars are not'); assert(met(other(-140, 4, -1))); assert(!met(other(-160, 4, -1)), 'all of it is past');
   assert(!met(other(300, 4, 1)), 'a train ahead going the same way'); assert(!met(other(300, BESIDE + 5, -1))); assert(!met(other(300, 4, -1, 9)), 'on a bridge over the line'); assert(met(other(300, 4, 1), other(400, -4, -1)));

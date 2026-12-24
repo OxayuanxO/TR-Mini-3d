@@ -138,7 +138,7 @@ async function boot() {
     try {
       const [m, l] = await Promise.all([import('./micro.ts'), import('./microlabels.ts')]);
       labels = l; const layer: Micro = new m.Micro(data, data.rolling);
-      map.addLayer(layer as never); app.micro = layer; sky.onchange((l) => layer.light(l));
+      map.addLayer(layer as never); map.addLayer(layer.top as never); app.micro = layer; sky.onchange((l) => layer.light(l));
     } catch (e) { microLoading = false; app.toast(`3D 畫面載入失敗：${(e as Error).message}`); }
   };
   // the header wraps on narrower screens; what sits below it follows its real height
@@ -216,18 +216,19 @@ async function boot() {
     if (app.selected && !app.selected.includes('#') && panelId !== 'spot' && panelId !== 'compare') q.set('train', app.selected.split('/')[1]);
     else if (panelId.startsWith('station:')) q.set('station', panelId.slice(8));
     const way = panelId === 'trip' ? tripHash() : ''; if (way) q.set('trip', way); if (panelId === 'spot' && spotHash()) q.set('spot', spotHash()); if (panelId === 'compare' && compareHash()) q.set('diff', compareHash());
-    if (diagram.open) q.set('g', diagram.axis.id); if (cab.run) q.set('cab', '1');
+    if (diagram.open) q.set('g', diagram.axis.id); if (cab.run) q.set('cab', cab.seat ? (cab.seat > 0 ? 'L' : 'R') : '1');
     history.replaceState(null, '', `#${q.toString().replaceAll('%2C', ',').replaceAll('%3A', ':')}`);
   };
   addEventListener('hashchange', () => location.reload()); // only fires for links typed or pasted; our own updates use replaceState
   const tr = params.get('train'), st = params.get('station');
-  if (tr) { const r: Run | undefined = data.pick(clock.date, clock.sec, tr, app.delayOf); if (r && params.get('cab')) map.once('load', () => cab.enter(r)); else if (r) app.selectRun(r); } else if (st && data.net.stations.has(st)) app.selectStation(st); else if (params.get('trip')) tripPanel(app, params.get('trip')!); else if (params.get('spot')) { spotPanel(app, params.get('spot')!); map.once('load', () => spotPanel(app)); } else if (params.get('diff')) { const [x, y] = params.get('diff')!.split('-'); comparePanel(app, diagram, x, y); }
+  if (tr) { const r: Run | undefined = data.pick(clock.date, clock.sec, tr, app.delayOf); if (r && params.get('cab')) map.once('load', () => cab.enter(r, params.get('cab') === 'L' ? 1 : params.get('cab') === 'R' ? -1 : 0)); else if (r) app.selectRun(r); } else if (st && data.net.stations.has(st)) app.selectStation(st); else if (params.get('trip')) tripPanel(app, params.get('trip')!); else if (params.get('spot')) { spotPanel(app, params.get('spot')!); map.once('load', () => spotPanel(app)); } else if (params.get('diff')) { const [x, y] = params.get('diff')!.split('-'); comparePanel(app, diagram, x, y); }
   if (!panel.hidden) map.jumpTo({ center: map.getCenter(), padding: padding() }); // a shared link keeps its subject in the part no panel covers
   const g = params.get('g'); if (g) { diagram.setAxis(g); diagram.toggle(true); }
   addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement; if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') { if (cab.run) cab.leave(); else if (nav.classList.contains('open')) nav.classList.remove('open'); else if (!panel.hidden) app.close(); return; }
     if (t.matches('input, select, textarea')) return;
+    if (cab.run && cab.turn(e.key)) { e.preventDefault(); return; }
     if (e.key === '/') { e.preventDefault(); header.querySelector('input')!.focus(); } else if (e.key === ' ' && !t.matches('button, summary, a')) { e.preventDefault(); clock.toggle(); }
   });
   Object.assign(window, { __app: app, __macro: macro, __diagram: diagram, __here: here });

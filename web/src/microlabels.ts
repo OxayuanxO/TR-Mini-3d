@@ -25,6 +25,7 @@ function nextStop(app: App, micro: Micro, view: MacroView) {
 }
 export function microLabels(app: App, micro: Micro, view: MacroView) {
   const z = app.map.getZoom();
+  if (micro.cabin && micro.seat) return; // names would lie over the inside of the car
   const special = (s: (typeof micro.shown)[number]) => { const k = view.mark(s.a.run)?.kind; return k === 'tour' || k === 'charter'; };
   // trains first: they matter most
   const order = [...micro.shown].sort((p, q) => Number(q.a.run.key === app.selected) - Number(p.a.run.key === app.selected) || Number(special(q)) - Number(special(p)) || kindInfo.get(q.a.run.kind)!.rank - kindInfo.get(p.a.run.kind)!.rank);

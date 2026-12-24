@@ -100,7 +100,7 @@ export function trainPanel(app: App, run: Run) {
   let noticeSig = '';
   // following, looking closely and riding along need a train that is on the map now
   const follow = h('button.second', { type: 'button', onclick: () => { app.follow = !app.follow; if (app.follow) app.selectRun(run, { fly: true, panel: false }); sync(); } }), sync = () => { const on = app.follow && app.selected === run.key; follow.textContent = on ? '停止跟隨' : '跟隨列車'; follow.setAttribute('aria-pressed', String(on)); };
-  const seeing = [follow, h('button.second', { type: 'button', onclick: () => app.selectRun(run, { near: true, panel: false }) }, '近看列車'), h('button.second', { type: 'button', onclick: () => app.ride(run) }, '進駕駛室')];
+  const seeing = [follow, h('button.second', { type: 'button', onclick: () => app.selectRun(run, { near: true, panel: false }) }, '近看列車'), h('button.second', { type: 'button', onclick: () => app.ride(run) }, '車內視角')];
   const body = h('div.train', {}, card.el, notes,
     h('div.actions', {}, ...seeing, h('button.second', { type: 'button', onclick: () => { app.selected = run.key; app.showCourse(); } }, '整條路線')),
     h('p.route', {}, `${app.data.typeName(train.cls)}，${app.name(first.c)} ${start} 開，${end} 到${app.name(last.c)}`), stockRow(app, run), cardLine(app, run), run.note ? noteOf(run.note) : null,

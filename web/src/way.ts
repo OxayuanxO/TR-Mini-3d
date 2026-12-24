@@ -1,9 +1,9 @@
 // Where a train is on the exact tracks: the leg it is on, joined to the ones before and after it.
 import type { Call, Where } from '../../shared/engine.ts';
 import { standAt } from './platform.ts';
-import { at, roofAt, type Leg, type P3, type Zones } from './zone.ts';
+import { at, leanAt, roofAt, type Leg, type P3, type Zones } from './zone.ts';
 
-export interface Way { /** The point `s` metres along the way, in mercator x/y and metres. */ at: (s: number, o: P3) => P3; /** What is over the track there, see Roof. */ roof: (s: number) => number; /** Where the middle of the train is. */ s: number; legs: { l: Leg; off: number }[] }
+export interface Way { /** The point `s` metres along the way, in mercator x/y and metres. */ at: (s: number, o: P3) => P3; /** What is over the track there, see Roof. */ roof: (s: number) => number; /** How much higher the left rail is there, metres. */ cant: (s: number) => number; /** Where the middle of the train is. */ s: number; legs: { l: Leg; off: number }[] }
 /** Leg i → i+1 with the tracks assigned to its two ends, if both station files are here. */
 export const legOf = (zones: Zones, c: Call[], i: number, k: Int8Array): Leg | null => (i < 0 || i >= c.length - 1 ? null : zones.leg(c[i].c, c[i + 1].c, k[i], k[i + 1], !!c[i + 1].alt));
 /** Does the train change direction at call i? */
@@ -23,5 +23,6 @@ export function wayOf(zones: Zones, c: Call[], w: Where, k: Int8Array, len: numb
   const s = end ? now.len + oB : w.kind === 'run' ? oA + w.frac * (now.len + oB - oA) : oA;
   const legs = [{ l: now, off: 0 }]; if (next) legs.push({ l: next, off: now.len }); if (prev) legs.push({ l: prev, off: -prev.len });
   const over = (l: Leg, x: number) => (x <= l.a.len ? roofAt(l.a, x) : roofAt(l.b, x - l.a.len));
-  return { s, legs, roof: (x) => (x < 0 && prev ? over(prev, prev.len + x) : x > now.len && next ? over(next, x - now.len) : over(now, x)), at: (x, o) => (x < 0 && prev ? on(prev, prev.len + x, o) : x > now.len && next ? on(next, x - now.len, o) : on(now, x, o)) };
+  const tilt = (l: Leg, x: number) => (x <= l.a.len ? leanAt(l.a, x) : leanAt(l.b, x - l.a.len));
+  return { s, legs, cant: (x) => (x < 0 && prev ? tilt(prev, prev.len + x) : x > now.len && next ? tilt(next, x - now.len) : tilt(now, x)), roof: (x) => (x < 0 && prev ? over(prev, prev.len + x) : x > now.len && next ? over(next, x - now.len) : over(now, x)), at: (x, o) => (x < 0 && prev ? on(prev, prev.len + x, o) : x > now.len && next ? on(next, x - now.len, o) : on(now, x, o)) };
 }

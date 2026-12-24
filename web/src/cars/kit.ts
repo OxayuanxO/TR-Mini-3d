@@ -89,6 +89,8 @@ export class Kit {
   tris: Face[] = [];
   /** Doorways passengers use. Their leaves are cut out of the finished shell, with whatever livery runs across them. */
   ways: Way[] = [];
+  /** Windows in both sides, those in doors too: the inside seen from a seat has its windows in the same places, see ride/room.ts. */
+  glass: { x: number; w: number; z0: number; z1: number; r: number }[] = [];
   /** What the inside of a door looks like. */
   lining: Paint = tint('#aeb5b6', 0.2, 1.2);
   /** Cross-section of the last body built. */
@@ -236,7 +238,7 @@ export class Kit {
   /** Moves everything built since `from` to the other end of the car. */
   copyOnly(from: number) { const n = this.tris.length; this.copy(from, 'turn'); this.tris.splice(from, n - from); }
   /** Turns everything built so far by 180 degrees, so the other end can be worked on. */
-  turn() { const f = (p: V3): V3 => [-p[0], -p[1], p[2]]; for (const w of this.ways) w.x = -w.x; for (const t of this.tris) { if (t.leaf) t.leaf = { ...t.leaf, side: -t.leaf.side as 1 | -1, dir: -t.leaf.dir as 1 | -1, far: t.leaf.how === 'swing' ? -t.leaf.far : t.leaf.far }; t.p = t.p.map(f); t.n = t.n.map(f); if (t.m.lamp) t.m = { ...t.m, lamp: ((t.m.lamp + 2) % 6) + 1 }; } }
+  turn() { const f = (p: V3): V3 => [-p[0], -p[1], p[2]]; for (const w of [...this.ways, ...this.glass]) w.x = -w.x; for (const t of this.tris) { if (t.leaf) t.leaf = { ...t.leaf, side: -t.leaf.side as 1 | -1, dir: -t.leaf.dir as 1 | -1, far: t.leaf.how === 'swing' ? -t.leaf.far : t.leaf.far }; t.p = t.p.map(f); t.n = t.n.map(f); if (t.m.lamp) t.m = { ...t.m, lamp: ((t.m.lamp + 2) % 6) + 1 }; } }
   shift(from: number, d: V3) { for (const t of this.tris.slice(from)) t.p = t.p.map((p): V3 => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]); }
 
   /** Half width of the body at a height. */

@@ -19,7 +19,7 @@ const curve = (e: G.Edge, s: number) => { const s0 = Math.max(0, s - 20), s1 = M
 /** Above the rails' base: the messenger wire at a mast, inside a tunnel of rock and in a city tunnel. Its sag is that of a 50 m span with 45 cm. */
 const HIGH = 6.5, LOW = 5.9, BOX = 5.62, SAG = 0.00072;
 export interface Leg { y: number; /** Foot above the rails' base. */ foot: number; /** 0 concrete, 1 white steel tube, 2 a bracket on a wall. */ kind: 0 | 1 | 2; /** Carries a beam. */ beam: boolean; /** Weights that keep the wires tight hang here. */ tight: boolean; /** Where the earth wire on top of it leads: to the same side of the next support, which stands this much higher. */ to?: V; up?: number }
-export interface Arm { y: number; dz: number; /** Hangs from leg n, or from drop post -1 - n. */ from: number; off: number }
+export interface Arm { y: number; /** Track it holds the wire of, where along it, and whether the support faces the way the track is drawn. */ on: [edge: number, s: number, along: boolean]; dz: number; /** Hangs from leg n, or from drop post -1 - n. */ from: number; off: number }
 export interface Support { p: V; u: V; z: number; bridge: boolean; legs: Leg[]; beams: [number, number][]; posts: number[]; arms: Arm[] }
 
 // --- everything a mast has to keep clear of
@@ -78,7 +78,7 @@ export function overhead(decks: Deck[], shown: Set<number>, road: (p: V) => bool
     slots.sort((a, b) => a.y - b.y); if (!slots.length) return null;
     const legs: Leg[] = [], leg = (i: number) => { const q = slots[i]; let k = legs.findIndex((l) => l.y === q.y); if (k < 0) k = legs.push({ ...q, beam: false, tight: false }) - 1; return k; };
     const arms: Arm[] = [], posts: number[] = [], beams: [number, number][] = [], take: [number, number, number][] = [], loose: G.Hit[] = [];
-    const give = (h: G.Hit, from: number) => { const k = curve(G.edges[h.e], h.s) * (h.along ? 1 : -1), o = Math.abs(k) > CURVED ? (k > 0 ? -PULL : PULL) : h === need[0] || need.indexOf(h) % 2 === 0 ? off : -off; arms.push({ y: h.y, dz: G.heightAt(G.edges[h.e], h.s) - z, from, off: o }); take.push([h.e, h.s, h.along ? o : -o]); };
+    const give = (h: G.Hit, from: number) => { const k = curve(G.edges[h.e], h.s) * (h.along ? 1 : -1), o = Math.abs(k) > CURVED ? (k > 0 ? -PULL : PULL) : h === need[0] || need.indexOf(h) % 2 === 0 ? off : -off; arms.push({ y: h.y, on: [h.e, h.s, h.along], dz: G.heightAt(G.edges[h.e], h.s) - z, from, off: o }); take.push([h.e, h.s, h.along ? o : -o]); };
     for (const h of need) {
       const left = slots.findLastIndex((q) => q.y < h.y), right = slots.findIndex((q) => q.y > h.y), open = (i: number) => i >= 0 && Math.abs(slots[i].y - h.y) <= REACH && !near.some((o) => (o.y - h.y) * (o.y - slots[i].y) < 0), L = open(left), K = open(right);
       if ((!L && !K) || portal) { loose.push(h); continue; }

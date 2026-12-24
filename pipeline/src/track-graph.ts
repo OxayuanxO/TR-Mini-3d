@@ -1,5 +1,6 @@
 // Directed track graph from OpenStreetMap: trains may only move between tracks without an acute reversal.
 import { existsSync, readFileSync } from 'node:fs';
+import { ease } from './curves.ts';
 
 export type V = [number, number];
 export type Tags = Record<string, string>;
@@ -151,6 +152,10 @@ if (double.length) console.log(`tracks that the map draws twice: ${double.join('
     crossed.push(`${unproj(o).map((v) => v.toFixed(5)).join(',')} ${wrong} m`);
   }
   if (crossed.length) console.log(`tracks that crossed just after their switch: ${crossed.join('、')}`);
+}
+if (!process.env.CORNERS) { // `CORNERS=1` keeps the straight pieces of the map, to compare
+  const before = edges.reduce((t, e) => t + e.pts.length - 2, 0), t0 = performance.now(), r = ease(edges, pos, (e) => calibrated && e.st !== 't'), m = r.moved.sort((a, b) => a - b);
+  console.log(`curves: ${before} corners of the map became ${r.corners} points on smooth lines, ${(m[Math.floor(m.length / 2)] * 100).toFixed(1)} cm from the measured ones in the middle, 99 % within ${(m[Math.floor(m.length * 0.99)] * 100).toFixed(0)} cm, most ${r.most.toFixed(2)} m at ${unproj(r.where).map((v) => v.toFixed(5)).join(',')} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
 }
 { // where the map does not say, a track between two with an overhead line has one too
   const live = new Set<number>(); for (const e of edges) if (e.wire) { live.add(e.a); live.add(e.b); } for (const i of unsaid) edges[i].wire = live.has(edges[i].a) && live.has(edges[i].b);

@@ -2,8 +2,9 @@
 // the check rails (TRA allows 1020 to 1032 mm from check rail to frog). Turnouts follow photographs of TRA's: moving tongues on slide plates,
 // tie bars between them, a frog with wing rails, check rails, and timbers that get longer as the tracks part.
 import type { Builder } from '../builder.ts';
+import { tip } from '../../../shared/cant.ts';
 import type { Zone } from '../zone.ts';
-import { Mids, off, on, part, type Mid, type P3 } from './mid.ts';
+import { laid, Mids, off, on, part, type Mid, type P3 } from './mid.ts';
 import { GAUGE, type Turnout } from './turnout.ts';
 
 const HALF = GAUGE / 2, HEAD = 0.065, FOOT = 0.127, TOP = 0.3, BASE = 0.147, WING = 0.046, CHECK = 0.041, THROW = 0.115;
@@ -13,10 +14,10 @@ export interface Spot { p: P3; d: [number, number]; w: number; low?: number }
 export interface Rail { spots: Spot[]; /** Shiny from wheels, or not. */ run: boolean }
 /** A tongue: a rail, and for every place how far it lies aside when the switch is set for the first leg and when it is set for the last. */
 export interface Tongue { rail: Rail; aside: [number, number][]; /** Between which legs it is: 0 for the first and second. Each pair of tongues moves on its own. */ pair: number }
-export interface Timber { p: P3; n: [number, number]; len: number }
+export interface Timber { p: P3; n: [number, number]; len: number; /** Lies higher at its left end, see Mid. */ c?: number }
 export interface Points { t: Turnout; rails: Rail[]; tongues: Tongue[]; /** Tie bars: from, to, across the track; they move with the tongues. */ bars: { a: P3; b: P3; n: [number, number] }[]; plates: Timber[]; timbers: Timber[]; stand: { p: P3; n: [number, number]; side: 1 | -1; hand: boolean } | null; /** Metres past the parting point where plain track takes over. */ end: number; frog: number }
 
-const edge = (q: Mid, y: number, side: 1 | -1, w = HEAD, low = 0): Spot => ({ p: off(q, y), d: [q.n[0] * side, q.n[1] * side], w, low });
+const edge = (q: Mid, y: number, side: 1 | -1, w = HEAD, low = 0): Spot => ({ p: laid(q, y), d: [q.n[0] * side, q.n[1] * side], w, low });
 /** Both rails of plain track. */
 export const plain = (m: Mid[]): Rail[] => ([1, -1] as const).map((k) => ({ run: true, spots: m.map((q) => edge(q, HALF * k, k)) }));
 
@@ -93,7 +94,7 @@ export function streak(b: Builder, r: Rail, hex: string, h = 0.14) {
 }
 /** A block lying across the track, `along` metres wide. */
 export function beam(b: Builder, t: Timber, along: number, h0: number, h1: number, top: string, side: string) {
-  const [x, y, z] = t.p, [nx, ny] = t.n, q = (u: number, v: number, h: number) => [x + nx * v + ny * u, y + ny * v - nx * u, z + h], l = t.len / 2, w = along / 2;
+  const [x, y, z] = t.p, [nx, ny] = t.n, { c = 0 } = t, q = (u: number, v: number, h: number) => [x + nx * v + ny * u, y + ny * v - nx * u, z + h + (c ? tip(c, v) : 0)], l = t.len / 2, w = along / 2;
   b.quad(q(-w, -l, h1), q(w, -l, h1), q(w, l, h1), q(-w, l, h1), top); b.quad(q(-w, -l, h0), q(w, -l, h0), q(w, -l, h1), q(-w, -l, h1), side); b.quad(q(w, l, h0), q(-w, l, h0), q(-w, l, h1), q(w, l, h1), side); b.quad(q(w, -l, h0), q(w, l, h0), q(w, l, h1), q(w, -l, h1), side); b.quad(q(-w, l, h0), q(-w, -l, h0), q(-w, -l, h1), q(-w, l, h1), side);
 }
 export { on, part };

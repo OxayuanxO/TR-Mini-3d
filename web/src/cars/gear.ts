@@ -10,7 +10,7 @@ export const side = (p: V2[], s: 1 | -1): V2[] => p.map(([y, z]) => [y * s, z]);
 export function pane(k: Kit, x: number, w: number, z0: number, z1: number, r = 0.1, o: { frame?: Paint; edge?: number; glass?: Paint; view?: 'L' | 'R' | 'S' } = {}) {
   const e = o.edge ?? 0.03, v = o.view ?? 'S';
   if (k.fine) k.rect(v, x - w / 2 - e, x + w / 2 + e, z0 - e, z1 + e, o.frame ?? M.rubber, r + e);
-  k.rect(v, x - w / 2, x + w / 2, z0, z1, o.glass ?? M.glass, r);
+  k.rect(v, x - w / 2, x + w / 2, z0, z1, o.glass ?? M.glass, r); if (v === 'S') k.glass.push({ x, w, z0, z1, r });
 }
 /** A row of equal windows; far away they merge into one strip. */
 export function panes(k: Kit, x0: number, x1: number, n: number, w: number, z0: number, z1: number, r = 0.1, o: Parameters<typeof pane>[6] = {}) {

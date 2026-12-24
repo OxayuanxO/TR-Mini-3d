@@ -1,7 +1,8 @@
 // The close-up view: tracks, switches, platforms and full-length trains as a three.js layer inside the map.
 import type { Light } from './sky.ts';
-import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Camera, PerspectiveCamera, RepeatWrapping, Scene, ShapeUtils, type Object3D, SRGBColorSpace, Vector2, WebGLRenderer, type Material } from 'three';
+import { AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Camera, PerspectiveCamera, RepeatWrapping, Scene, ShapeUtils, type Object3D, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type Material } from 'three';
 import type { CustomLayerInterface, Map as MapLibre } from 'maplibre-gl';
+import { lift, roll } from '../../shared/cant.ts';
 import { timeAt, type Call } from '../../shared/engine.ts';
 import { CLEAR, closed as shutFor, half, LEAD, LEAD_KEPT, type Crossing } from '../../shared/crossing.ts';
 import { Gates, type Shut } from './crossing/gates.ts';
@@ -14,11 +15,13 @@ import { Fleet } from './cars/fleet.ts';
 import { Lamps } from './cars/lamps.ts';
 import { Lineside } from './lineside.ts';
 import { support, wirePaint, wires, Wires } from './overhead.ts';
-import { BEAM, EYE, hall, inTunnel, lay, type Shell } from './tunnel.ts';
+import { BEAM, EYE, GLOW, hall, inTunnel, lay, type Shell } from './tunnel.ts';
 import { setNight } from './cars/material.ts';
 import { Signs } from './signs.ts';
 import { DOOR_TIME, faces, hasStaff, ROPE_TIME, ropesUp, standAt, standing, WARN, warns, type Face } from './platform.ts';
-import { STOCK, type Lod } from './cars/stock.ts';
+import { isEngine, numbers, STOCK, type Lod } from './cars/stock.ts';
+import type { Around, Inside } from './ride/inside.ts';
+import { shapeOf } from './pids/which.ts';
 import { legOf, turnsAt, wayOf, type Way } from './way.ts';
 import { endsOf, headlights, type End } from './headlamp.ts';
 import { Decks } from './track/deck.ts';
@@ -31,7 +34,8 @@ import type { Course } from './course.ts';
 
 type P3 = [number, number, number];
 /** A train set as it stands on the track, front first. */
-interface Consist { units: { id: string; flip: boolean; len: number }[]; len: number }
+interface Car_ { id: string; flip: boolean; len: number; /** Number painted on it, empty for locomotives and vans. */ no: string }
+interface Consist { units: Car_[]; len: number }
 export const MICRO_ZOOM = 14;
 /** Depth squeeze: keeps everything below the ground inside the depth range (MapLibre's near/far ratio needs less than 0.987). */
 const DEPTH = 0.97;
@@ -80,6 +84,13 @@ export class Micro implements CustomLayerInterface {
   highlight: { code: string; track: number } | null = null;
   /** Looking out of the cab of this train (its run key). */
   cabin: string | null = null;
+  /** Riding in that train: 0 in the driver's cab, 1 at a window on the left, -1 on the right. */
+  seat: 1 | -1 | 0 = 0;
+  /** The car around the passenger, once it is built, and what it needs for the next picture. */
+  private room: { key: string; in: Inside } | null = null; private rooms: typeof import('./ride/inside.ts') | null = null; private wanted = false; private riding: { turn: Matrix4; eye: P3; a: Around } | null = null;
+  get inside() { return this.room?.in ?? null; }
+  /** Drawn last of all, over the finished picture of the outside. */
+  readonly top = { id: 'ride', type: 'custom' as const, renderingMode: '3d' as const, render: () => { const r = this.riding, i = this.inside; if (!r || !i || !this.scene.visible) return; this.renderer.resetState(); i.draw(this.renderer, this.matrix, r.turn, r.eye, r.a); } };
   private map!: MapLibre; private renderer!: WebGLRenderer; private scene = new Scene(); private camera: Camera = new PerspectiveCamera();
   private drawn = new Map<string, Drawn>(); private owned = new Set<number>();
   private depot = depot(); private fleet = new Fleet(this.scene, this.depot); private consists = new Map<string, Consist>(); private bends = new Map<string, boolean>(); private odd = new Map<string, { i: number; odd: boolean }>(); private main: Matrix4 | null = null;
@@ -95,7 +106,7 @@ export class Micro implements CustomLayerInterface {
   /** The set of a train in running order. `back` = the car with the highest number leads. A locomotive goes to the front either way; the coaches behind it keep their places. */
   private consist(id: string, back: boolean): Consist {
     const key = `${id}${back ? '/b' : ''}`, hit = this.consists.get(key); if (hit) return hit;
-    const set = this.rolling.sets[id]; let units = set.cars.map((c, i) => { const flip = c[0] === '!', car = flip ? c.slice(1) : c; return { id: car, flip: flip !== (back && !(set.hauled && i === 0)), len: STOCK[car].len }; }); if (back) units = set.hauled ? [units[0], ...units.slice(1).reverse()] : units.reverse();
+    const set = this.rolling.sets[id]; const nums = numbers(set.cars, set.nums); let units: Car_[] = set.cars.map((c, i) => { const flip = c[0] === '!', car = flip ? c.slice(1) : c; return { id: car, flip: flip !== (back && !(set.hauled && i === 0)), len: STOCK[car].len, no: nums[i] }; }); if (back) units = set.hauled ? [units[0], ...units.slice(1).reverse()] : units.reverse();
     const out = { units, len: units.reduce((n, u) => n + u.len, 0) }; this.consists.set(key, out); return out;
   }
   /** Has the train changed direction an odd number of times by call i? */
@@ -119,10 +130,10 @@ export class Micro implements CustomLayerInterface {
     const tex = ballast(), heap = stones(), make = (o: number) => { const x = o < 1 ? { transparent: true, opacity: o, depthWrite: false } : {}; return { roof: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, transparent: true, opacity: 0.3 * o, depthWrite: false }), stone: new MeshLambertMaterial({ map: heap, vertexColors: true, side: DoubleSide, ...x }), bed: new MeshLambertMaterial({ map: tex, vertexColors: true, side: DoubleSide, ...x }), rail: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), plat: new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, ...x }), wall: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), lid: new MeshLambertMaterial({ vertexColors: true, side: INNER, ...x }), tube: new MeshBasicMaterial({ vertexColors: true, ...x }) }; };
     this.solid = make(1); this.ghost = make(0.22); this.faint = make(0.5); this.dark = { roof: inTunnel(null), stone: inTunnel(heap), bed: inTunnel(tex), rail: inTunnel(null), plat: inTunnel(null), wall: inTunnel(null, INNER), lid: inTunnel(null, INNER), tube: inTunnel(null, DoubleSide, true) }; this.tongueMat = new MeshBasicMaterial({ color: '#ffffff' });
   }
-  private sun = new DirectionalLight('#ffffff', 2.1); private ambient = new AmbientLight('#ffffff', 1.75); private lamps = new Lamps(this.scene); private night = 0; private full = { sun: 2.1, sky: 1.75 };
+  private sun = new DirectionalLight('#ffffff', 2.1); private ambient = new AmbientLight('#ffffff', 1.75); private lamps = new Lamps(this.scene); private night = 0; private low = 0; private full = { sun: 2.1, sky: 1.75 };
   /** Lights the scene for a moment of the day: the sun where it stands, its colour when low, a blue half-dark at night with lamps and platforms lit. */
   light(l: Light) {
-    const a = (l.az * Math.PI) / 180, h = Math.max(22, l.alt) * (Math.PI / 180), n = l.night; this.night = n;
+    const a = (l.az * Math.PI) / 180, h = Math.max(22, l.alt) * (Math.PI / 180), n = l.night; this.night = n; this.low = l.low;
     this.sun.position.set(Math.sin(a) * Math.cos(h), Math.cos(a) * Math.cos(h), Math.sin(h)); this.sun.color.set('#ffffff').lerp(new Color('#ffb072'), l.low * 0.7).lerp(new Color('#a9c0e6'), n); this.full.sun = (2.1 - 1.5 * n) * l.dim;
     this.ambient.color.set('#ffffff').lerp(new Color('#ffdcc2'), l.low * 0.4).lerp(new Color('#b4c6e4'), n); this.full.sky = (1.75 - 1.0 * n) * l.dim;
     setNight(this.depot.look, n, l.low); this.gates.light(n); for (const set of [this.solid, this.ghost, this.faint]) if (set) (set.plat as MeshLambertMaterial).emissive.set('#ffc56e').multiplyScalar(0.2 * n); this.stale = true;
@@ -223,6 +234,8 @@ export class Micro implements CustomLayerInterface {
   /** Is this train being kept where it is, rather than running to its timetable? */
   private kept(a: Active) { return (this.data.rate?.(a.run) ?? 1) < 0.2; }
   /** The platform a train stands at: which side of it, going the way it leaves (or came, at its last station). */
+  /** The side a train opens its doors on at call i, going forwards: 1 left, -1 right, 0 when its platform is not known yet. */
+  doorSide(a: Active, i: number, k: Int8Array): 1 | -1 | 0 { return this.berth(a, i, k)?.side ?? 0; }
   private berth(a: Active, i: number, k: Int8Array): { face: Face; side: 1 | -1; same: boolean } | null {
     const c = a.run.train.calls, d = this.drawn.get(c[i].c), face = d?.faces.find((f) => f.track === k[i]); if (!face) return null; const { f } = d!.zone, r = i < c.length - 1 ? f.out[c[i + 1].c + (c[i + 1].alt ? '~' : '')]?.[k[i]] : f.in[c[i - 1]?.c + (c[i].alt ? '~' : '')]?.[k[i]]; if (!r) return null;
     const same = r[0] === face.dir; return { face, side: (same ? face.side : -face.side) as 1 | -1, same };
@@ -345,12 +358,22 @@ export class Micro implements CustomLayerInterface {
     return out;
   }
   /** Where the driver of a train looks from and to: mercator x/y and metres, or null while its tracks are not here yet. */
-  ahead(a: Active, k: Int8Array, far: number): { eye: P3; aim: P3; /** How dark it is around: 0 under the sky, 1 well inside a tunnel. */ under: number; /** Metres to the light ahead, when in a tunnel. */ out: number } | null {
+  ahead(a: Active, k: Int8Array, far: number): { eye: P3; aim: P3; /** How dark it is around: 0 under the sky, 1 well inside a tunnel. */ under: number; /** Metres to the light ahead, when in a tunnel. */ out: number; /** How much higher the left rail is under the first car. */ cant: number } | null {
     const path = this.sampler(a.run, a, k); if (!path) return null; const i = a.where.kind === 'run' ? a.where.from : a.where.at, front = path.s + this.consist(this.rolling.of(a.run).id, (a.run.train.dir === 1) !== this.turned(a.run, i, k)).len / 2 - 1.4;
     const shut = (s: number) => path.roof(s) % 3 !== 0; let roofed = 0; for (let d = 0; d <= 32; d++) if (shut(front - d)) roofed++; const under = roofed / 33; // metre by metre, so that daylight fades instead of falling in steps
     // looked for at fixed places along the track: at places that move with the train, a narrow opening would be found in one picture and missed in the next
     let out = 0; if (shut(front)) { let s = Math.ceil(front / 3) * 3; while (s - front < 600 && shut(s)) s += 3; if (s - front < 600) while (s > front && !shut(s - 0.5)) s -= 0.5; out = Math.min(600, s - front); }
-    return { eye: path.at(front, [0, 0, 0]), aim: path.at(front + far, [0, 0, 0]), under, out };
+    return { eye: path.at(front, [0, 0, 0]), aim: path.at(front + far, [0, 0, 0]), under, out, cant: path.cant(front - 8) };
+  }
+  /** The car a passenger sits in: one near the middle, with ordinary seats if there is one. Never a locomotive or a van. */
+  private coach(units: Car_[]): number { const all = units.map((_, i) => i), ok = all.filter((i) => !isEngine(units[i].id) && !units[i].id.startsWith('van-')), plain = ok.filter((i) => !/-(ms|family|crew|access|bike|front|ed2?|ted)$/.test(units[i].id) && !(units[i].id.startsWith('emu3000') && /^[37]$/.test(units[i].no))), l = plain.length ? plain : ok.length ? ok : all; return l[(l.length - 1) >> 1]; }
+  /** Where a passenger of a train sits and how their car stands: `turn` takes directions in the car (forwards, left, up) to the ground, `at` is where their eyes are, `eye` the same place measured in the car, `track` the track under it. */
+  seated(a: Active, k: Int8Array): { n: number; id: string; no: string; turn: Matrix4; eye: P3; at: P3; track: P3; under: number; out: number } | null {
+    const path = this.seat ? this.sampler(a.run, a, k) : null; if (!path) return null; const i = a.where.kind === 'run' ? a.where.from : a.where.at, set = this.consist(this.rolling.of(a.run).id, (a.run.train.dir === 1) !== this.turned(a.run, i, k)), n = this.coach(set.units), u = set.units[n];
+    const key = `${u.id}${u.flip ? '!' : ''}`; if (this.room?.key !== key) { if (this.rooms) { this.room?.in.dispose(); this.room = { key, in: new this.rooms.Inside(u.id, u.flip, shapeOf(u.id)) }; this.stale = true; } else if (!this.wanted) { this.wanted = true; void import('./ride/inside.ts').then((m) => { this.rooms = m; this.stale = true; }, () => { setTimeout(() => { this.wanted = false; }, 5000); }); } }
+    let s = path.s + set.len / 2 - u.len / 2; for (let j = 0; j < n; j++) s -= set.units[j].len; const [fa, ra] = STOCK[u.id].at, f = u.flip ? -ra : fa, r = u.flip ? -fa : ra, B = path.at(s + r, [0, 0, 0]), o = new Origin(B[0] * 360 - 180, (Math.atan(Math.exp((0.5 - B[1]) * 2 * Math.PI)) * 360) / Math.PI - 90), turn = this.pose(new Matrix4(), o.local(path.at(s + f, [0, 0, 0])), o.local(B), -r, (path.cant(s + f) + path.cant(s + r)) / 2);
+    const eye: P3 = this.room?.key === key ? this.room.in.room.eye(this.seat as 1 | -1) : [0, this.seat * 0.9, 2.3], E = new Vector3(...eye).applyMatrix4(turn), shut = (x: number) => path.roof(x) % 3 !== 0; let roofed = 0; for (let d = -16; d <= 16; d++) if (shut(s + d)) roofed++;
+    let out = 0; if (shut(s)) { out = 600; for (const way of [1, -1]) { let x = Math.ceil(s / 3) * 3; while ((x - s) * way < 600 && shut(x)) x += 3 * way; out = Math.min(out, (x - s) * way); } } return { n, id: u.id, no: u.no, turn, eye, at: [o.x + E.x * o.u, o.y - E.y * o.u, E.z], track: path.at(s, [0, 0, 0]), under: roofed / 33, out: Math.max(0, out) };
   }
   /** How far the picture is raised so that a cab in a tunnel stays above the map's ground, which cannot be seen from below. */
   private lift = 0; private side: Lineside | null = null;
@@ -366,9 +389,13 @@ export class Micro implements CustomLayerInterface {
     if (this.main) { const e = this.main.elements; this.centreW = e[3] * this.origin.x + e[7] * this.origin.y + e[15]; this.scale = (512 * 2 ** zoom) / (40075016.686 * Math.cos((c.lat * Math.PI) / 180)); }
     this.fleet.begin(); this.lamps.begin(); if (this.lit.size > 600) this.lit.clear(); const back = this.hull, T0: P3 = [0, 0, 0], T1: P3 = [0, 0, 0];
     const { origin } = this, local = (x: P3) => origin.local(x), others = new Map<Active, [End, End]>(), wants = new Map<string, { d: number; leg: number }>(), m = new Matrix4(), p: P3 = [0, 0, 0], q: P3 = [0, 0, 0], b = this.map.getBounds(), pad = 0.004;
-    const own = this.cabin ? trains.find((x) => x.run.key === this.cabin) : undefined, sight = own ? this.ahead(own, tracksOf(own.run), 10) : null, cab = !!sight, depth = sight ? sight.eye[2] : 0, inside = !!sight && sight.under > 0.5, gloom = sight ? sight.under * (sight.out && sight.out < 420 ? Math.max(0, (sight.out - 300) / 120) : 1) : 0; this.lift = Math.max(0, -depth);
+    const own = this.cabin ? trains.find((x) => x.run.key === this.cabin) : undefined, sit = own ? this.seated(own, tracksOf(own.run)) : null, sight = sit ? { eye: sit.track, under: sit.under, out: sit.out } : own && !this.seat ? this.ahead(own, tracksOf(own.run), 10) : null, cab = !!sight, depth = sight ? sight.eye[2] : 0, inside = !!sight && sight.under > 0.5, gloom = sight ? sight.under * (sight.out && sight.out < 420 ? Math.max(0, (sight.out - 300) / 120) : 1) : 0; this.lift = Math.max(0, -depth);
     { const dim = sight ? sight.under * (0.25 + 0.75 * gloom) : 0; this.sun.intensity = this.full.sun * (1 - 0.95 * dim); this.ambient.intensity = this.full.sky + (Math.min(this.full.sky, 0.5) - this.full.sky) * dim; } // no daylight in a tunnel
     const ways = new Map<Active, Way | null>(), wayFor = (a: Active) => { let w = ways.get(a); if (w === undefined) ways.set(a, (w = this.sampler(a.run, a, tracksOf(a.run)))); return w; };
+    if (sit) { // the light in the car, and the sun as it stands to it
+      const e = sit.turn.elements, d = this.sun.position, l = d.length() || 1, day = (1 - this.night) * (1 - sit.under), swing = this.swing.get(own!.run.key) ?? 0, b = own!.where.kind === 'stop' ? this.berth(own!, own!.where.at, tracksOf(own!.run)) : null, open = swing * (b?.side ?? 0);
+      this.riding = { turn: sit.turn, eye: sit.eye, a: { sun: [0, 4, 8].map((i) => (e[i] * d.x + e[i + 1] * d.y + e[i + 2] * d.z) / l) as P3, shine: day * this.full.sun / 2.1, low: this.low, day, open: [Math.max(0, open), Math.max(0, -open)] } };
+    } else this.riding = null;
     for (const a of trains) { const w = wayFor(a); if (w) others.set(a, endsOf(w, this.length(a.run), local)); } // hidden kinds too: they are still there to be met
     for (const [order, a] of [...trains, ...ghosts].entries()) {
       const old = order >= trains.length;
@@ -381,23 +408,23 @@ export class Micro implements CustomLayerInterface {
       if (lon < b.getWest() - pad || lon > b.getEast() + pad || lat < b.getSouth() - pad || lat > b.getNorth() + pad) continue;
       let front = path.s + total / 2; const mine = !old && a.run.key === this.cabin;
       const doors = old ? 0 : this.doors(a, i, k, dt);
-      const lit = old || headlights(this.lit.get(a.run.key) ?? true, calls, a.where, k, path, total, [...others].filter(([o]) => o !== a).map(([, e]) => e), local); if (!old) this.lit.set(a.run.key, lit); if (mine) BEAM.value = lit ? 1 : 0;
+      const lit = old || headlights(this.lit.get(a.run.key) ?? true, calls, a.where, k, path, total, [...others].filter(([o]) => o !== a).map(([, e]) => e), local); if (!old) this.lit.set(a.run.key, lit); if (mine) { BEAM.value = lit && !sit ? 1 : 0; GLOW.value = sit ? 0.62 : 0; }
       if (!old) { // lamps
-        path.at(front, T0); const nose = Math.max(this.night, path.roof(front) % 3 ? 1 : 0); if (lit && nose > 0.03 && this.view(T0, 40).seen) this.lamps.front(this.pose(back, origin.local(T0), origin.local(path.at(front - 8, T1)), 8), mine && sight ? nose * (1 - 0.6 * sight.under) : nose, !mine);
-        path.at(path.s - total / 2, T1); const end = Math.max(this.night, path.roof(path.s - total / 2) % 3 ? 1 : 0); if (end > 0.03 && this.view(T1, 4).seen) this.lamps.tail(this.pose(back, origin.local(path.at(path.s - total / 2 + 8, T0)), origin.local(T1), 0), end);
+        path.at(front, T0); const nose = Math.max(this.night, path.roof(front) % 3 ? 1 : 0); if (lit && nose > 0.03 && this.view(T0, 40).seen) this.lamps.front(this.pose(back, origin.local(T0), origin.local(path.at(front - 8, T1)), 8, path.cant(front - 4)), mine && sight ? nose * (1 - 0.6 * sight.under) : nose, !mine);
+        path.at(path.s - total / 2, T1); const end = Math.max(this.night, path.roof(path.s - total / 2) % 3 ? 1 : 0); if (end > 0.03 && this.view(T1, 4).seen) this.lamps.tail(this.pose(back, origin.local(path.at(path.s - total / 2 + 8, T0)), origin.local(T1), 0, path.cant(path.s - total / 2 + 4)), end);
       }
       if (mine) {
-        const eye = origin.local(path.at(front - 1.4, T0)); (this.side ??= new Lineside(this.scene)).draw([eye[0], eye[1], eye[2] + 2.9], gloom); EYE.value.set(eye[0], eye[1], eye[2] + 2.9);
+        const eye = origin.local(sit ? sit.track : path.at(front - 1.4, T0)); (this.side ??= new Lineside(this.scene)).draw([eye[0], eye[1], eye[2] + 2.9], gloom); EYE.value.set(eye[0], eye[1], eye[2] + 2.9);
       }
       for (const [n, u] of set.units.entries()) {
         const s = front - u.len / 2, way = u.flip ? -1 : 1, [fa, ra] = STOCK[u.id].at; front -= u.len; path.at(s + way * fa, p); path.at(s + way * ra, q);
         const see = this.view([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], u.len / 2); if (!see.seen) continue;
         const size = (see.px * 20) / this.thrift, lod: Lod = old ? (size > 60 ? 1 : 2) : size > 110 ? 0 : size > 30 ? 1 : 2, A = origin.local(p), B = origin.local(q);
-        this.pose(m, A, B, -ra);
-        const deep = p[2] < -2.5 && path.roof(s) % 3 ? 1 : 0; if ((mine && n === 0) || (inside && depth < -2.5 && p[2] > depth + 6 && path.roof(s) === 0 && gloom > 0)) continue; // the driver sits in this one; from a tunnel nothing above can be seen
+        const ca = path.cant(s + way * fa), cb = path.cant(s + way * ra); this.pose(m, A, B, -ra, ((ca + cb) / 2) * way);
+        const deep = p[2] < -2.5 && path.roof(s) % 3 ? 1 : 0; if ((mine && n === (sit?.n ?? 0)) || (inside && depth < -2.5 && p[2] > depth + 6 && path.roof(s) === 0 && gloom > 0)) continue; // one sits in this one; from a tunnel nothing above can be seen
         const lead = n === 0, end = n === set.units.length - 1, head = lit ? 1 : STOCK[u.id].bar ? 3 : 0, f = lead && !u.flip ? head : end && u.flip ? 2 : 0, r = lead && u.flip ? head : end && !u.flip ? 2 : 0;
         if (this.fleet.car(u.id, lod, old, m, f, r, deep, doors * way) !== 0 || !STOCK[u.id].bogie) continue;
-        for (const x of [fa, ra]) { path.at(s + way * x + 0.8, T0); path.at(s + way * x - 0.8, T1); this.fleet.bogie(u.id, old, this.pose(back, origin.local(T0), origin.local(T1), 0.8)); }
+        for (const x of [fa, ra]) { path.at(s + way * x + 0.8, T0); path.at(s + way * x - 0.8, T1); this.fleet.bogie(u.id, old, this.pose(back, origin.local(T0), origin.local(T1), 0.8, x === fa ? ca * way : cb * way)); }
       }
       if (old) { this.ghosts.push({ a, mid }); continue; } // ghosts set no switches
       const rear = path.s - total / 2; this.shown.push({ a, len: total, doors, along: (d, o) => path.at(rear + d, o), head: path.at(path.s + total / 2, [0, 0, 0]), mid, tail: path.at(path.s - total / 2, [0, 0, 0]), code: a.where.kind === 'stop' ? calls[i].c : null, track: a.where.kind === 'stop' ? k[i] : -1 });
@@ -451,9 +478,11 @@ export class Micro implements CustomLayerInterface {
   }
   private trees: Trees | null = null; private hull = new Matrix4();
   /** Places something whose front point is A and rear point is B; `rear` is how far its origin lies in front of B. */
-  private pose(m: Matrix4, A: P3, B: P3, rear: number): Matrix4 {
+  private pose(m: Matrix4, A: P3, B: P3, rear: number, cant = 0): Matrix4 {
     const dx = A[0] - B[0], dy = A[1] - B[1], dz = A[2] - B[2], l = Math.hypot(dx, dy) || 1, L = Math.hypot(l, dz) || 1, cx = dx / l, sy = dy / l, up = dz / L, fl = l / L;
-    return m.set(cx * fl, -sy, -cx * up, B[0] + cx * fl * rear, sy * fl, cx, -sy * up, B[1] + sy * fl * rear, up, 0, fl, B[2] + up * rear + 0.3, 0, 0, 0, 1);
+    // in a curve it leans with the track: its left side goes up and its roof to the right
+    const a = roll(cant), c = Math.cos(a), s = Math.sin(a), lx = -sy * c - cx * up * s, ly = cx * c - sy * up * s, lz = fl * s, ux = sy * s - cx * up * c, uy = -cx * s - sy * up * c, uz = fl * c;
+    return m.set(cx * fl, lx, ux, B[0] + cx * fl * rear + ux * 0.3, sy * fl, ly, uy, B[1] + sy * fl * rear + uy * 0.3, up, lz, uz, B[2] + up * rear + uz * 0.3 + lift(cant), 0, 0, 0, 1);
   }
   /** The way of the selected train on its own tracks, through every switch, as far as the rail data around here reaches. */
   course: Course | null = null;

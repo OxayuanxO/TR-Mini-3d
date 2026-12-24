@@ -1,6 +1,7 @@
 // The overhead line above ground: masts, arms, lattice beams and the wires they hold. Which tracks have one comes from OpenStreetMap; where the masts stand is laid out
 // by pipeline/src/overhead.ts. Shapes follow photographs of TRA's 25 kV line: concrete poles on older lines, white steel tubes on viaducts, beams over several tracks.
 import { BufferAttribute, Color, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector2 } from 'three';
+import { cantAt, lean } from '../../shared/cant.ts';
 import type { Builder } from './builder.ts';
 import type { Origin } from './zone.ts';
 import { at, mx, my, type Line, type Row, type Zone } from './zone.ts';
@@ -98,7 +99,8 @@ function hang(e: Zone['f']['edges'][string], l: Line, o: Origin, put: (p: number
   grips.push([to, 0, h1, to < l.len - 0.1 || !e.h || !!e.h[1]]);
   // a span is drawn only when both its ends are held and they are near enough for a wire to hang between them; the rest of the track has no wire
   const go = grips.map((g, i) => i < grips.length - 1 && g[3] && grips[i + 1][3] && (tunnel || grips[i + 1][0] - g[0] <= SPAN_MAX + 1));
-  const spot = (s: number, off: number) => { const p = o.local(at(l, s, [0, 0, 0])); if (!off) return p; const a = o.local(at(l, Math.max(0, s - 0.5), [0, 0, 0])), b = o.local(at(l, Math.min(l.len, s + 0.5), [0, 0, 0])), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - ((b[1] - a[1]) / d) * off, p[1] + ((b[0] - a[0]) / d) * off, p[2]] as P3; };
+  // over a track that leans in a curve the wires hang further in
+  const spot = (s: number, y: number) => { const p = o.local(at(l, s, [0, 0, 0])), off = y + (e.i ? lean(cantAt(e.i, s)) : 0); if (Math.abs(off) < 1e-4) return p; const a = o.local(at(l, Math.max(0, s - 0.5), [0, 0, 0])), b = o.local(at(l, Math.min(l.len, s + 0.5), [0, 0, 0])), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - ((b[1] - a[1]) / d) * off, p[1] + ((b[0] - a[0]) / d) * off, p[2]] as P3; };
   for (let i = 1; i < grips.length; i++) { // a long or bent piece without a mast keeps to its track all the same
     const [s0, , h0] = grips[i - 1], [s1, , h1] = grips[i], d = s1 - s0; if (d < 1) continue; const a = spot(s0, 0), b = spot(s1, 0), m = spot((s0 + s1) / 2, 0); if (d < 72 && Math.hypot(m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2) < 0.8) continue;
     const n = Math.max(2, Math.ceil(d / 36)); grips.splice(i, 0, ...Array.from({ length: n - 1 }, (_, j): [number, number, number, boolean] => { const x = (d * (j + 1)) / n; return [s0 + x, 0, Math.max(WIRE + 0.45, h0 + ((h1 - h0) * x) / d - SAG * Math.min(x * (d - x), 900)), true]; })); go.splice(i, 0, ...Array<boolean>(n - 1).fill(go[i - 1])); i += n - 1;

@@ -1,9 +1,10 @@
 // Checks the level crossings: that the data hangs together, that nothing stands in the way of a train, a mast or the road, and when they close.
 import { readdirSync, readFileSync } from 'node:fs';
+import { unpack } from '../../shared/pack.ts';
 import { beyond, BEHIND, closed, closing, CLEAR, DROP, feet, half, layout, LEAD, LEAD_KEPT, RISE, roadAt, roadEnds, spans, WAIT, type Crossing, type V2 } from '../../shared/crossing.ts';
 const root = new URL('../../', import.meta.url).pathname, read = (f: string) => JSON.parse(readFileSync(root + f, 'utf8')); let bad = 0; const ok = (b: boolean, t: string) => { if (!b) { bad++; console.log('✗', t); } };
 type P3 = [number, number, number]; interface Station { code: string; base: V2; edges: Record<string, { t: string; x?: [number, number][]; p: P3[] }>; over?: number[][]; platforms: { z: number; p: V2[] }[] }
-const list = (read('data/rail/crossings.json') as { list: Crossing[] }).list, stations = readdirSync(`${root}data/rail/stations`).map((f) => read(`data/rail/stations/${f}`) as Station), M = 111319.49, R = Math.PI / 180;
+const list = (read('data/rail/crossings.json') as { list: Crossing[] }).list, stations = readdirSync(`${root}data/rail/stations`).map((f) => unpack(read(`data/rail/stations/${f}`) as Station)), M = 111319.49, R = Math.PI / 180;
 const official = read('data/crossings-official.json') as { monitored: { no: string }[] };
 
 // --- the list

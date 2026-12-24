@@ -2,10 +2,11 @@
 // The close-up parts are made square by square when the view comes near, and thrown away again.
 import { BufferAttribute, CanvasTexture, Color, Group, InstancedMesh, Matrix4, Mesh, RepeatWrapping, SRGBColorSpace, type BufferGeometry, type Material } from 'three';
 import { Builder } from '../builder.ts';
+import { lift, roll } from '../../../shared/cant.ts';
 import type { Origin } from '../zone.ts';
 import { bar } from '../overhead.ts';
 import type { Zone } from '../zone.ts';
-import { Mids, off, on, part, type Mid, type P3 } from './mid.ts';
+import { laid, Mids, off, on, part, type Mid, type P3 } from './mid.ts';
 import { beam, forge, plain, points, STEEL, streak, type Points, type Timber } from './rails.ts';
 import { GAUGE } from './turnout.ts';
 
@@ -57,7 +58,7 @@ export class Track {
     const { z, mids } = this, sets = new Map<string, { deep: boolean; keep: boolean; steel: Builder; bed: Builder; pc: Mid[]; wood: Mid[] }>(), out: Built = { on: [], moving: [], mesh: null };
     const set = (id: number) => { const e = z.f.edges[id], deep = e.t === 't', keep = !deep && !!z.roof.get(id)?.some((x) => x[2] === 3), k = `${deep}${keep}`; return sets.get(k) ?? sets.set(k, { deep, keep, steel: new Builder(), bed: new Builder(), pc: [], wood: [] }).get(k)!; };
     // gravel up to the sleepers, falling away at the sides, or on to the next track; `sides` gives how far, below 0 where it falls away
-    const ballast = (b: Builder, m: Mid[], h: number, high: boolean, sides?: [number, number][], up = 0) => { for (let i = 1; i < m.length; i++) { const joins = ([0, 1] as const).map((k) => (sides?.[i - 1][k] ?? -1) >= 0 || (sides?.[i][k] ?? -1) >= 0), row = (j: number): [number, number][] => { const [l, r] = sides?.[j] ?? [-2.1, -2.1], edge = (v: number, joined: boolean): [number, number] => (v < 0 ? [-v, up + (joined ? 0.055 : high ? -0.12 : 0.02)] : [v, v > 1.6 ? up + 0.055 : h]); const [ly, lh] = edge(l, joins[0]), [ry, rh] = edge(r, joins[1]); return [[ly, lh], [Math.min(1.52, ly), h], [-Math.min(1.52, ry), h], [-ry, rh]]; }, A = row(i - 1), B = row(i); for (let k = 1; k < 4; k++) { if (Math.abs(A[k][0] - A[k - 1][0]) < 0.01 && Math.abs(B[k][0] - B[k - 1][0]) < 0.01) continue; const u = (c: number[], j: number) => [c[0] / 1.7, m[j].s / 1.7]; b.quad(off(m[i - 1], ...A[k]), off(m[i], ...B[k]), off(m[i], ...B[k - 1]), off(m[i - 1], ...A[k - 1]), '#ffffff', [...u(A[k], i - 1), ...u(B[k], i), ...u(B[k - 1], i), ...u(A[k - 1], i - 1)]); } } };
+    const lie = (q: Mid, y: number, h: number) => (Math.abs(y) <= 1.52 ? laid(q, y, h) : off(q, y, h)), ballast = (b: Builder, m: Mid[], h: number, high: boolean, sides?: [number, number][], up = 0) => { for (let i = 1; i < m.length; i++) { const joins = ([0, 1] as const).map((k) => (sides?.[i - 1][k] ?? -1) >= 0 || (sides?.[i][k] ?? -1) >= 0), row = (j: number): [number, number][] => { const [l, r] = sides?.[j] ?? [-2.1, -2.1], edge = (v: number, joined: boolean): [number, number] => (v < 0 ? [-v, up + (joined ? 0.055 : high ? -0.12 : 0.02)] : [v, v > 1.6 ? up + 0.055 : h]); const [ly, lh] = edge(l, joins[0]), [ry, rh] = edge(r, joins[1]); return [[ly, lh], [Math.min(1.52, ly), h], [-Math.min(1.52, ry), h], [-ry, rh]]; }, A = row(i - 1), B = row(i); for (let k = 1; k < 4; k++) { if (Math.abs(A[k][0] - A[k - 1][0]) < 0.01 && Math.abs(B[k][0] - B[k - 1][0]) < 0.01) continue; const u = (c: number[], j: number) => [c[0] / 1.7, m[j].s / 1.7]; b.quad(lie(m[i - 1], ...A[k]), lie(m[i], ...B[k]), lie(m[i], ...B[k - 1]), lie(m[i - 1], ...A[k - 1]), '#ffffff', [...u(A[k], i - 1), ...u(B[k], i), ...u(B[k - 1], i), ...u(A[k - 1], i - 1)]); } } };
     for (const [id, from, to] of q.runs) {
       const s = set(id), e = z.f.edges[id], m = part(mids.of(id), from, to), yard = 'yp'.includes(e.c), slab = e.w?.k === 'box'; for (const r of plain(m)) forge(s.steel, r, yard); if (!slab) { const full = m.length ? Array.from({ length: Math.max(2, Math.ceil((to - from) / 4) + 1) }, (_, i, ) => i).map((i, _, a) => from + ((to - from) * i) / (a.length - 1)) : [], row = [...new Set([...full, ...m.map((x) => x.s)])].sort((a, b) => a - b).map((x) => on(m, x)); ballast(s.bed, row, 0.108, e.t === 'b' || row.some((x) => x.p[2] > 0.25), e.t === 't' ? undefined : row.map((x) => mids.gravel(x, id))); } const list = yard ? s.wood : s.pc; if (m.length) for (let x = Math.ceil(from / STEP) * STEP; x < to; x += STEP) list.push(on(m, x));
     }
@@ -73,8 +74,8 @@ export class Track {
     const mesh = (b: Builder, k: NearPaint, s: { deep: boolean; keep: boolean }, m = b.geometry()) => { if (!m) return null; const o = new Mesh(m); add(o, s.deep, k, s.keep); out.on.push(o); return o; };
     for (const s of sets.values()) {
       for (const [list, wood] of [[s.pc, false], [s.wood, true]] as const) { if (!list.length) continue;
-        if (s.deep) { for (const m of list) beam(s.steel, { p: m.p, n: m.n, len: 2.1 }, 0.22, 0.02, 0.147, '#c0bbb0', '#9b968c'); continue; } // a tunnel is painted by its own lamps, which know no repeated shapes
-        const g = wood ? (shared.wood ??= sleeper(true)) : (shared.pc ??= sleeper(false)), i = new InstancedMesh(g, undefined, list.length), M = new Matrix4(); list.forEach((m, k) => i.setMatrixAt(k, M.set(m.n[1], m.n[0], 0, m.p[0], -m.n[0], m.n[1], 0, m.p[1], 0, 0, 1, m.p[2], 0, 0, 0, 1))); i.computeBoundingSphere(); add(i, false, 'tie', s.keep); out.on.push(i); }
+        if (s.deep) { for (const m of list) beam(s.steel, { p: m.p, n: m.n, len: 2.1, c: m.c }, 0.22, 0.02 - Math.abs(m.c ?? 0), 0.147, '#c0bbb0', '#9b968c'); continue; } // a tunnel is painted by its own lamps, which know no repeated shapes
+        const g = wood ? (shared.wood ??= sleeper(true)) : (shared.pc ??= sleeper(false)), i = new InstancedMesh(g, undefined, list.length), M = new Matrix4(); list.forEach((m, k) => { const [x, y] = m.n, a = roll(m.c ?? 0), c = Math.cos(a), s = Math.sin(a); i.setMatrixAt(k, M.set(y, x * c, -x * s, m.p[0], -x, y * c, -y * s, m.p[1], 0, s, c, m.p[2] + lift(m.c ?? 0), 0, 0, 0, 1)); }); i.computeBoundingSphere(); add(i, false, 'tie', s.keep); out.on.push(i); }
       mesh(s.steel, 'rail', s); mesh(s.bed, 'stone', s);
     }
     if (out.moving.length) { const s = set(q.points[0].t.stem >> 1); out.mesh = mesh(move, 'rail', s); if (out.mesh) { out.mesh.frustumCulled = false; for (const m of out.moving) this.place(out.mesh, m, 0, ''); } }

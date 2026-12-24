@@ -181,12 +181,14 @@ export function hall(p: Zone['f']['platforms'][number], axis: [number, number], 
 export const EYE = { value: new Vector3() };
 /** The headlights of the train one rides in: 1 on, 0 off. */
 export const BEAM = { value: 1 };
+/** Light that falls out of the windows of the train one sits in. */
+export const GLOW = { value: 0 };
 /** Paint for the inside of a tunnel as the driver sees it: pools of light under the lamps, the train's own headlight near by, and darkness further on. */
 export function inTunnel(map: Texture | null, side: Side = DoubleSide, shine = false): ShaderMaterial {
   return new ShaderMaterial({
-    side, uniforms: { eye: EYE, beam: BEAM, map: { value: map }, warm: { value: new Color('#fff4e2') } }, defines: { ...(map ? { MAP: 1 } : {}), ...(shine ? { SHINE: 1 } : {}) },
+    side, uniforms: { eye: EYE, beam: BEAM, glow: GLOW, map: { value: map }, warm: { value: new Color('#fff4e2') } }, defines: { ...(map ? { MAP: 1 } : {}), ...(shine ? { SHINE: 1 } : {}) },
     vertexShader: 'attribute vec3 color; varying vec3 c; varying vec3 w; varying vec3 n; varying vec2 t; void main() { c = color; t = uv; n = normal; vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-    fragmentShader: `uniform vec3 eye; uniform float beam; uniform vec3 warm; uniform sampler2D map; varying vec3 c; varying vec3 w; varying vec3 n; varying vec2 t;
+    fragmentShader: `uniform vec3 eye; uniform float beam; uniform float glow; uniform vec3 warm; uniform sampler2D map; varying vec3 c; varying vec3 w; varying vec3 n; varying vec2 t;
 void main() {
   float d = distance(w, eye); vec3 k = c;
   #ifdef SHINE
@@ -200,7 +202,7 @@ void main() {
   #endif
   float up = normalize(n).z, shade = up > 0.5 ? 0.92 : up < -0.5 ? 0.66 : 0.86 + 0.1 * abs(normalize(n).x);
   float lamps = (0.16 + 0.34 * mix(m, 0.42, smoothstep(60.0, 220.0, d))) * exp(-d / 230.0), head = 0.3 * beam * exp(-d / 38.0);
-  gl_FragColor = vec4(k * shade * (warm * lamps + head), 1.0);
+  gl_FragColor = vec4(k * shade * (warm * (lamps + 0.3 * glow * exp(-d / 6.0)) + head), 1.0);
   #endif
   #include <colorspace_fragment>
 }` });
