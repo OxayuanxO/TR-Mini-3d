@@ -62,7 +62,7 @@ for (const x of inferred) {
 
 // --- tracks put where the official aerial photographs show the rails (data/track-calibration.json: centimetres east and north for each map node,
 // and points between two nodes where the map draws a straight line through a bend)
-interface Calibration { nodes: Record<string, [number, number]>; between: Record<string, number[]> }
+interface Calibration { nodes: Record<string, [number, number]>; between: Record<string, number[]>; /** Nodes that the map shares between tracks which run side by side: by way, those it does not pass. */ apart?: Record<string, number[]> }
 const calibrationFile = new URL('../../data/track-calibration.json', import.meta.url);
 /** Where the map draws a node that has been moved. */
 export const drawn = new Map<number, V>();
@@ -77,6 +77,7 @@ export function withTracks(p: V): V {
 }
 if (existsSync(calibrationFile) && !process.env.UNCALIBRATED) {
   const c = JSON.parse(readFileSync(calibrationFile, 'utf8')) as Calibration, moved = new Set(spliced.map((s) => s.id)), was = (n: number) => drawn.get(n) ?? pos.get(n)!; calibrated = true;
+  for (const w of tra) { const not = c.apart?.[w.id]; if (not) w.refs = w.refs.filter((r) => !not.includes(r)); }
   for (const [k, [x, y]] of Object.entries(c.nodes)) { const p = pos.get(+k); if (!p) continue; drawn.set(+k, p); pos.set(+k, [p[0] + x / 100, p[1] + y / 100]); }
   for (const w of tra) {
     const refs: number[] = [], on = w.refs.filter((r) => pos.has(r));
@@ -115,7 +116,13 @@ function untangle(pts: V[]): V[] {
   let far = 0;
   return pts.filter((p, i) => { if (i === 0 || i === pts.length - 1) return true; const x = at(p); if (x <= far + 1 || x >= l - 1) return false; far = x; return true; });
 }
-export const edges: Edge[] = []; const unsaid: number[] = [];
+/** A track that the map draws a second time between the same two switches, less than half a metre away. */
+const twice = (a: number, b: number, pts: V[]): Edge | undefined => {
+  const near = (p: V, l: V[]) => Math.min(...l.slice(1).map((q, i) => { const o = l[i], d = dist(o, q) || 1, t = Math.max(0, Math.min(1, ((p[0] - o[0]) * (q[0] - o[0]) + (p[1] - o[1]) * (q[1] - o[1])) / (d * d))); return dist(p, lerp(o, q, t)); }));
+  const along = (l: V[], other: V[]) => l.slice(1).every((q, i) => { const n = Math.ceil(dist(l[i], q) / 2) || 1; for (let k = 0; k <= n; k++) if (near(lerp(l[i], q, k / n), other) > 0.5) return false; return true; });
+  return a === b ? undefined : edges.find((e) => ((e.a === a && e.b === b) || (e.a === b && e.b === a)) && along(pts, e.pts) && along(e.pts, pts));
+};
+export const edges: Edge[] = []; const unsaid: number[] = [], double: string[] = [];
 for (const n of at.keys()) if (isBreak(n)) for (const first of at.get(n)!) {
   if (first.used) continue;
   const ids = [n];
@@ -129,7 +136,21 @@ for (const n of at.keys()) if (isBreak(n)) for (const first of at.get(n)!) {
   }
   const pts = untangle(ids.map((i) => pos.get(i)!)), cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
+  const same = twice(n, cur, pts); if (same) { if (same.cls === 'm') same.cls = first.cls; same.wire ||= yes > no; double.push(`${unproj(pts[0]).map((v) => v.toFixed(5)).join(',')} ${cum.at(-1)!.toFixed(0)} m`); continue; }
   edges.push({ id: edges.length, a: n, b: cur, pts, cum, len: cum.at(-1)!, cls: first.cls, st: first.st, layer: first.layer, inf: first.inf, wrongF: 0, wrongB: 0, twin: 0, wire: yes > no }); if (!yes && !no) unsaid.push(edges.length - 1);
+}
+if (double.length) console.log(`tracks that the map draws twice: ${double.join('、')}`);
+{ // two tracks that leave a switch almost as one and then cross each other: the map parts them too early. Each goes straight to where it is clear of the other
+  const ends = new Map<number, { e: Edge; back: boolean }[]>(); for (const e of edges) for (const back of [false, true]) { const n = back ? e.b : e.a; (ends.get(n) ?? ends.set(n, []).get(n)!).push({ e, back }); }
+  const walk = ({ e, back }: { e: Edge; back: boolean }, s: number) => pointAt(e, back ? e.len - s : s).p, crossed: string[] = [];
+  for (const [n, list] of ends) for (let i = 0; i < list.length; i++) for (let j = 0; j < i; j++) {
+    const A = list[i], B = list[j], o = pos.get(n)!, most = Math.min(40, A.e.len, B.e.len); if (A.e === B.e || most < 4) continue; const a = walk(A, 4), b = walk(B, 4); if (dist(a, b) > 1.2) continue; let wrong = 0, side = 0; const seen: number[] = [];
+    for (let s = 1; s <= most; s++) { const p = walk(A, s), q = walk(B, s), u = walk(A, Math.min(A.e.len, s + 0.5)), v = walk(A, s - 0.5), l = dist(u, v) || 1, y = ((u[0] - v[0]) * (q[1] - p[1]) - (u[1] - v[1]) * (q[0] - p[0])) / l; seen.push(y); if (Math.abs(y) > 0.5) { side = Math.sign(y); break; } }
+    seen.forEach((y, k) => { if (side && y * side < -0.005) wrong = k + 1; }); if (!wrong) continue;
+    for (const { e, back } of [A, B]) { const keep = e.pts.filter((_, k) => k === 0 || k === e.pts.length - 1 || (back ? e.len - e.cum[k] : e.cum[k]) > wrong + 1); if (keep.length === e.pts.length) continue; e.pts = keep; e.cum = [0]; for (let k = 1; k < keep.length; k++) e.cum.push(e.cum[k - 1] + dist(keep[k - 1], keep[k])); e.len = e.cum.at(-1)!; }
+    crossed.push(`${unproj(o).map((v) => v.toFixed(5)).join(',')} ${wrong} m`);
+  }
+  if (crossed.length) console.log(`tracks that crossed just after their switch: ${crossed.join('、')}`);
 }
 { // where the map does not say, a track between two with an overhead line has one too
   const live = new Set<number>(); for (const e of edges) if (e.wire) { live.add(e.a); live.add(e.b); } for (const i of unsaid) edges[i].wire = live.has(edges[i].a) && live.has(edges[i].b);

@@ -22,7 +22,7 @@ assert.equal(ways.bound(code('臺南'), code('保安'), code('仁德')), true); 
 assert(ways.main.has(code('保安')) && ways.main.has(code('花蓮')) && ways.main.has(code('大武')) && !ways.main.has(code('望古')) && !ways.main.has(code('源泉')));
 
 const files = readdirSync(`${root}data/rail/stations`), local = (z: Zone) => { const u = unit(z.f.base[1]), x = mx(z.f.base[0]), y = my(z.f.base[1]); return (p: P3): P3 => [(p[0] - x) / u, -(p[1] - y) / u, p[2]]; };
-let boards = 0, sides = 0, columns = 0, turns = 0, spots = 0, rub = 0; const odd: string[] = [], tight: string[] = [];
+let boards = 0, sides = 0, columns = 0, turns = 0, spots = 0, widest = 0; const rub = new Set<string>(), odd: string[] = [], tight: string[] = [];
 for (const f of files) {
   const z = new Zone(load(`rail/stations/${f}`)), at = local(z), edges = faces(z, at), rings = z.f.platforms.map((p) => p.p.map(([a, b]) => at([mx(a), my(b), 0]))), s = scene[z.code], place = ([a, b]: number[]): [number, number] => { const p = at([mx(a), my(b), 0]); return [p[0], p[1]]; };
   // each edge has a board, or two when trains use it both ways; the stations it names are the ones next along the line
@@ -38,19 +38,27 @@ for (const f of files) {
     for (const x of p.boards) { const r = on(p, x), y = back(p, r); if (r.w > 2.6) assert(y >= 1.2 && r.w - y > 0.25, `${name(z.code)}: a board ${y.toFixed(1)} m from the edge`); if (p.len > 40 && p.columns.some((c) => Math.abs(c - x) < 1.2)) tight.push(`${name(z.code)} ${p.plat}`); }
     for (let i = 1; i < p.columns.length; i++) assert(p.columns[i] - p.columns[i - 1] > COLUMN * 0.6);
   }
-  // turnouts: rails where the wheels run, room for the flanges, no broken numbers. Every fourth is looked at.
-  const m = new Mids(z, { local: at } as never); z.turnouts.forEach((t, i) => {
-    if (i % 4) return; let hit = false; const g = points(z, m, t); turns++; const legs = t.legs.map((_, k) => { const q = []; for (let v = -t.reach; v <= g.end + 0.01; v += 0.2) q.push(m.leg(t, k, v)); return q; });
-    for (const r of [...g.rails, ...g.tongues.map((x) => x.rail)]) for (const q of r.spots) { spots++; assert([...q.p, ...q.d, q.w].every(Number.isFinite) && q.w > 0, `${name(z.code)}: a turnout with broken numbers`); }
-    for (const l of legs) for (const r of g.rails) for (const q of r.spots) {
-      let near = l[0], d = Infinity; for (const c of l) { const v = Math.hypot(c.p[0] - q.p[0], c.p[1] - q.p[1]); if (v < d) { d = v; near = c; } } if (d > 0.8 || near === l[0] || near === l.at(-1)) continue;
-      const y = (q.p[0] - near.p[0]) * near.n[0] + (q.p[1] - near.p[1]) * near.n[1], out = y + (q.d[0] * near.n[0] + q.d[1] * near.n[1]) * q.w, lo = Math.min(y, out), hi = Math.max(y, out);
-      for (const [a, b] of [[GAUGE / 2 - 0.032, GAUGE / 2 - 0.014], [-GAUGE / 2 + 0.014, -GAUGE / 2 + 0.032]]) if (hi >= a && lo <= b) hit = true;
-    }
-    if (hit) rub++;
-  });
+  // turnouts: no broken numbers, a rail under every wheel, and room for the flanges behind it: 14 to 32 mm inside the running edge nothing may stand, on any way through, with the tongues lying as they do for it
+  const m = new Mids(z, { local: at } as never); for (const t of z.turnouts) {
+    const g = points(z, m, t), from = m.leg(t, 0, -t.reach).n, H = GAUGE / 2, where = `${name(z.code)}, turnout ${t.i}`; turns++;
+    for (const r of [...g.rails, ...g.tongues.map((x) => x.rail)]) for (const q of r.spots) { spots++; assert([...q.p, ...q.d, q.w].every(Number.isFinite) && q.w > 0, `${where}: broken numbers`); }
+    t.legs.forEach((_, k) => {
+      const n = Math.ceil((t.reach + g.end) / 0.1), way = Array.from({ length: n + 1 }, (_x, i) => m.leg(t, k, -t.reach + ((t.reach + g.end) * i) / n).p), carried = [new Uint8Array(n + 1), new Uint8Array(n + 1)]; if (n < 3) return;
+      const lines = [...g.rails, ...g.tongues.map((x) => ({ run: true, spots: x.rail.spots.map((q, i) => { const a = x.aside[i][k <= x.pair ? 0 : 1] * (q.d[0] * from[0] + q.d[1] * from[1] < 0 ? -1 : 1); return { ...q, p: [q.p[0] + q.d[0] * a, q.p[1] + q.d[1] * a, q.p[2]] as P3 }; }) }))];
+      for (const { run, spots: line } of lines) {
+        let near = 1; const nearest = (p: number[], all: boolean) => { let best = Infinity; for (let i = all ? 1 : Math.max(1, near - 6), to = all ? n : Math.min(n, near + 6), b = i; i <= to; i++) { const a = way[i - 1], c = way[i], x = c[0] - a[0], y = c[1] - a[1], u = Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / (x * x + y * y || 1))), d = Math.hypot(p[0] - a[0] - x * u, p[1] - a[1] - y * u); if (d < best) { best = d; b = i; near = b; } } return best; };
+        for (let i = 1; i < line.length; i++) { const A = line[i - 1], B = line[i], parts = Math.max(1, Math.ceil(Math.hypot(B.p[0] - A.p[0], B.p[1] - A.p[1]) / 0.1)); for (let o = i === 1 ? 0 : 1; o <= parts; o++) {
+          const mix = (a: number, b: number) => a + ((b - a) * o) / parts, p = [mix(A.p[0], B.p[0]), mix(A.p[1], B.p[1])]; if (nearest(p, i === 1 && o === 0) > 0.8) continue;
+          const a = way[near - 1], c = way[near], l = Math.hypot(c[0] - a[0], c[1] - a[1]), nx = -(c[1] - a[1]) / l, ny = (c[0] - a[0]) / l, u = ((p[0] - a[0]) * ny - (p[1] - a[1]) * nx) / l; if ((near === 1 && u < 0) || (near === n && u > 1)) continue;
+          const y = (p[0] - a[0]) * nx + (p[1] - a[1]) * ny, out = y + (mix(A.d[0], B.d[0]) * nx + mix(A.d[1], B.d[1]) * ny) * mix(A.w, B.w), lo = Math.min(y, out), hi = Math.max(y, out);
+          for (const e of [1, -1]) { const x = e * (H - 0.023); if (hi >= x - 0.009 && lo <= x + 0.009) rub.add(`${where}, ${(near / 10 - t.reach).toFixed(1)} m`); if (run && Math.abs(y - e * H) < 0.015) carried[e > 0 ? 0 : 1][near] = 1; }
+        } }
+      }
+      for (const c of carried) { let gap = 0; for (let i = 2; i < n - 1; i++) { gap = c[i] ? 0 : gap + 1; widest = Math.max(widest, gap / 10); } }
+    });
+  }
 }
-assert(sides > 600 && boards > 1200); assert(odd.length <= 4, `edges without a board: ${odd}`); assert(tight.length <= 6, `boards against columns: ${tight}`); assert(turns > 600); assert(rub <= turns * 0.025, `${rub} of ${turns} turnouts have a rail in the way of the wheels`);
+assert(sides > 600 && boards > 1200); assert(odd.length <= 4, `edges without a board: ${odd}`); assert(tight.length <= 6, `boards against columns: ${tight}`); assert(turns > 2500); assert.equal(rub.size, 0, `rails in the way of the wheels: ${[...rub].slice(0, 5).join('; ')}`); assert(widest < 2.6, `a turnout has no rail for ${widest} m`);
 
 // what comes from the map stands at its station
 for (const [c, s] of Object.entries(scene)) { if (!net.stations.has(c)) continue; const [lon, lat] = net.stations.get(c)!.p, far = ([a, b]: number[]) => Math.hypot((a - lon) * 101900, (b - lat) * 110800); for (const p of [...s.roofs.flat(), ...s.bridges.flatMap((b) => b.p), ...s.stairs.flatMap((b) => b.p), ...s.lifts, ...s.benches, ...s.trees]) assert(far(p) < 1500, `${name(c)}: something from the map ${far(p).toFixed(0)} m away`); }
@@ -61,4 +69,4 @@ for (const [c, s] of Object.entries(scene)) { if (!net.stations.has(c)) continue
   const t = plant(i, i, [wood], [rail], [house]); assert.deepEqual(t, plant(i, i, [wood], [rail], [house])); assert(t.length / 4 > 50 && t.length / 4 < 110, `${t.length / 4} trees`); assert.equal(plant(i, i, [], [rail], []).length, 0);
   for (let k = 0; k < t.length; k += 4) { const a = (t[k] - x) / M, b = (t[k + 1] - x) / M; assert(a > 0 && a < 90 && b > 0 && b < 120 && Math.abs(b - 60) >= 13 && !(a > 20 && a < 40 && b > 20 && b < 40), `a tree at ${a.toFixed(0)}, ${b.toFixed(0)}`); }
 }
-console.log(`scene ok: ${sides} platform edges with boards (without: ${odd.join('、') || 'none'}), ${boards} places for boards, ${columns} columns, ${turns} turnouts with ${spots} points of rail, a flange would touch in ${rub}; boards near columns: ${tight.join('、') || 'none'}`);
+console.log(`scene ok: ${sides} platform edges with boards (without: ${odd.join('、') || 'none'}), ${boards} places for boards, ${columns} columns, ${turns} turnouts with ${spots} points of rail, none in the way of a flange, longest gap at a frog ${widest.toFixed(1)} m; boards near columns: ${tight.join('、') || 'none'}`);

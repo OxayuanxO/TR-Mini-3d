@@ -15,6 +15,15 @@ export const part = (m: Mid[], from: number, to: number): Mid[] => (to - from < 
 export const flip = (q: Mid): Mid => ({ s: q.s, p: q.p, n: [-q.n[0], -q.n[1]] });
 export const off = (q: Mid, y: number, up = 0): P3 => [q.p[0] + q.n[0] * y, q.p[1] + q.n[1] * y, q.p[2] + up];
 
+/** Where the drawn line has a corner, the rails stay square to each side of it up to a metre before, so that they keep their gauge. */
+const kinks = (m: Mid[]): Mid[] => {
+  const side = m.slice(1).map((q, i): [number, number] => { const a = m[i].p, d = Math.hypot(q.p[0] - a[0], q.p[1] - a[1]) || 1; return [-(q.p[1] - a[1]) / d, (q.p[0] - a[0]) / d]; });
+  return m.flatMap((q, i) => {
+    const a = side[i - 1], b = side[i]; if (!a || !b || a[0] * b[0] + a[1] * b[1] > 0.9976) return [q]; const l = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1, near = (o: Mid, n: [number, number]): Mid[] => { const d = Math.abs(o.s - q.s), k = 1 / d; return d < 2.1 ? [] : [{ s: q.s + (o.s - q.s) * k, p: [q.p[0] + (o.p[0] - q.p[0]) * k, q.p[1] + (o.p[1] - q.p[1]) * k, q.p[2] + (o.p[2] - q.p[2]) * k], n }]; };
+    return [...near(m[i - 1], a), { ...q, n: [(a[0] + b[0]) / l, (a[1] + b[1]) / l] as [number, number] }, ...near(m[i + 1], b)];
+  });
+};
+
 export class Mids {
   private done = new Map<number, Mid[]>(); private cells: Map<string, [number, number][]> | null = null; private o: Origin; private z: Zone;
   /** By track: how much of its start and end belongs to a turnout. */ cuts = new Map<number, [number, number]>();
@@ -25,13 +34,14 @@ export class Mids {
     const q = [...s].filter((x) => x >= 0 && x <= l.len).sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > 0.01), out: Mid[] = q.map((x) => ({ s: x, p: this.o.local(at(l, x, [0, 0, 0])), n: [0, 1] }));
     const turn = () => out.forEach((m, i) => { const a = out[Math.max(0, i - 1)].p, b = out[Math.min(out.length - 1, i + 1)].p, d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; m.n = [-(b[1] - a[1]) / d, (b[0] - a[0]) / d]; }); turn();
     if (first || last) { const moved = out.map((m) => (first ? bend(first.turn, first.reach, m.s) : 0) - (last ? bend(last.turn, last.reach, l.len - m.s) : 0)); out.forEach((m, i) => { m.p = off(m, moved[i]); }); turn(); }
-    this.done.set(id, out); return out;
+    const all = kinks(out); this.done.set(id, all); return all;
   }
   /** The way through a turnout: `s` metres past the point where its tracks part, from `-reach` on the stem to the end of the leg. */
   leg(t: Turnout, k: number, s: number): Mid {
     const id = (st: number) => st >> 1, L = (st: number) => this.z.edges.get(id(st))!.len;
     if (s >= 0) { const st = t.legs[k].state, m = on(this.of(id(st)), st & 1 ? L(st) - s : s); return st & 1 ? flip(m) : m; }
-    const st = t.stem, m = on(this.of(id(st)), st & 1 ? L(st) + s : -s), q = st & 1 ? m : flip(m); return { ...q, p: off(q, bend(t.legs[k].turn, t.reach, s)) };
+    const st = t.stem, m = on(this.of(id(st)), st & 1 ? L(st) + s : -s), q = st & 1 ? m : flip(m), lean = (t.legs[k].turn * (t.reach + s)) / (2 * t.reach), l = Math.hypot(1, lean), [x, y] = q.n;
+    return { s: q.s, p: off(q, bend(t.legs[k].turn, t.reach, s)), n: [(x - y * lean) / l, (y + x * lean) / l] }; // square to the curve, not to the stem
   }
   /** How far gravel lies to the left and right of a track: halfway to the next one at the same height, or a little past the sleepers. */
   gravel(q: Mid, id: number): [number, number] {

@@ -28,7 +28,7 @@ const sleeper = (wood: boolean): BufferGeometry => {
 };
 const shared: { pc?: BufferGeometry; wood?: BufferGeometry } = {};
 
-interface Moving { points: Points; /** First vertex and how many; where each one lies for the first leg, and how much further for the last. */ from: number; base: Float32Array; go: Float32Array; tops: number[]; /** The target turns about an upright axis. */ spin: { from: number; n: number; x: number; y: number }[]; pos: number; tint: string }
+interface Moving { points: Points; /** First vertex and how many; where each one lies for the first leg, and how much further for the last. */ from: number; base: Float32Array; go: Float32Array; /** Which pair of tongues each corner belongs to, where there are more than one. */ pair: Uint8Array | null; tops: number[]; /** The target turns about an upright axis. */ spin: { from: number; n: number; x: number; y: number }[]; pos: number; tint: string }
 interface Built { on: Mesh[]; moving: Moving[]; mesh: Mesh | null }
 interface Square { x: number; y: number; runs: [id: number, from: number, to: number][]; points: Points[]; built: Built | null }
 
@@ -82,9 +82,9 @@ export class Track {
   }
   /** Tongues, tie bars and the target, with where each corner goes when the switch is thrown. */
   private move(b: Builder, p: Points): Moving {
-    const from = b.pos.length / 3, go: number[] = [], tops: number[] = [], first = p.tongues[0]?.aside[0] ?? [0, 0];
+    const from = b.pos.length / 3, go: number[] = [], pair: number[] = [], tops: number[] = [], first = p.tongues[0]?.aside[0] ?? [0, 0];
     for (const t of p.tongues) {
-      const at = b.pos.length / 3; forge(b, t.rail); const faces = 9, n = t.rail.spots.length - 1; // forge() makes nine faces of four corners for every step
+      const at = b.pos.length / 3; forge(b, t.rail); for (let v = at; v < b.pos.length / 3; v++) pair[v - from] = t.pair; const faces = 9, n = t.rail.spots.length - 1; // forge() makes nine faces of four corners for every step
       for (let i = 0; i < n; i++) for (let f = 0; f < faces; f++) for (let c = 0; c < 4; c++) { const v = at + (i * faces + f) * 4 + c, j = c === 1 || c === 2 ? i + 1 : i, q = t.rail.spots[j], [a, z] = t.aside[j], side = Math.sign(t.aside[0][1] - t.aside[0][0]) || 1, k = this.left(p, q); b.pos[v * 3] += k[0] * a; b.pos[v * 3 + 1] += k[1] * a; go.push(k[0] * (z - a), k[1] * (z - a), 0); if (f === 1 && side) tops.push(v); }
     }
     for (const c of p.bars) { const at = b.pos.length / 3; bar(b, c.a, c.b, 0.022, '#4a4744'); const d = first[1] - first[0]; for (let v = at; v < b.pos.length / 3; v++) go.push(c.n[0] * d, c.n[1] * d, 0); }
@@ -98,14 +98,14 @@ export class Track {
       }
       const count = b.pos.length / 3 - at; for (let i = 0; i < count; i++) go.push(0, 0, 0); spin.push({ from: at - from, n: count, x: c[0], y: c[1] });
     }
-    return { points: p, from, base: new Float32Array(b.pos.slice(from * 3)), go: new Float32Array(go), tops, spin, pos: -1, tint: '' };
+    return { points: p, from, base: new Float32Array(b.pos.slice(from * 3)), go: new Float32Array(go), pair: p.t.legs.length > 2 ? Uint8Array.from({ length: go.length / 3 }, (_, i) => pair[i] ?? 0) : null, tops, spin, pos: -1, tint: '' };
   }
   /** Left of the track at a place on one of its rails. */
   private left(p: Points, q: { d: [number, number] }): [number, number] { const n = p.timbers[0]?.n ?? [0, 1], k = q.d[0] * n[0] + q.d[1] * n[1] < 0 ? -1 : 1; return [q.d[0] * k, q.d[1] * k]; }
   private c = new Color();
   private place(mesh: Mesh, m: Moving, pos: number, tint: string) {
     if (m.pos === pos && m.tint === tint) return; const P = mesh.geometry.getAttribute('position') as BufferAttribute, A = P.array as Float32Array, k = m.from * 3;
-    for (let i = 0; i < m.base.length; i++) A[k + i] = m.base[i] + m.go[i] * pos;
+    const last = m.points.t.legs.length - 1; for (let i = 0; i < m.base.length; i++) A[k + i] = m.base[i] + m.go[i] * (m.pair ? Math.max(0, Math.min(1, pos * last - m.pair[Math.floor(i / 3)])) : pos);
     for (const s of m.spin) { const a = (pos * Math.PI) / 2, cs = Math.cos(a), sn = Math.sin(a); for (let i = s.from; i < s.from + s.n; i++) { const x = m.base[i * 3] - s.x, y = m.base[i * 3 + 1] - s.y; A[k + i * 3] = s.x + x * cs - y * sn; A[k + i * 3 + 1] = s.y + x * sn + y * cs; } }
     P.addUpdateRange(k, m.base.length); P.needsUpdate = true;
     if (m.tint !== tint) { const C = mesh.geometry.getAttribute('color') as BufferAttribute; this.c.set(tint || STEEL.top); for (const v of m.tops) C.setXYZ(v, this.c.r, this.c.g, this.c.b); C.needsUpdate = true; }

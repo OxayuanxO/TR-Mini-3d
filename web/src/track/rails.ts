@@ -12,7 +12,7 @@ export const STEEL = { top: '#b4bcc0', worn: '#8f8a84', side: '#6f5648', web: '#
 export interface Spot { p: P3; d: [number, number]; w: number; low?: number }
 export interface Rail { spots: Spot[]; /** Shiny from wheels, or not. */ run: boolean }
 /** A tongue: a rail, and for every place how far it lies aside when the switch is set for the first leg and when it is set for the last. */
-export interface Tongue { rail: Rail; aside: [number, number][] }
+export interface Tongue { rail: Rail; aside: [number, number][]; /** Between which legs it is: 0 for the first and second. Each pair of tongues moves on its own. */ pair: number }
 export interface Timber { p: P3; n: [number, number]; len: number }
 export interface Points { t: Turnout; rails: Rail[]; tongues: Tongue[]; /** Tie bars: from, to, across the track; they move with the tongues. */ bars: { a: P3; b: P3; n: [number, number] }[]; plates: Timber[]; timbers: Timber[]; stand: { p: P3; n: [number, number]; side: 1 | -1; hand: boolean } | null; /** Metres past the parting point where plain track takes over. */ end: number; frog: number }
 
@@ -28,27 +28,46 @@ export function points(z: Zone, m: Mids, t: Turnout): Points {
   const apart = (a: number, b: number, s: number) => { const p = at(a, s), q = at(b, s); return (p.p[0] - q.p[0]) * q.n[0] + (p.p[1] - q.p[1]) * q.n[1]; };
   /** Metres the left rail of leg `b` still has to go until it meets the right rail of leg `a`, square to the tracks; below 0 past the frog. */
   const gap = (a: number, b: number, s: number) => { const e = off(at(b, s), HALF); let v = s, q = at(a, v); for (let i = 0; i < 2; i++) { v = Math.max(-R, Math.min(legs[a].len, v + (e[0] - q.p[0]) * q.n[1] - (e[1] - q.p[1]) * q.n[0])); q = at(a, v); } const x = (e[0] - q.p[0]) * q.n[0] + (e[1] - q.p[1]) * q.n[1] + HALF, g = off(at(a, s), -HALF); v = s; q = at(b, v); for (let i = 0; i < 2; i++) { v = Math.max(-R, Math.min(legs[b].len, v + (g[0] - q.p[0]) * q.n[1] - (g[1] - q.p[1]) * q.n[0])); q = at(b, v); } return Math.min(x, HALF - (g[0] - q.p[0]) * q.n[0] - (g[1] - q.p[1]) * q.n[1]); };
+  /** How far left of leg `k`, square to it at `s`, the line `y` metres left of leg `o` lies. */
+  const across = (k: number, s: number, o: number, y: number) => { const q = at(k, s); let v = s, e = off(at(o, v), y); for (let i = 0; i < 3; i++) { v = Math.max(-R, Math.min(legs[o].len, v - (e[0] - q.p[0]) * q.n[1] + (e[1] - q.p[1]) * q.n[0])); e = off(at(o, v), y); } return (e[0] - q.p[0]) * q.n[0] + (e[1] - q.p[1]) * q.n[1]; };
   const meet = (a: number, b: number, d: number) => { let s = -R; while (s < most && gap(a, b, s) > d) s += 0.05; return s; };
   const where = (a: number, b: number, d: number) => { let s = -R; while (s < most && apart(a, b, s) < d) s += 0.1; return s; };
   const end = Math.max(0.1, Math.min(most, where(0, last, 2.35))), rails: Rail[] = [], tongues: Tongue[] = [], bars: Points['bars'] = [], plates: Timber[] = []; let frog = end;
-  const steps = (from: number, to: number, d = 0.5) => { const n = Math.max(1, Math.ceil((to - from) / d)); return Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n); }, line = (k: number, side: 1 | -1, from: number, to: number, w: (s: number) => number = () => HEAD, shift: (s: number) => number = () => 0): Rail => ({ run: true, spots: steps(from, to).map((s) => edge(at(k, s), HALF * side + shift(s), side, w(s))) });
+  /** Where the line of each leg changes direction. */
+  const corners = t.legs.map((l, k) => [...m.of(t.stem >> 1).map((q) => (t.stem & 1 ? q.s - z.edges.get(t.stem >> 1)!.len : -q.s)), ...m.of(l.state >> 1).map((q) => (l.state & 1 ? legs[k].len - q.s : q.s))].filter((s) => s > -R && s < end));
+  const steps = (from: number, to: number, d = 0.5) => { const n = Math.max(1, Math.ceil((to - from) / d)); return Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n); }, stops = (k: number, from: number, to: number, d = 0.5) => [...steps(from, to, d), ...corners[k].filter((s) => s > from + 0.05 && s < to - 0.05)].sort((a, b) => a - b), line = (k: number, side: 1 | -1, from: number, to: number, w: (s: number) => number = () => HEAD): Rail => ({ run: true, spots: stops(k, from, to).map((s) => edge(at(k, s), HALF * side, side, w(s))) });
   rails.push(line(0, 1, -R, end), line(last, -1, -R, end)); // the stock rails run through
+  /** Check rails by the rail they lie along; where two frogs are close together, one does for both. */
+  const checks = new Map<string, { k: number; side: 1 | -1; c0: number; c1: number }>(), check = (k: number, side: 1 | -1, c0: number, c1: number) => { if (c1 - c0 <= 1.2) return; const id = `${k}${side}`, was = checks.get(id); if (was && c0 < was.c1 + 0.8 && was.c0 < c1 + 0.8) { was.c0 = Math.min(was.c0, c0); was.c1 = Math.max(was.c1, c1); } else checks.set(was ? `${id}+` : id, { k, side, c0, c1 }); };
+  const wings = (a: number, b: number, from: number, to: number) => { const flare = (s: number) => Math.max(0, s - to + 0.5) * 0.16; rails.push({ run: false, spots: steps(from, to, 0.25).map((s) => edge(at(a, s), -HALF + Math.max(WING, across(a, s, b, HALF) + HALF) + flare(s), 1)) }, { run: false, spots: steps(from, to, 0.25).map((s) => edge(at(b, s), HALF - Math.max(WING, HALF - across(b, s, a, -HALF)) - flare(s), -1)) }); };
+  const nose = (a: number, b: number) => (s: number) => Math.max(0.006, Math.min(HEAD, -gap(a, b, s) / 2 + 0.003));
+  // with three tracks the rails of the outer two cross first, in the middle of the third
+  const inner = legs.flatMap((_, a) => legs.flatMap((_l, b) => { if (b < a + 2) return []; const F = meet(a, b, 0); return F + 0.4 < end ? [{ a, b, F, from: Math.max(-R, meet(a, b, WING) - 0.05) }] : []; }));
+  /** How far on from `from` a wing rail can go before it is in the way of a third track. */
+  const clear = (a: number, b: number, from: number, to: number) => { let s = from; while (s < to && legs.every((_, o) => o === a || o === b || ([1, -1] as const).every((r) => Math.abs(across(a, s + 0.1, o, HALF * r) + HALF - WING) > 0.2 && Math.abs(across(b, s + 0.1, o, HALF * r) - HALF + WING) > 0.2))) s += 0.1; return s; };
+  for (const { a, b, F, from } of inner) { const to = clear(a, b, from, Math.min(end, F + 1.1)); if (to - from > 0.4) wings(a, b, from, to); check(a, 1, F - 1.9, Math.min(end, F + 1.5)); check(b, -1, F - 1.9, Math.min(end, F + 1.5)); }
+  /** A rail between the tongues and the frog, with a gap where it crosses the way of another track. */
+  const closure = (k: number, side: 1 | -1, from: number, to: number) => { const x = inner.find((q) => (side < 0 ? q.a : q.b) === k); if (!x || x.F + 0.12 >= to) { if (to - from > 0.02) rails.push(line(k, side, from, x ? Math.min(to, x.from) : to)); return; } if (x.from > from) rails.push(line(k, side, from, x.from)); rails.push(line(k, side, x.F + 0.12, to, nose(x.a, x.b))); };
   for (let a = 0; a < last; a++) {
     const b = a + 1, F = meet(a, b, 0), has = F + 0.4 < end, throat = Math.min(end, Math.max(-R, meet(a, b, WING) - 0.05)), heel = Math.min(where(a, b, 0.17), has ? throat - 1 : end); if (has) frog = Math.min(frog, F);
     if (heel - -R > 0.8) for (const [k, side, set] of [[a, -1, 1], [b, 1, 0]] as const) { // the right rail of the left leg and the left rail of the right one
-      const spots = steps(-R, heel, 0.4), lies = (s: number) => THROW * Math.max(0, (heel - s) / (heel + R)) ** 1.6;
-      tongues.push({ rail: { run: true, spots: spots.map((s) => edge(at(k, s), HALF * side, side, Math.max(0.008, Math.min(HEAD, apart(a, b, s) + 0.004)), Math.max(0, 0.014 * (1 - (s + R) / 1.2)))) }, aside: spots.map((s) => { const v = lies(s) * -side; return set ? [0, v] : [v, 0]; }) }); // aside is metres to the left
+      const spots = steps(-R, heel, 0.4), wide = (s: number) => Math.max(0.008, Math.min(HEAD, apart(a, b, s) + 0.004)), lies = (s: number) => Math.max(THROW * Math.max(0, (heel - s) / (heel + R)), WING + wide(s) - apart(a, b, s)); // open far enough all along for the flanges that pass behind it
+      tongues.push({ rail: { run: true, spots: spots.map((s) => edge(at(k, s), HALF * side, side, wide(s), Math.max(0, 0.014 * (1 - (s + R) / 1.2)))) }, aside: spots.map((s) => { const v = lies(s) * -side; return set ? [0, v] : [v, 0]; }), pair: a }); // aside is metres to the left
     }
     const from = heel - -R > 0.8 ? heel : -R;
-    if (!has) { if (from < throat - 0.3) rails.push(line(a, -1, from, throat), line(b, 1, from, throat)); continue; }
-    const on_ = Math.min(end, F + 2.1), flare = (s: number) => Math.max(0, s - on_ + 0.5) * 0.16;
-    rails.push(line(a, -1, from, throat), line(b, 1, from, throat));
-    rails.push({ run: false, spots: steps(throat, on_, 0.25).map((s) => edge(at(a, s), -HALF + WING + flare(s), 1)) }, { run: false, spots: steps(throat, on_, 0.25).map((s) => edge(at(b, s), HALF - WING - flare(s), -1)) }); // wings
-    const nose = (s: number) => Math.max(0.006, Math.min(HEAD, -gap(a, b, s) / 2 + 0.003)); rails.push(line(a, -1, F + 0.12, end, nose), line(b, 1, F + 0.12, end, nose));
-    const c0 = Math.max(heel, F - 1.9), c1 = Math.min(end, F + 1.5), open = (s: number) => CHECK + Math.max(0, c0 + 0.4 - s, s - c1 + 0.4) * 0.13; if (c1 - c0 > 1.2) rails.push({ run: false, spots: steps(c0, c1, 0.4).map((s) => edge(at(a, s), HALF - open(s), -1, HEAD * 0.8)) }, { run: false, spots: steps(c0, c1, 0.4).map((s) => edge(at(b, s), -HALF + open(s), 1, HEAD * 0.8)) });
+    if (!has) { if (from < throat - 0.3) { closure(a, -1, from, throat); closure(b, 1, from, throat); } continue; }
+    closure(a, -1, from, throat); closure(b, 1, from, throat); wings(a, b, throat, Math.min(end, F + 2.1));
+    rails.push(line(a, -1, F + 0.12, end, nose(a, b)), line(b, 1, F + 0.12, end, nose(a, b)));
+    check(a, 1, Math.max(heel, F - 1.9), Math.min(end, F + 1.5)); check(b, -1, Math.max(heel, F - 1.9), Math.min(end, F + 1.5));
     if (a === 0) for (const s of [-R + 0.35, -R + 1.9]) if (s < heel - 0.5) { const q = at(a, s), r = at(b, s); bars.push({ a: off(q, -HALF + 0.03, BASE + 0.05), b: off(r, HALF - 0.03, BASE + 0.05), n: q.n }); }
     for (let s = -R; s < heel; s += 0.6) for (const [k, y] of [[a, 1], [b, -1]] as const) plates.push({ p: off(at(k, s), HALF * y - y * 0.02, BASE - 0.012), n: at(k, s).n, len: 0.46 });
     for (let s = F - 1.2; s < Math.min(end, F + 1.9); s += 0.6) { const q = at(a, s), r = at(b, s); plates.push({ p: [(off(q, -HALF)[0] + off(r, HALF)[0]) / 2, (off(q, -HALF)[1] + off(r, HALF)[1]) / 2, q.p[2] + BASE - 0.012], n: q.n, len: 0.62 }); }
+  }
+  for (const { k, side, c0, c1 } of checks.values()) {
+    const open = (s: number) => CHECK + Math.max(0, c0 + 0.4 - s, s - c1 + 0.4) * 0.13, spots = stops(k, c0, c1, 0.4).map((s) => ({ s, q: edge(at(k, s), (HALF - open(s)) * side, side === 1 ? -1 : 1, HEAD * 0.8) }));
+    // the middle one of three tracks has the frog of the next track there: no room for a check rail
+    if (last > 1 && legs.some((_, o) => o !== k && spots.some(({ s }) => { const e = (HALF - open(s)) * side; return Math.min(...([1, -1] as const).map((r) => Math.abs(across(k, s, o, HALF * r) - e))) < 0.13; }))) continue;
+    rails.push({ run: false, spots: spots.map((x) => x.q) });
   }
   const timbers: Timber[] = []; for (let s = -R; s < end; s += 0.6) {
     const q = at(0, s), r = at(last, s), l = off(q, HALF), g = off(r, -HALF), x = l[0] - g[0], y = l[1] - g[1], d = Math.hypot(x, y); timbers.push({ p: [(l[0] + g[0]) / 2, (l[1] + g[1]) / 2, (l[2] + g[2]) / 2], n: [x / d, y / d], len: d + 1.02 });
