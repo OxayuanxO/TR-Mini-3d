@@ -110,7 +110,7 @@ const t0 = performance.now(), sample = trips(timed, '3300', '7335', 28800); cons
 }
 // stations by sound
 {
-  const names: string[] = JSON.parse(readFileSync(new URL('../../web/public/data/network.json', import.meta.url), 'utf8')).stations.filter((s: { signal?: true }) => !s.signal).map((s: { n: string }) => s.n), find = (q: string) => names.filter((n) => { const x = heard(q, n); return x && !x.loose; }), whole = (q: string) => names.filter((n) => { const x = heard(q, n); return x?.whole && !x.loose; });
+  const names: string[] = JSON.parse(readFileSync(new URL('../../data/rail/network.json', import.meta.url), 'utf8')).stations.filter((s: { signal?: true }) => !s.signal).map((s: { n: string }) => s.n), find = (q: string) => names.filter((n) => { const x = heard(q, n); return x && !x.loose; }), whole = (q: string) => names.filter((n) => { const x = heard(q, n); return x?.whole && !x.loose; });
   for (const n of names) {
     const z = zhuyin(n)!; assert.ok(z, `no reading for ${n}`); const bare = z.map((x) => x.replace(/[ˊˇˋ˙]/g, ''));
     for (const q of [n, z.join(''), z.join(' '), bare.join(''), z[0] + [...n].slice(1).join(''), n + '站', z.join('') + 'ㄓㄢˋ']) assert.ok(heard(q, n)?.whole, `${q} is ${n}`);
