@@ -32,6 +32,7 @@ import { applyTheme, dark, scene as colours } from './theme.ts';
 import { Sky } from './sky.ts';
 import { Cab } from './cab.ts';
 import { lookMenu } from './look.ts';
+import { Here } from './here.ts';
 
 applyTheme();
 import type { Micro } from './micro.ts';
@@ -104,10 +105,10 @@ async function boot() {
     sheet: (level) => sheet.set(level),
     gallery(id) { import('./gallery.ts').then((m) => m.openGallery(app, id)).catch((e: Error) => app.toast(`車輛圖鑑載入失敗：${e.message}`)); },
     fly(to) { flyUntil = performance.now() + 1100; map.flyTo({ padding: padding(), ...to, duration: 1000 }); },
-    toast(text) { toastEl.textContent = text; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3500); },
+    toast(text, ms = 3500) { toastEl.textContent = text; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms); },
   };
   const sheet = makeSheet(panel), course = new CourseLine(app), control = new LiveControl(app), diagram = new Diagram(app), notices = noticeBar(app);
-  app.control = control; const sky = (app.sky = new Sky(app)), cab = new Cab(app);
+  app.control = control; const sky = (app.sky = new Sky(app)), cab = new Cab(app), here = new Here(app, padding); $('#overlay').after(here.el);
   installCorrections(); installYields(app, diagram);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const bar = new TimeBar(clock, data); bar.daylight = () => sky.today(); const leg = legend(app, KINDS, () => specialPanel(app, diagram, 'tour')); macro.mark = (r) => markOf(app, r);
@@ -142,7 +143,7 @@ async function boot() {
   // the header wraps on narrower screens; what sits below it follows its real height
   const header = h('header.top', {}, h('h1', {}, '台鐵 Mini 3D'), searchBox(app), nav, lookMenu(app));
   new ResizeObserver(() => document.body.style.setProperty('--head', `${Math.round(header.getBoundingClientRect().bottom)}px`)).observe(header);
-  ui.append(glass, header, notices.el, mode, leg.el, diagram.el, panel, cab.el, bar.el, toastEl);
+  ui.append(here.button, glass, header, notices.el, mode, leg.el, diagram.el, panel, cab.el, bar.el, toastEl);
   if (!data.has(clock.date)) { clock.set(msOf(data.dates.at(-1)!, 8 * 3600)); app.toast(`今天的時刻表還沒有資料，先顯示 ${shortDate(data.dates.at(-1)!)}`); }
 
   map.on('dragstart', () => { app.follow = false; });
@@ -184,7 +185,7 @@ async function boot() {
     const sig = `${app.selected}|${app.follow}|${[...app.hidden]}|${dark()}|${app.ghost?.date}${app.ghost?.runs.length}|${data.rolling.version}|${diagram.open}|${cab.run?.key}`;
     if (dirty || sig !== lastSig || app.micro?.stale || app.micro?.busy || now < flyUntil || now < control.fadeUntil || now - lastDraw >= rest()) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
     if (diagram.open) diagram.frame(trains);
-    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
+    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); if (cab.run || app.follow) here.release(); else here.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
     if (now - lastHash > 1500) { lastHash = now; saveHash(); }
     requestAnimationFrame(frame);
   };
@@ -204,10 +205,13 @@ async function boot() {
       if (zoom >= 14) { labels!.microLabels(app, micro, macro); if (moved || forced || micro.busy || app.follow) map.triggerRepaint(); }
     } else macro.draw(trains, app.selected, app.hidden, 1, undefined, ghosts);
   };
+  /** The camera in the address. While the map follows the blue dot it keeps the view from before, or a shared link would tell where its sender is. */
+  let view = params.get('v') ?? '';
   const saveHash = () => {
     const c = map.getCenter(), q = new URLSearchParams();
     if (!clock.live) { q.set('d', clock.date); q.set('t', new Date(clock.ms + 288e5).toISOString().slice(11, 19)); }
-    if (!cab.run) q.set('v', [c.lng.toFixed(5), c.lat.toFixed(5), map.getZoom().toFixed(2), map.getBearing().toFixed(0), map.getPitch().toFixed(0)].join(','));
+    if (!here.follow) view = [c.lng.toFixed(5), c.lat.toFixed(5), map.getZoom().toFixed(2), map.getBearing().toFixed(0), map.getPitch().toFixed(0)].join(',');
+    if (!cab.run && view) q.set('v', view);
     if (app.selected && !app.selected.includes('#') && panelId !== 'spot' && panelId !== 'compare') q.set('train', app.selected.split('/')[1]);
     else if (panelId.startsWith('station:')) q.set('station', panelId.slice(8));
     const way = panelId === 'trip' ? tripHash() : ''; if (way) q.set('trip', way); if (panelId === 'spot' && spotHash()) q.set('spot', spotHash()); if (panelId === 'compare' && compareHash()) q.set('diff', compareHash());
@@ -225,7 +229,7 @@ async function boot() {
     if (t.matches('input, select, textarea')) return;
     if (e.key === '/') { e.preventDefault(); header.querySelector('input')!.focus(); } else if (e.key === ' ' && !t.matches('button, summary, a')) { e.preventDefault(); clock.toggle(); }
   });
-  Object.assign(window, { __app: app, __macro: macro, __diagram: diagram });
+  Object.assign(window, { __app: app, __macro: macro, __diagram: diagram, __here: here });
   void control.init().then(() => { if (firstVisit()) welcome(app, control); });
   requestAnimationFrame(frame);
 }

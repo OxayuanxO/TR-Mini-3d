@@ -39,7 +39,7 @@ export interface App {
   sheet(level: 0 | 1 | 2): void;
   /** Opens the vehicle gallery, which is loaded on demand. */
   gallery(id?: string): void;
-  toast(text: string): void;
+  toast(text: string, ms?: number): void;
   /** Moves the camera and lets it arrive before anything else steers it. */
   fly(to: { center: [number, number]; zoom: number; pitch?: number; bearing?: number }): void;
   /** Seconds a train is running late right now; 0 whenever live data does not apply. */

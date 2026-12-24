@@ -53,6 +53,10 @@ export function createMap(net: Net, camera?: { center: [number, number]; zoom: n
     map.addSource('incident', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'incident-band', type: 'line', source: 'incident', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(9, 22), 'line-opacity': 0.28 } });
     map.addLayer({ id: 'incident-line', type: 'line', source: 'incident', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(3, 6), 'line-dasharray': [1.2, 1] } });
+    // how far off the blue dot may be (here.ts); the dot itself lies over the map
+    map.addSource('here', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'here-area', type: 'fill', source: 'here', paint: { 'fill-color': '#1580ff', 'fill-opacity': 0.13 } });
+    map.addLayer({ id: 'here-edge', type: 'line', source: 'here', paint: { 'line-color': '#1580ff', 'line-width': 1.2, 'line-opacity': 0.45 } });
     // the place picked in 拍車助手
     map.addSource('spot', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'spot-ring', type: 'circle', source: 'spot', paint: { 'circle-radius': 15, 'circle-color': '#f2bd3b', 'circle-opacity': 0.28, 'circle-stroke-color': '#b4122f', 'circle-stroke-width': 2.5 } });

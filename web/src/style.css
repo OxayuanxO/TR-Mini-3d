@@ -284,3 +284,25 @@ button.note { display: block; width: 100%; text-align: left; line-height: 1.5; }
 @media (min-width: 761px) { .top { max-width: calc(100vw - 300px); } }
 
 .shut-big { font-size: 25px; line-height: 1.3; font-variant-numeric: tabular-nums; } .shuts { list-style: none; margin: 0; padding: 0; } .shuts li { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--grid); } .shut-time { display: grid; align-content: start; } .shut-time .no { font-size: 18px; line-height: 1.4; } .shuts small { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .shut-by { display: grid; justify-items: start; min-width: 0; } .shut-train { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 28px; text-align: left; } .shut-train .no { font-size: 17px; } .shut-train:hover span { text-decoration: underline; }
+
+/* The blue dot (here.ts). It has a wide white rim and a brighter blue than any train; only the button lets itself be tapped. */
+.me { position: fixed; inset: 0; bottom: calc(var(--bar) + var(--dock)); overflow: hidden; pointer-events: none; } .cab-on .me, .cab-on .locate { display: none !important; }
+.me-dot { position: absolute; left: 0; top: 0; width: 0; height: 0; } .me-dot > * { position: absolute; border-radius: 50%; }
+.me-core { left: -11px; top: -11px; width: 22px; height: 22px; background: #1580ff; border: 4px solid #fff; box-shadow: 0 0 0 1px rgba(20, 36, 44, .22), 0 2px 6px rgba(20, 36, 44, .5); }
+.me-pulse { left: -11px; top: -11px; width: 22px; height: 22px; background: #1580ff; opacity: 0; animation: me-pulse 1.5s ease-out 3; }
+.me-beam { left: -52px; top: -52px; width: 104px; height: 104px; } .me-beam svg { display: block; width: 100%; height: 100%; }
+.me.stale .me-core { background: #8296a0; } .me.stale .me-pulse { display: none; }
+@keyframes me-pulse { from { transform: scale(1); opacity: .5; } to { transform: scale(3.6); opacity: 0; } }
+.locate { position: fixed; right: 10px; top: 152px; width: 31px; height: 31px; display: grid; place-items: center; background: var(--sheet); border: 1px solid var(--edge); border-radius: 3px; } .locate:hover { background: var(--hover); }
+.locate svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; } .locate .mid { fill: currentColor; stroke: none; opacity: 0; }
+.locate[data-state=shown], .locate[data-state=follow] { color: var(--dot); } .locate[data-state=shown] .mid, .locate[data-state=follow] .mid, .locate[data-state=stale] .mid { opacity: 1; } .locate[data-state=follow] circle:not(.mid) { fill: currentColor; } .locate[data-state=follow] .mid { fill: var(--sheet); } .locate[data-state=stale] { color: var(--muted); }
+.locate[data-state=wait] .mid { fill: var(--dot); animation: me-wait 1.1s ease-in-out infinite alternate; } @keyframes me-wait { from { opacity: .15; } to { opacity: 1; } }
+:root { --dot: #0f6fe0; } :root[data-theme=dark] { --dot: #5aa8ff; }
+.glass { top: 193px; } .has-dock.dock-big .locate { display: none; }
+@media (max-width: 760px) {
+  .locate { top: calc(var(--head, 102px) + 10px); right: var(--pad); width: 44px; height: 44px; } .locate svg { width: 24px; height: 24px; }
+  .glass { top: calc(var(--head, 102px) + 10px); right: calc(var(--pad) + 52px); min-height: 44px; } .toast { top: calc(var(--head, 102px) + 62px); }
+  .has-notice .locate, .has-notice .glass { top: calc(var(--head, 102px) + 58px); } .has-notice .toast { top: calc(var(--head, 102px) + 110px); }
+}
+@media (pointer: coarse) and (min-width: 761px) { .locate { top: 184px; width: 42px; height: 42px; } .locate svg { width: 24px; height: 24px; } .glass { top: 234px; } }
+@media (prefers-reduced-motion: reduce) { .me-pulse { animation: none; } .locate[data-state=wait] .mid { animation: none; opacity: .6; } }

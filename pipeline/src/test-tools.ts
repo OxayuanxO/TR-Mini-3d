@@ -10,6 +10,7 @@ import { passes } from '../../shared/spotting.ts';
 import { lit, riseSet, sun } from '../../shared/sun.ts';
 import { FAR, JUMP, step, type Step } from '../../web/src/pace.ts';
 import { Clock } from '../../web/src/clock.ts';
+import { away, facing, metres, ring, swing, zoomFor } from '../../shared/here.ts';
 const patterns = loadPatterns() as never, list = loadDays(), days = Object.fromEntries(list.map((d) => [d.date, d.versions])) as unknown as Days;
 const shift = (d: string, n: number) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6) + n)).toISOString().slice(0, 10).replaceAll('-', '');
 const all = list.map((d) => d.date), verbose = process.argv.includes('-v');
@@ -76,6 +77,20 @@ const t0 = performance.now(), sample = trips(timed, '3300', '7335', 28800); cons
   for (let i = 1; i < 6000; i++) { const dt = i % 7 === 0 ? 33.4 : 16.7, was = c.ms; at += dt; late = (i * 7919) % 12; c.tick(at); worst = Math.max(worst, Math.abs(c.ms - was - dt)); }
   assert.ok(worst < 0.5, `a picture is off by ${worst} ms`); assert.ok(Math.abs(c.ms - t0 - at) < 14);
   at += 60_000; c.tick(at); assert.ok(Math.abs(c.ms - t0 - at) < 14); Date.now = real; // back from a hidden tab: straight to the present
+}
+// the blue dot: where a phone points, against the same rotation done step by step
+{
+  const R = Math.PI / 180, turnZ = (v: number[], a: number) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a), v[2]], turnX = (v: number[], a: number) => [v[0], v[1] * Math.cos(a) - v[2] * Math.sin(a), v[1] * Math.sin(a) + v[2] * Math.cos(a)], turnY = (v: number[], a: number) => [v[0] * Math.cos(a) + v[2] * Math.sin(a), v[1], v[2] * Math.cos(a) - v[0] * Math.sin(a)];
+  let n = 0; for (let i = 0; i < 4000; i++) {
+    const a = (i * 47) % 360, b = ((i * 31) % 360) - 180, g = ((i * 17) % 180) - 90, s = (i % 4) * 90, up = [Math.sin(s * R), Math.cos(s * R), -1], v = turnZ(turnX(turnY(up, g * R), b * R), a * R), to = facing(a, b, g, s);
+    if (Math.hypot(v[0], v[1]) < 0.2) { assert.equal(to, null); continue; } n++; assert.ok(Math.abs(swing(to!, Math.atan2(v[0], v[1]) / R)) < 1e-6);
+  }
+  assert.ok(n > 3500); const near = (x: number | null, y: number) => assert.ok(x !== null && Math.abs(swing(x, y)) < 1e-9, `${x} is not ${y}`);
+  near(facing(0, 0, 0), 0); near(facing(270, 0, 0), 90); near(facing(270, 45, 0), 90); near(facing(270, 90, 0), 90); /* the same way flat, tilted and upright */ near(facing(90, 0, 0, 90), 0); // on its side
+  assert.equal(swing(350, 10), 20); assert.equal(swing(10, 350), -20);
+  const home: [number, number] = [121.5171, 25.0478], round = ring(home, 250); assert.deepEqual(round[0], round.at(-1)); for (const p of round) assert.ok(Math.abs(metres(home, p) - 250) < 1); assert.ok(Math.abs(metres(home, [120.302, 22.6394]) - 294_700) < 1500); // 臺北 to 高雄 as the crow flies
+  const z = zoomFor(250, home[1], 140), px = (512 * 2 ** z) / 360 * (round[18][0] - home[0]); assert.ok(Math.abs(px - 140) < 1);
+  assert.deepEqual([3, 12, 97, 344, 998, 1240, 211_400].map(away), ['5 公尺', '10 公尺', '95 公尺', '340 公尺', '1.0 公里', '1.2 公里', '211 公里']);
 }
 const fare = JSON.parse(readFileSync(new URL('../../data/fares/1000.json', import.meta.url), 'utf8')); assert.deepEqual(fare['3300'].slice(5), [164.6, 500, 386, 322, 174]); assert.deepEqual(fare['7000'].slice(0, 5), [194.3, 583, 450, 376, 206]);
 console.log(`tools: ok (${all.length} days, ${ch.length} change dates)`);
