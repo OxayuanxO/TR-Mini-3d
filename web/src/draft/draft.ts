@@ -3,6 +3,7 @@
 import { Builder, Void } from '../builder.ts';
 import { support, wires, Wires } from '../overhead.ts';
 import { facesOf, hasStaff, type Face } from '../platform.ts';
+import { downHole, low as halls } from '../station/low.ts';
 import { holeOf, wells } from '../station/wells.ts';
 import { Decks } from '../track/deck.ts';
 import { frame, outside } from '../track/hill.ts';
@@ -29,7 +30,7 @@ export class Draft {
   private *base(): Generator<undefined, Base> {
     const { z, o, track, patch } = this, mine = new Set(this.own), out: Shape[] = [], add = (b: Builder, k: Shape['k'], deep: boolean, mark?: Shape['mark']) => { const raw = b.raw(); if (raw) out.push({ k, deep, raw, mark }); };
     const shell: Shell = { walls: new Builder(), lid: VOID, lamps: new Builder(), hall: new Builder(), ceil: VOID, ramp: new Builder(), gate: new Builder(), street: new Builder(), hill: VOID }, low = { bed: new Builder(), rail: new Builder() };
-    const edges = patch ? [] : facesOf(z), rings = z.f.platforms.map((p) => ({ ring: p.p.map(([lon, lat]) => o.local([mx(lon), my(lat), p.z])), z: p.z })), decks = new Decks(z, track.mids, rings), ground = new Map<string, Builder>();
+    const edges = patch ? [] : facesOf(z), rings = z.f.platforms.map((p) => ({ ring: p.p.map(([lon, lat]) => o.local([mx(lon), my(lat), p.z])), z: p.z })), decks = new Decks(z, track.mids, rings), ground = new Map<string, Builder>(), at = ([lon, lat]: [number, number]): [number, number] => { const q = o.local([mx(lon), my(lat), 0]); return [q[0], q[1]]; };
     const under = (p: number[]) => { const k = `${Math.floor(p[0] / SQUARE)},${Math.floor(p[1] / SQUARE)}`; return ground.get(k) ?? ground.set(k, new Builder()).get(k)!; };
     const slope = { nose: new Builder(), back: new Builder() }; for (const deep of [false, true]) {
       const bed = new Builder(), rail = new Builder(), plat = new Builder();
@@ -42,7 +43,7 @@ export class Draft {
       track.farPoints((p) => (z.f.edges[p.t.stem >> 1].t === 't' ? (deep ? rail : null) : deep ? null : z.roof.get(p.t.stem >> 1)?.some((x) => x[2] === 3) ? low.rail : rail));
       if (!patch) for (const [i, p] of z.f.platforms.entries()) {
         if (p.z < -1 !== deep) continue;
-        const { ring } = rings[i], made = p.src === 'synthetic', down = p.z > 2 ? 1.6 : 0; plat.slab(ring, p.z - down, 1.15 + down, made ? '#e6dabb' : '#cfcec7', made ? '#b9a98a' : '#a3a29a', p.z > 2 ? wells(z.f, i, ring, edges).map(holeOf) : []);
+        const { ring } = rings[i], made = p.src === 'synthetic', down = p.z > 2 ? 1.6 : 0; plat.slab(ring, p.z - down, 1.15 + down, made ? '#e6dabb' : '#cfcec7', made ? '#b9a98a' : '#a3a29a', p.z < -2 ? halls(z.f, i, ring, at).downs.map(downHole) : wells(z.f, i, ring, edges, at).map(holeOf));
         const edge: Line = { p: new Float64Array(p.p.flatMap(([lon, lat]) => [mx(lon), my(lat), p.z])), cum: new Float64Array(p.p.length), len: 0 };
         for (let i = 1; i < p.p.length; i++) edge.cum[i] = edge.cum[i - 1] + Math.hypot(ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]);
         edge.len = edge.cum[edge.cum.length - 1];

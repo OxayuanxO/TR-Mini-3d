@@ -33,6 +33,15 @@ for (const w of walks) {
     else if (w.t.highway === 'steps') { const a = up.has(w.refs[0]), b = up.has(w.refs.at(-1)!); if (a !== b) of(s.code).stairs.push({ p: (a ? [...pts].reverse() : pts).map(r7), w: W(w.t), roof: roof(w.t) }); } // from the foot to the top
   }
 }
+// Stairs down from a platform: on the ground, steps that end on a way below the ground at one side and on the platform at the other; on a viaduct, steps that
+// lie under the platform and join no footbridge (drawn upwards unless the map says otherwise).
+const below = (t: Tags) => t.highway !== 'steps' && ((t.tunnel !== undefined && t.tunnel !== 'no') || +(t.layer ?? 0) < 0 || /^-/.test(t.level ?? '') || t.location === 'underground'), deep = new Set(walks.filter((w) => below(w.t)).flatMap((w) => w.refs)), over = new Set(walks.filter((w) => high(w.t)).flatMap((w) => w.refs)), downs: Record<string, { plat: number; top: P; foot: P; w: number }[]> = {};
+for (const w of walks) {
+  if (w.t.highway !== 'steps') continue; const pts = w.refs.map((r) => nodes.get(r)), a = deep.has(w.refs[0]), b = deep.has(w.refs.at(-1)!); if (pts.length < 2 || pts.some((p) => !p)) continue; const up = a === b ? !/^(down|-)/.test(w.t.incline ?? '') : a, top = (up ? pts.at(-1) : pts[0])!, foot = (up ? pts[0] : pts.at(-1))!;
+  if (a === b) { if (w.refs.some((r) => over.has(r))) continue; for (const s of at(...top)) { const plat = s.plats.findIndex((p) => p.z > 2 && gap(top, p.p) < 0.5 && gap(foot, p.p) < 8); if (plat >= 0) (downs[s.code] ??= []).push({ plat, top: r7(top), foot: r7(foot), w: +(w.t.width ?? 0) || 0 }); } continue; }
+  for (const s of at(...top)) { const plat = s.plats.findIndex((p) => Math.abs(p.z) < 2 && gap(top, p.p) < 0.5); if (plat >= 0) (downs[s.code] ??= []).push({ plat, top: r7(top), foot: r7(foot), w: +(w.t.width ?? 0) || 0 }); }
+}
+writeFileSync(new URL('../../data/downs.json', import.meta.url), `{\n "note": "月台往下走的樓梯：地面月台通到地下道，高架月台通到地面層。上端、下端與寬度（公尺，0 為圖資沒寫），取自 OpenStreetMap（ODbL），高架樓梯的上下方向圖資沒寫時照繪製慣例推估，由 npm run scene 產生。plat 是車站檔案裡第幾座月台。",\n "stations": {\n${Object.entries(downs).sort(([a], [b]) => (a < b ? -1 : 1)).map(([c, l]) => `  "${c}": ${JSON.stringify(l)}`).join(',\n')}\n }\n}\n`);
 const all = Object.values(out), sum = (k: 'roofs' | 'bridges' | 'stairs' | 'lifts' | 'benches' | 'trees' | 'shelter') => `${k} ${all.reduce((n, x) => n + x[k].length, 0)} at ${all.filter((x) => x[k].length).length}`;
 writeFileSync(new URL('../../data/scene.json', import.meta.url), JSON.stringify(Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)))));
-console.log((['roofs', 'bridges', 'stairs', 'lifts', 'benches', 'trees', 'shelter'] as const).map(sum).join('；'));
+console.log((['roofs', 'bridges', 'stairs', 'lifts', 'benches', 'trees', 'shelter'] as const).map(sum).join('；'), `；downs ${Object.values(downs).flat().length} at ${Object.keys(downs).length}`);

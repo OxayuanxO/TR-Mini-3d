@@ -1,6 +1,7 @@
 // What an underground platform is furnished with: stairs, escalators and lifts, name plates and posters on pillars and walls, signs under the ceiling.
 import type { Builder } from '../builder.ts';
 import { bar } from '../overhead.ts';
+import { descent } from './descent.ts';
 import { flight, lift } from './flight.ts';
 import { box, on, spot, type P3, type Plan, type Row } from './layout.ts';
 import { PILLAR, type Low } from './low.ts';
@@ -21,7 +22,8 @@ export function deep(p: Plan, l: Low, from: number, to: number, k: Kit) {
     if (f.w > 1.7) { const posters: Sheet[] = f.w > 3 ? ['safe', 'help', 'fare'] : ['safe', 'fare']; posters.forEach((q, j) => { const y = (j - (posters.length - 1) / 2) * 1.05, c = add(end, f.u, 0.03, n, y); slab(add(c, f.u, -0.012), f.u, 0.02, 0.4, 0.98, 2.1, C.frame); hangUp(k.sheet, add(c, f.u, 0.012), f.u, z, 1.01, 0.74, 1.06, cutOut(q)); }); }
     for (const y of [1, -1]) { const m: V = [n[0] * y, n[1] * y]; if (l.wall && l.wall * y * (f.u[0] * p.rows[0].u[0] + f.u[1] * p.rows[0].u[1]) !== 0 && blocked(l, add(f.c, m, f.w / 2 + 0.4))) continue; for (const x of [f.run * 0.28]) { const c = add(f.c, f.u, x, m, f.w / 2 + 0.03); slab(add(c, m, -0.012), f.u, 0.4, 0.02, 0.98, 2.1, C.frame); hangUp(k.sheet, add(c, m, 0.012), m, z, 1.01, 0.74, 1.06, cutOut(y > 0 ? 'fare' : 'help')); } }
   });
-  p.marks.lifts.forEach((s, i) => { if (!here(s)) return; const { c, u } = l.lifts[i]; lift(k.b, k.clear, l.lifts[i], z, look.side); const f = add(c, u, LIFT + 0.12); slab(add(f, u, -0.02), u, 0.03, 0.64, 2.38, 2.84, C.frame); hangUp(k.sheet, add(f, u, 0.016), u, z, 2.41, 1.2, 0.4, cutOut('lift')); });
+  p.marks.downs.forEach((s, i) => { if (here(s)) descent(k.b, k.clear, k.sheet, l.downs[i], z, look); });
+  p.marks.lifts.forEach((s, i) => { if (!here(s)) return; const { c, u, down } = l.lifts[i]; lift(k.b, k.clear, l.lifts[i], z, look.side, !!down); const f = add(c, u, LIFT + 0.12); slab(add(f, u, -0.02), u, 0.03, 0.64, 2.38, 2.84, C.frame); hangUp(k.sheet, add(f, u, 0.016), u, z, 2.41, 1.2, 0.4, cutOut(down ? 'metrolift' : 'lift')); });
   p.marks.pillars.forEach((s, i) => {
     if (!here(s)) return; const { c, u } = l.pillars[i], n = left(u), r = look.round ? PILLAR.y - 0.02 : 0;
     const same = !look.round && p.b && k.plate(0) === k.plate(1);

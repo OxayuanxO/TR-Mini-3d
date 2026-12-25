@@ -79,7 +79,7 @@ export class Gates {
    * `beat` is which of the two lamps is lit (2 = both, for people who asked for less motion).
    */
   draw(origin: Origin, view: (p: P3, half: number) => { px: number; seen: boolean }, shut: Map<number, Shut>, on: boolean, thrift: number, beat: 0 | 1 | 2) {
-    this.lit = []; this.seen = []; this.stamps.begin();
+    this.lit = []; this.seen = []; this.moving = false; this.stamps.begin();
     for (const b of this.built.values()) {
       const p: P3 = [b.o.x, b.o.y, b.c.z], { px, seen } = on ? view(p, 24) : { px: 0, seen: false }, show = seen && px > 0.9; b.g.visible = show; if (!show) continue; this.seen.push({ i: b.i, c: b.c, px, p });
       const u = b.o.u / origin.u, dx = (b.o.x - origin.x) / origin.u, dy = -(b.o.y - origin.y) / origin.u; b.g.position.set(dx, dy, 0); b.g.scale.set(u, u, 1); if (!b.c.g || px < 1.6) continue; if (px > 26 && !b.names.made) this.name(b);
@@ -88,7 +88,7 @@ export class Gates {
         const w = this.m.multiplyMatrices(base, m), make = TALL[q.k];
         if (make) this.part(q.k, lod, make, w); else if (q.k === 'stop') { const n = b.c.t.length > 1 ? 2 : 1; this.part(`stop${n}`, lod, (k) => stopSign(k, n), w); } else if (q.k === 'gate') { const wide = Math.round((b.c.w + 0.8) * 2) / 2, high = b.c.h!; this.part(`gate${wide}/${high}`, lod, (k) => gate(k, wide, high), w); }
         else if (q.k === 'machine') {
-          const flip = q.hand === -1; this.part('machine', lod, machine, w, flip); const up = UPRIGHT * (1 - ease(s ? (q.entry ? s.entry : s.exit) : 0)), cs = Math.cos(up), sn = Math.sin(up) * q.hand!;
+          const swing = s ? (q.entry ? s.entry : s.exit) : 0; if (swing > 0 && swing < 1) this.moving = true; const flip = q.hand === -1; this.part('machine', lod, machine, w, flip); const up = UPRIGHT * (1 - ease(swing)), cs = Math.cos(up), sn = Math.sin(up) * q.hand!;
           const t = this.a.set(1, 0, 0, 0, 0, cs, -sn, 0, 0, sn, cs, PIVOT, 0, 0, 0, 1).premultiply(w); this.part(`arm${q.len}`, lod, (k) => arm(k, q.len!), t, flip);
           if (q.entry && q.len! >= 3.5 && px > 4) this.stamps.put('cloth', () => new Boards().add(FACES.cloth).geometry(), this.board, w.copy(t).multiply(this.a.makeTranslation(0, q.hand! * q.len! * 0.56, 0))); continue;
         }
@@ -100,6 +100,8 @@ export class Gates {
     }
     this.stamps.end();
   }
+  /** An arm in view goes up or down. */
+  moving = false;
   get count() { return this.built.size; }
   /** The crossing at a point of the screen, for somebody who points at it. */
   pick(x: number, y: number, screen: (p: P3) => { x: number; y: number } | null): Crossing | null { let best: Crossing | null = null, d = 1; for (const s of this.seen) { const q = screen([s.p[0], s.p[1], s.p[2] + 1.5]); if (!q || !s.c.g) continue; const r = Math.max(14, (s.c.w / 2 + 3.5) * s.px), k = Math.hypot(q.x - x, q.y - y) / r; if (k < d) { d = k; best = s.c; } } return best; }

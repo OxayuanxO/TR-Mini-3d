@@ -41,6 +41,8 @@ applyTheme();
 import type { Micro } from './micro.ts';
 import { Departures } from './departures.ts';
 import type { App } from './app.ts';
+import { handheld, onPower, pause, power, sharpness, STILL } from './power.ts';
+import type { Edge } from './station/panel.ts';
 
 const ui = $('#ui'), data = new Data(), clock = new Clock(), params = new URLSearchParams(location.hash.slice(1));
 async function boot() {
@@ -56,7 +58,7 @@ async function boot() {
   const busy = new Map<string, number>();
   for (const r of data.day(data.dates.at(-1)!).concat(data.day(data.dates[0]))) if (r.kind !== 'local') for (const c of r.train.calls) if (!c.pass) busy.set(c.c, (busy.get(c.c) ?? 0) + 1);
   const macro = new MacroView($('#overlay'), map, data.net, busy);
-  let panelTick: (() => void) | undefined, panelClose: (() => void) | undefined, panelId = '', crossing: Crossing | null = null; /** What a train or station was opened from, one step after another, to go back to. */ let trail: { id: string; text: string; go: () => void }[] = [], shown: Run | null = null;
+  let panelTick: (() => void) | undefined, panelClose: (() => void) | undefined, panelId = '', crossing: Crossing | null = null, side: Edge | null = null; /** What a train or station was opened from, one step after another, to go back to. */ let trail: { id: string; text: string; go: () => void }[] = [], shown: Run | null = null;
   const panel = h('aside.panel', { hidden: true }), toastEl = h('p.toast', { role: 'status', hidden: true });
 
   const isPhone = () => matchMedia('(max-width: 760px)').matches;
@@ -73,10 +75,10 @@ async function boot() {
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), pad = padding(), now = map.getPadding(); app.follow = false; flyUntil = performance.now() + 900;
     map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: header.offsetHeight + 40, bottom: pad.bottom + (isPhone() ? 24 : 72) - now.bottom!, left: pad.left + 40 - now.left!, right: 60 }, maxZoom: 13.5, pitch: 0, bearing: 0, duration: 850 });
   };
-  const cameFrom = (id: string) => { const [kind, code] = id.split(':'), run = shown, c = crossing, to = (text: string, go: () => void) => ({ id, text, go });
-    return kind === 'crossing' && c ? to(titleOf(c), () => app.selectCrossing(c)) : kind === 'station' ? to(`${app.name(code)}站`, () => app.selectStation(code)) : kind === 'train' && run ? to(`${run.train.no} 次`, () => app.selectRun(run)) : kind === 'trip' ? to('查詢結果', () => tripPanel(app)) : kind === 'spot' ? to('拍車助手', () => spotPanel(app)) : kind === 'special' ? to('特殊車', () => specialPanel(app, diagram)) : kind === 'compare' ? to('改點比較', () => comparePanel(app, diagram)) : null; };
+  const cameFrom = (id: string) => { const [kind, code] = id.split(':'), run = shown, c = crossing, s = side, to = (text: string, go: () => void) => ({ id, text, go });
+    return kind === 'crossing' && c ? to(titleOf(c), () => app.selectCrossing(c)) : kind === 'platform' && s ? to(`${app.name(s.code)}站月台`, () => app.selectPlatform(s)) : kind === 'station' ? to(`${app.name(code)}站`, () => app.selectStation(code)) : kind === 'train' && run ? to(`${run.train.no} 次`, () => app.selectRun(run)) : kind === 'trip' ? to('查詢結果', () => tripPanel(app)) : kind === 'spot' ? to('拍車助手', () => spotPanel(app)) : kind === 'special' ? to('特殊車', () => specialPanel(app, diagram)) : kind === 'compare' ? to('改點比較', () => comparePanel(app, diagram)) : null; };
   const app: App = {
-    data, clock, map, live: new NoLive(), liveState: null, micro: null, control: null as unknown as LiveControl, sky: null as unknown as Sky, relief: null as unknown as Relief, ghost: null, pick: null, spot: null, selected: null, follow: false, hidden: new Set(),
+    data, clock, map, live: new NoLive(), liveState: null, micro: null, due: null, control: null as unknown as LiveControl, sky: null as unknown as Sky, relief: null as unknown as Relief, ghost: null, pick: null, spot: null, selected: null, follow: false, hidden: new Set(),
     name: (c) => data.net.stations.get(c)?.n ?? c,
     delayOf: (r) => control.delayOf(r),
     selectRun(r, opts = {}) {
@@ -89,6 +91,7 @@ async function boot() {
     },
     selectStation(c, opts = {}) { app.follow = false; app.selected = null; stationPanel(app, c); if (opts.fly) map.flyTo({ padding: padding(), center: data.net.stations.get(c)!.p, zoom: Math.max(map.getZoom(), 14), duration: 900 }); },
     selectCrossing(c) { crossing = c; app.follow = false; app.selected = null; crossingPanel(app, c); showUp(c.p); },
+    selectPlatform(e, at) { side = e; app.follow = false; app.selected = null; void import('./station/panel.ts').then((m) => { if (side !== e) return; m.platformPanel(app, e, (x) => { side = x; }); if (at) showUp(at); }); },
     open(title, body, opts = {}) {
       const same = panelId !== '' && panelId === opts.id, inner = /^(train|station):/.test(opts.id ?? '');
       // a train or station opened from a search keeps a way back to it, and its route on the map
@@ -107,6 +110,7 @@ async function boot() {
     },
     ride: (r) => cab.enter(r), riding: () => !!cab.run, leave: () => cab.leave(), showing: () => (panel.hidden ? '' : panelId),
     overview() { flyUntil = performance.now() + 950; const now = map.getPadding(), p = islandFit().padding; map.fitBounds(ISLAND, { padding: { top: p.top - now.top!, bottom: p.bottom - now.bottom!, left: p.left - now.left!, right: p.right - now.right! }, pitch: 0, bearing: 0, duration: 900 }); },
+    platformSpot: (code) => app.micro?.platformSpot(code, (x, y) => { const hit = under(x, y, true); return !hit.train && !hit.station; }) ?? null,
     tour(more) { import('./guide.ts').then((m) => m.guide(app, () => trains, more)).catch((e: Error) => app.toast(`引導載入失敗：${e.message}`)); },
     showCourse() { course.update(trains); const pts = course.points(); if (pts.length) fitTo(pts); },
     sheet: (level) => sheet.set(level),
@@ -148,7 +152,7 @@ async function boot() {
     try {
       const [m, l] = await Promise.all([import('./micro.ts'), import('./microlabels.ts')]);
       labels = l; const layer: Micro = new m.Micro(data, data.rolling);
-      map.addLayer(layer as never); map.addLayer(layer.top as never); app.micro = layer; { const due = new Departures(app); layer.feed = (code, track) => due.at(code, track); } sky.onchange((l) => layer.light(l));
+      map.addLayer(layer as never); map.addLayer(layer.top as never); app.micro = layer; { const due = (app.due = new Departures(app)); layer.feed = (code, track) => due.at(code, track); } sky.onchange((l) => layer.light(l));
     } catch (e) { microLoading = false; app.toast(`3D 畫面載入失敗：${(e as Error).message}`); }
   };
   // the header wraps on narrower screens; what sits below it follows its real height
@@ -163,6 +167,7 @@ async function boot() {
     const plate = macro.plate(x, y, finger); if (plate) return { train: plate };
     const models = app.micro && map.getZoom() >= 14 ? app.micro : null, body = models && !macro.nameAt(x, y) ? models.pick(x, y) : null; if (body) return { train: body };
     const hit = macro.hit(x, y, finger); if (!models || hit.train || hit.named) return hit;
+    if (hit.station && hit.away! > 11 && edgeAt(x, y)) hit.station = undefined; // on a platform its station's dot is always near
     const near = models.pick(x, y, finger ? 16 : 7); return near ? { train: near } : hit;
   };
   /** A picked train that the panel has just covered is brought back into sight. */
@@ -176,12 +181,14 @@ async function boot() {
     if (cab.run) return;
     const finger = (e.originalEvent as PointerEvent).pointerType === 'touch';
     if (app.pick) { const { station } = macro.hit(e.point.x, e.point.y, finger, true); if (station) app.pick(station); return; }
-    const hit = under(e.point.x, e.point.y, finger), gate = hit.train || hit.station ? null : gateAt(e.point.x, e.point.y); tip.hide();
-    if (hit.train) { app.selectRun(hit.train.run); reveal(hit.train); } else if (app.spot?.([e.lngLat.lng, e.lngLat.lat], hit.station)) return; else if (hit.station) app.selectStation(hit.station); else if (gate) app.selectCrossing(gate); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
+    const hit = under(e.point.x, e.point.y, finger), gate = hit.train || hit.station ? null : gateAt(e.point.x, e.point.y); let edge: Edge | null; tip.hide();
+    if (hit.train) { app.selectRun(hit.train.run); reveal(hit.train); } else if (app.spot?.([e.lngLat.lng, e.lngLat.lat], hit.station)) return; else if (hit.station) app.selectStation(hit.station); else if (gate) app.selectCrossing(gate); else if ((edge = edgeAt(e.point.x, e.point.y, finger))) app.selectPlatform(edge, [e.lngLat.lng, e.lngLat.lat]); else if (!panel.hidden && panelId.startsWith('train:')) app.close();
   });
+  /** A platform, or the track beside one, from where they are wide enough to be meant. */
+  const edgeAt = (x: number, y: number, finger = false): Edge | null => (app.micro && map.getZoom() >= 16 ? app.micro.edgeAt(x, y, finger ? 8 : 0) : null);
   const gateAt = (x: number, y: number) => (app.micro && map.getZoom() >= 15.5 ? app.micro.gates.pick(x, y, (p) => app.micro!.screen(p)) : null);
   const tip = new HoverTip(app, under); map.getContainer().after(tip.el);
-  map.on('mousemove', (e) => { if (cab.run) return tip.hide(); const hit = app.pick ? macro.hit(e.point.x, e.point.y, false, true) : under(e.point.x, e.point.y, false); const gate = !hit.train && !hit.station && !app.pick && !e.originalEvent.buttons ? gateAt(e.point.x, e.point.y) : null; map.getCanvas().style.cursor = hit.train || hit.station || gate ? 'pointer' : ''; if (gate) tip.gate(e.point.x, e.point.y, gate); else tip.move(e.point.x, e.point.y, hit.train, e.originalEvent.buttons > 0); });
+  map.on('mousemove', (e) => { if (cab.run) return tip.hide(); const hit = app.pick ? macro.hit(e.point.x, e.point.y, false, true) : under(e.point.x, e.point.y, false); const gate = !hit.train && !hit.station && !app.pick && !e.originalEvent.buttons ? gateAt(e.point.x, e.point.y) : null, edge = !hit.train && !hit.station && !gate && !app.pick && !app.spot && !e.originalEvent.buttons ? edgeAt(e.point.x, e.point.y) : null; map.getCanvas().style.cursor = hit.train || hit.station || gate || edge ? 'pointer' : ''; if (gate) tip.gate(e.point.x, e.point.y, gate); else if (edge) tip.platform(e.point.x, e.point.y, edge); else tip.move(e.point.x, e.point.y, hit.train, e.originalEvent.buttons > 0); });
   map.on('mouseout', () => tip.hide());
 
   let repaintUntil = 0;
@@ -190,28 +197,37 @@ async function boot() {
   // Only redraw when something can be seen to move: the camera, a setting, or a train by at least a quarter of a pixel.
   /** `steering`: the camera is being moved along with a train, not by a hand. */
   let dirty = true, steering = false, lastDraw = 0, lastSig = '', trains: ReturnType<Data['active']> = [];
-  map.on('move', () => { if (!steering) dirty = true; }); map.on('resize', () => { dirty = true; }); void document.fonts.ready.then(() => { dirty = true; });
-  // A phone has a battery and gets hot, and then slow: with the camera at rest thirty pictures a second look the same. Riding along it gets all it can draw, or,
-  // if that is not sixty, an even thirty: forty with stumbles look worse.
-  const handheld = matchMedia('(pointer: coarse)').matches; let halved = false, ridden = 0, slowSince = 0;
+  map.on('move', () => { if (!steering) { dirty = true; wake(); } }); map.on('resize', () => { dirty = true; }); void document.fonts.ready.then(() => { dirty = true; });
+  // How long a picture may stay (power.ts): a phone gets fewer than a computer, and where nothing moves both get only as many as blinking lamps need. A phone
+  // that was told to give all it has, and cannot draw sixty a second, draws an even thirty: forty with stumbles look worse.
+  let halved = false, ridden = 0, slowSince = 0, stirred = 0, hand = 0, gap = 0, capped = false, mine = false;
+  // While its names fade in and out the map asks for a picture on every beat of the screen. Riding along, ours come steadily anyway, and carry that with them.
+  { const paint = map.triggerRepaint.bind(map); map.triggerRepaint = () => { if (mine || !capped) paint(); }; }
   const rest = (now: number) => {
-    const along = !!cab.run || (app.follow && !!app.selected); if (!along) { ridden = 0; halved = false; } else { ridden ||= now; const pace = app.micro?.pace ?? 0; if (!handheld || halved || pace < 19.5 || now - ridden < 2500) slowSince = 0; else { slowSince ||= now; if (now - slowSince > 2000) halved = true; } }
-    if (clock.ms === lastSim && !cab.run) return 1000; if (along) return halved ? 30 : 10;
-    const mpp = (40075016.686 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom()); return Math.max(handheld ? 30 : 10, Math.min(500, (250 * mpp) / (33 * clock.speed)));
+    capped = false; const { micro } = app, along = !!cab.run || (app.follow && !!app.selected); if (!along) { ridden = 0; halved = false; } else { ridden ||= now; const pace = micro?.pace ?? 0; if (!handheld || halved || pace < 19.5 || now - ridden < 2500) slowSince = 0; else { slowSince ||= now; if (now - slowSince > 2000) halved = true; } }
+    if (clock.ms === lastSim && !cab.run) return 1000; const zoom = map.getZoom(); if (micro?.lively || micro?.busy) stirred = now; if (micro && zoom >= 14 && now - Math.max(stirred, hand) > 1200) return STILL; if (along) { const ms = now - hand < 400 ? 10 : halved ? 30 : pause(true); // looking around with a finger stays smooth
+      capped = ms >= 30 && now - hand > 1500 && now > flyUntil && !micro?.busy; return ms; }
+    const mpp = (40075016.686 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** zoom); return Math.max(pause(false), Math.min(500, (250 * mpp) / (33 * clock.speed)));
   };
+  /** Between two pictures that lie far apart the page sleeps, instead of asking sixty times a second whether it is time. A hand on the screen wakes it. */
+  let nap: ReturnType<typeof setTimeout> | undefined, rested = false; const rise = () => { nap = undefined; rested = true; requestAnimationFrame(frame); }, wake = () => { if (nap === undefined) return; clearTimeout(nap); rise(); };
+  const next = () => { const now = performance.now(), left = Math.min(lastDraw + gap, lastUi + 200) - now; if (left < 45 || dirty || now < flyUntil || now < control.fadeUntil || now < repaintUntil || now - hand < 1500 || app.micro?.busy || app.micro?.stale || app.micro?.pressing) requestAnimationFrame(frame); else nap = setTimeout(rise, left - 12); };
+  for (const t of ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const) addEventListener(t, (e) => { if (t === 'pointermove' && !(e as PointerEvent).buttons) return; hand = performance.now(); wake(); }, { capture: true, passive: true });
+  const sharp = () => { const to = sharpness(!!cab.run); if (app.micro) app.micro.finer(to); else if (map.getPixelRatio() !== to) map.setPixelRatio(to); }; let sharpFor = ''; onPower(() => { halved = false; dirty = true; });
   // Phones take the graphics card away from a page in the background. The map would come back without its railway, so the page starts afresh: the address holds the view.
   let lost = false; const again = () => { const last = Number(sessionStorage.getItem('tra-again') ?? 0); if (Date.now() - last < 30_000) { app.toast('這台裝置的顯示資源不足，請關閉其他分頁後重新整理', 60_000); return; } sessionStorage.setItem('tra-again', String(Date.now())); location.reload(); };
   map.on('webglcontextlost', () => { if (lost) return; lost = true; const back = () => { if (!document.hidden) setTimeout(again, 400); }; if (document.hidden) document.addEventListener('visibilitychange', back, { once: true }); else back(); });
   const frame = (now: number) => {
-    if (lost) return; clock.tick(now); control.frame(now); app.micro?.watch(now); if (now - lastSky > 120) { lastSky = now; if (sky.update()) dirty = true; }
+    if (lost) return; clock.tick(now); control.frame(now); app.micro?.watch(now, rested); rested = false; { const k = `${power()}${!!cab.run}${!!app.micro}`; if (k !== sharpFor) { sharpFor = k; sharp(); } } if (now - lastSky > 120) { lastSky = now; if (sky.update()) dirty = true; }
     const sig = `${app.selected}|${app.follow}|${[...app.hidden]}|${dark()}|${app.ghost?.date}${app.ghost?.runs.length}|${data.rolling.version}|${diagram.open}|${cab.run?.key}`;
-    if (dirty || sig !== lastSig || app.micro?.stale || app.micro?.pressing || now < flyUntil || now < control.fadeUntil || now - lastDraw >= rest(now)) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
+    gap = rest(now); if (dirty || sig !== lastSig || (!capped && (app.micro?.stale || app.micro?.pressing)) || now < flyUntil || now < control.fadeUntil || now - lastDraw >= gap) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
     if (diagram.open) diagram.frame(trains);
     if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); if (cab.run || app.follow) here.release(); else here.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
     if (now - lastHash > 1500) { lastHash = now; saveHash(); }
-    requestAnimationFrame(frame);
+    next();
   };
-  const scene = (now: number, forced: boolean) => {
+  const scene = (now: number, forced: boolean) => { mine = true; try { picture(now, forced); } finally { mine = false; } };
+  const picture = (now: number, forced: boolean) => {
     trains = data.active(clock.date, clock.sec, app.delayOf); const moved = clock.ms !== lastSim, dt = Math.min(60, Math.abs(clock.ms - lastSim) / 1000); lastSim = clock.ms;
     steering = true;
     if (cab.run) cab.steer(trains.find((x) => x.run.key === cab.run!.key), now);

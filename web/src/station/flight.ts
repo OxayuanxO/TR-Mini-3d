@@ -15,7 +15,7 @@ function wedge(b: Builder, q: Q, a: number, e: number, y0: number, y1: number, [
   if (ends) { b.quad(q(a, y1, a0), q(a, y0, a0), q(a, y0, a1), q(a, y1, a1), hex); b.quad(q(e, y0, e0), q(e, y1, e0), q(e, y1, e1), q(e, y0, e1), hex); }
 }
 /** `clear` takes the panes of glass. */
-export function flight(b: Builder, clear: Builder, f: Flight, z: number, look: Look) {
+export function flight(b: Builder, clear: Builder, f: Flight, z: number, look: Look, /** Only the steps: its sides belong to a shaft. */ bare = false) {
   const q = frame(f.c, f.u, z, -f.run / 2), R = f.run, W = f.w / 2, glass = look.steps === 'glass', line = (t: number) => Math.max(0, (t / R) * UP), over = 2.4; let y = -W; const walls = [y + SIDE / 2], used = f.parts.reduce((w, p) => w + (p === 'esc' ? ESC : 0), 0), step = f.parts.includes('stair') ? f.w - used - SIDE * (f.parts.length + 1) : STEP;
   for (const [n, p] of f.parts.entries()) {
     const y0 = y + SIDE, y1 = y0 + (p === 'esc' ? ESC : step); y = y1; walls.push(y + SIDE / 2);
@@ -33,10 +33,10 @@ export function flight(b: Builder, clear: Builder, f: Flight, z: number, look: L
     } void n;
   }
   // the sides: closed down to the platform; above the steps a parapet, or glass with a handrail
-  const top = glass ? 0.16 : 1.02; for (const [i, w] of walls.entries()) { const outer = i === 0 || i === walls.length - 1, v0 = w - SIDE / 2, v1 = w + SIDE / 2, hex = outer ? look.side : C.truss; wedge(b, q, 0, R, v0, v1, [0, outer ? top : 0.2], [0, UP + (outer ? top : 0.2)], hex); if (!outer) continue; b.quad(q(R, v0, UP - 0.25), q(R + over, v0, UP - 0.25), q(R + over, v0, UP + top), q(R, v0, UP + top), hex); b.quad(q(R + over, v1, UP - 0.25), q(R, v1, UP - 0.25), q(R, v1, UP + top), q(R + over, v1, UP + top), hex); b.quad(q(R, v0, UP + top), q(R + over, v0, UP + top), q(R + over, v1, UP + top), q(R, v1, UP + top), hex);
+  const top = glass ? 0.16 : 1.02; for (const [i, w] of walls.entries()) { const outer = !bare && (i === 0 || i === walls.length - 1), v0 = w - SIDE / 2, v1 = w + SIDE / 2, hex = outer ? look.side : C.truss; wedge(b, q, 0, R, v0, v1, [0, outer ? top : 0.2], [0, UP + (outer ? top : 0.2)], hex); if (!outer) continue; b.quad(q(R, v0, UP - 0.25), q(R + over, v0, UP - 0.25), q(R + over, v0, UP + top), q(R, v0, UP + top), hex); b.quad(q(R + over, v1, UP - 0.25), q(R, v1, UP - 0.25), q(R, v1, UP + top), q(R + over, v1, UP + top), hex); b.quad(q(R, v0, UP + top), q(R + over, v0, UP + top), q(R + over, v1, UP + top), q(R, v1, UP + top), hex);
     if (glass) { clear.quad(q(0, w, top), q(R, w, UP + top), q(R, w, UP + 1.04), q(0, w, 1.04), '#ffffff'); clear.quad(q(R, w, UP + top), q(R + over, w, UP + top), q(R + over, w, UP + 1.04), q(R, w, UP + 1.04), '#ffffff'); bar(b, q(0, w, 1.05), q(R, w, UP + 1.05), 0.028, C.steel, 5); for (let t = 0; t <= R; t += R / Math.round(R / 1.6)) bar(b, q(t, w, line(t) + top), q(t, w, line(t) + 1.05), 0.02, C.steel, 4); }
     { const o = i === 0 ? v0 - 0.006 : v1 + 0.006; for (let t = R / 6; t < R - 0.1; t += R / 6) b.quad(q(t - 0.012, o, 0.02), q(t + 0.012, o, 0.02), q(t + 0.012, o, line(t) + (glass ? 0.1 : 0.96)), q(t - 0.012, o, line(t) + (glass ? 0.1 : 0.96)), look.skirt); b.quad(q(0, o, 0), q(R, o, 0), q(R, o, 0.14), q(0, o, 0.14), look.skirt); } }
-  b.quad(q(R, W, 0), q(R, -W, 0), q(R, -W, UP + 0.02), q(R, W, UP + 0.02), look.side); b.quad(q(R + 0.006, W, 0), q(R + 0.006, -W, 0), q(R + 0.006, -W, 0.14), q(R + 0.006, W, 0.14), look.skirt);
+  if (bare) return; b.quad(q(R, W, 0), q(R, -W, 0), q(R, -W, UP + 0.02), q(R, W, UP + 0.02), look.side); b.quad(q(R + 0.006, W, 0), q(R + 0.006, -W, 0), q(R + 0.006, -W, 0.14), q(R + 0.006, W, 0.14), look.skirt);
   b.quad(q(R, -W, UP), q(R + over, -W, UP), q(R + over, W, UP), q(R, W, UP), C.step); b.quad(q(R, -W, UP - 0.25), q(R + over, -W, UP - 0.25), q(R + over, W, UP - 0.25), q(R, W, UP - 0.25), look.side); b.quad(q(R + over, -W, UP - 0.25), q(R + over, W, UP - 0.25), q(R + over, W, UP), q(R + over, -W, UP), look.side);
   b.quad(q(-0.65, -W, 0.02), q(-0.05, -W, 0.02), q(-0.05, W, 0.02), q(-0.65, W, 0.02), '#e8b02c'); // for the blind, before the first step
 }

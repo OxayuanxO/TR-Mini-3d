@@ -30,12 +30,14 @@ export class Departures {
     const { clock, data, control, delayOf } = this.app, now = Math.floor(clock.ms / 1000), hit = this.seen.get(code); if (hit?.at === now) return hit; const next = new Map<number, { d: Due; now: number; t: number }[]>();
     for (const [date, add] of [[clock.date, 0], [shift(clock.date, -1), 86400], [shift(clock.date, 1), -86400]] as const) {
       const sec = clock.sec + add, found = new Map<number, number>(); for (const d of this.of(date, code)) { // sorted by the timetable: a late train stands before its time, so go back as far as trains are ever late
-        if (d.t < sec - LATEST) continue; if (d.t > sec + AHEAD) break; const track = data.tracks(d.run)?.k[d.i] ?? -1, l = next.get(track), n = found.get(track) ?? 0; if (n >= 2 && d.t > sec + 1800) continue;
+        if (d.t < sec - LATEST) continue; if (d.t > sec + AHEAD) break; const track = data.tracks(d.run)?.k[d.i] ?? -1, l = next.get(track), n = found.get(track) ?? 0; if (n >= 5 && d.t > sec + 1800) continue;
         const off = control.cancelled(d.run) || control.offAt(d.run).includes(code), t = d.t + (off ? 0 : delayOf(d.run)) + (off ? GONE : d.i === d.run.train.calls.length - 1 ? STAYS : 4); if (t < sec || t > sec + AHEAD || (!off && data.skip?.(d.run))) continue; found.set(track, n + 1); if (l) l.push({ d, now: sec, t: t - sec }); else next.set(track, [{ d, now: sec, t: t - sec }]);
       }
     }
     for (const l of next.values()) l.sort((a, b) => a.t - b.t); const out = { at: now, next, b: new Map<number, Board>() }; if (this.seen.size > 40) this.seen.clear(); this.seen.set(code, out); return out;
   }
+  /** The trains a track gets next, as a list of up to `most`. */
+  coming(code: string, track: number, most: number): { run: Run; i: number; row: Row }[] { return (this.next(code).next.get(track) ?? []).slice(0, most).map(({ d, now }) => ({ run: d.run, i: d.i, row: this.row(d, now) })); }
   /** The display of a track; the same answer until the next second. */
   at(code: string, track: number): Board {
     const { clock, data, control } = this.app, all = this.next(code), hit = all.b.get(track); if (hit) return hit;

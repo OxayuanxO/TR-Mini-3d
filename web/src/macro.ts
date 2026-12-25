@@ -193,7 +193,7 @@ export class MacroView {
   /** The station whose name is written here. */
   nameAt(x: number, y: number, room = 0): string | undefined { return this.names.find((b) => x > b.x0 - room && x < b.x1 + room && y > b.y0 - room && y < b.y1 + room)?.c; }
   /** What is under the pointer. Fingers get a wider catch; `stations` looks for stations only. */
-  hit(x: number, y: number, finger = false, stations = false): { train?: Active; station?: string; /** By its name, not by a dot nearby. */ named?: boolean } {
+  hit(x: number, y: number, finger = false, stations = false): { train?: Active; station?: string; /** By its name, not by a dot nearby. */ named?: boolean; /** How far off that dot is. */ away?: number } {
     let best = finger ? 26 : 18, train: Active | undefined;
     if (!stations) for (const d of this.drawn) { const v = Math.hypot(d.x - x, d.y - y); if (v < best) { best = v; train = d.a; } }
     if (train) return { train };
@@ -201,6 +201,6 @@ export class MacroView {
     const name = this.nameAt(x, y, finger ? 8 : 3); if (name) return { station: name, named: true };
     let near = stations ? 40 : finger ? 24 : 16, station: string | undefined; const crowd = this.map.getZoom() < 10 ? 14 : 0;
     for (const d of this.stationsDrawn) { const v = Math.hypot(d.x - x, d.y - y) + (this.landmark.has(d.c) ? 0 : crowd); if (v < near) { near = v; station = d.c; } }
-    return { station };
+    return { station, away: near };
   }
 }

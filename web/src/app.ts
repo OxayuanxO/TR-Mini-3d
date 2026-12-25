@@ -5,13 +5,17 @@ import type { Data, Kind, Run } from './data.ts';
 import type { LiveSource, LiveState } from './live.ts';
 import type { Micro } from './micro.ts';
 import type { LiveControl } from './livepanel.ts';
+import type { Departures } from './departures.ts';
 import type { Relief } from './relief.ts';
 import type { Sky } from './sky.ts';
 import type { Crossing } from '../../shared/crossing.ts';
+import type { Edge } from './station/panel.ts';
 
 export interface App {
   data: Data; clock: Clock; map: MapLibre; live: LiveSource; liveState: LiveState | null;
   micro: Micro | null;
+  /** What the displays on the platforms show; there with the 3D view. */
+  due: Departures | null;
   /** Decides when to ask for live data; knows the current notices and which trains they stop. */
   control: LiveControl;
   /** Day and night on the map. */
@@ -26,6 +30,10 @@ export interface App {
   selectStation(code: string, opts?: { fly?: boolean }): void;
   /** Opens the page of a level crossing: when it closes next, and for which trains. */
   selectCrossing(c: Crossing): void;
+  /** Opens the page of a platform, with its display for the trains of one track. */
+  selectPlatform(e: Edge, /** Keeps this place out from under the panel. */ at?: [number, number]): void;
+  /** A point of the screen where a tap opens a platform of this station; null when none is in the picture. */
+  platformSpot(code: string): { x: number; y: number } | null;
   open(title: string | (Node | string)[], body: HTMLElement, opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void }): void;
   close(): void;
   /** While a station is being chosen in a form, a tap on the map answers it. */

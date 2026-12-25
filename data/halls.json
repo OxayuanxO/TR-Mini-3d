@@ -1,10 +1,9 @@
 {
- "note": "地下站台的樓梯、電扶梯、電梯與外觀。mapped：樓梯的下端與上端、電梯的位置，取自 OpenStreetMap（ODbL）；沒有列出的由程式依月台長寬推估（web/src/station/low.ts）。whole：這座月台的樓梯都在 OpenStreetMap 上，不再推估。look：外觀照哪一種做，observed 是看過該站營運中照片的，其餘沿用同一段地下化工程的車站，屬推估。",
+ "note": "地下站台的樓梯、電扶梯、電梯與外觀。mapped：樓梯的下端與上端、電梯的位置，取自 OpenStreetMap（ODbL）；沒有列出的由程式依月台長寬推估（web/src/station/low.ts）。whole：這座月台的樓梯都在 OpenStreetMap 上，不再推估。down：再往下通到別的鐵路的樓梯，上端、下端、有牆的一側與電梯；有報導寫明在哪座月台、第幾車附近，照片看得到樣式與方向，確切位置依照片與 OpenStreetMap 的樓層範圍推估。look：外觀照哪一種做，observed 是看過該站營運中照片的，其餘沿用同一段地下化工程的車站，屬推估。",
  "checked": "2026-12-25",
  "stations": {
   "0980": { "look": "nangang", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Nangang_Station"] },
-  "0990": { "look": "songshan", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Songshan_Station"],
-   "mapped": { "1": { "steps": [[[121.5784147, 25.0492599], [121.578279, 25.0492606]]] } } },
+  "0990": { "look": "songshan", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Songshan_Station"] },
   "1000": { "look": "taipei", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Taipei_Main_Station"],
    "mapped": {
     "3": { "whole": true, "lifts": [[121.5177121, 25.0477192]], "steps": [[[121.5175054, 25.0477506], [121.5176497, 25.0477252]], [[121.5174578, 25.0477601], [121.5172969, 25.0477886]], [[121.5167419, 25.0478827], [121.5168861, 25.0478566]], [[121.5166364, 25.0478996], [121.5164755, 25.0479281]]] },
@@ -17,7 +16,10 @@
   "4370": { "look": "kaohsiung", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:TRC_Museum_of_Fine_Arts_Station"] },
   "4380": { "look": "kaohsiung", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:TRC_Gushan_Station"] },
   "4390": { "look": "kaohsiung" },
-  "4400": { "look": "kaohsiung" },
+  "4400": { "look": "kaohsiungmain", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Platforms_at_Kaohsiung_Station", "https://news.ltn.com.tw/news/life/breakingnews/5139103", "https://www.ctee.com.tw/news/20241225701772-431401", "https://taiwan.chtsai.org/2025/08/16/gaoxiong_chezhan_jieyun_zhuan_taitie/"],
+   "down": {
+    "1": { "top": [120.3027331, 22.6395212], "foot": [120.3026109, 22.6395309], "wall": 1, "stripe": "#7ab52c", "lift": [120.3023743, 22.6395497] },
+    "2": { "top": [120.3027174, 22.63935], "foot": [120.3025952, 22.6393597], "wall": -1, "stripe": "#1d6fd1", "lift": [120.3023586, 22.6393784] } } },
   "4410": { "look": "kaohsiung" },
   "4420": { "look": "kaohsiung", "mapped": { "2": { "lifts": [[120.3258732, 22.6370797]] } } },
   "4430": { "look": "kaohsiung", "mapped": { "1": { "lifts": [[120.3425096, 22.6342229]] } } },

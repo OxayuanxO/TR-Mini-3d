@@ -58,8 +58,8 @@ const LED = { W: 1920, H: 645, x: 386, w: 1467, h: 105, y: [157, 312, 468], time
 /** The time on the older displays: one picture for all of them, or every minute each would have to be painted and sent again. */
 let watch: { g: G; t: CanvasTexture; m: MeshBasicMaterial; shown: string } | null = null;
 function time(clock: string) { if (!watch) { const { c, g } = canvas(155, 48), t = picture(c); watch = { g, t, m: new MeshBasicMaterial({ map: t }), shown: '' }; } if (!clock || watch.shown === clock) return watch.m; watch.shown = clock; const { g } = watch, k = 155 / LED.time[2]; g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#1c0a16'; g.fillRect(0, 0, 282, 88); digits(g, clock, 44.5, 8.5, { w: 43, h: 70, t: 11.5, pitch: 61, mid: 8, skew: 6 }, '#ff1f4b', false); watch.t.needsUpdate = true; return watch.m; }
-export function led(right: boolean): Screen {
-  const scale = SMALL ? 0.4 : 0.55, { c, g } = canvas(LED.W * scale, LED.H * scale), face = once(picture(c)), panel = new MeshBasicMaterial({ map: face }), rows = new Matrix(ACROSS, HIGH * 2), grid = dots(rows), two = lampPaint(grid, HIGH * 2, ACROSS), dp = right ? 1496 : 0, ds = right ? -319 : 0;
+export function led(right: boolean, /** How finely the printed part is drawn. */ scale = SMALL ? 0.4 : 0.55): Screen {
+  const { c, g } = canvas(LED.W * scale, LED.H * scale), face = once(picture(c)), panel = new MeshBasicMaterial({ map: face }), rows = new Matrix(ACROSS, HIGH * 2), grid = dots(rows), two = lampPaint(grid, HIGH * 2, ACROSS), dp = right ? 1496 : 0, ds = right ? -319 : 0;
   let shown = '', lit = '', text = '', strip = new Matrix(ACROSS, HIGH), tape = dots(strip), run = lampPaint(tape, HIGH, ACROSS), from = -1, turn = 0, stay = false; const f = lamps();
   const print_ = (b: Board) => {
     g.setTransform(scale, 0, 0, scale, 0, 0); g.fillStyle = '#e8e1d3'; g.fillRect(0, 0, LED.W, LED.H); g.fillStyle = '#2b282a'; for (const y of LED.y) g.fillRect(LED.x + ds - 8, y - 8, LED.w + 16, LED.h + 16);

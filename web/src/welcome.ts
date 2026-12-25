@@ -23,7 +23,7 @@ export function welcome(app: App, control: LiveControl, open: 'intro' | 'key' = 
   const dialog = h('dialog.welcome', { 'aria-labelledby': 'welcome-title', onclose: () => localStorage.setItem(SEEN, '1') }, ...(only ? [h('h2', { id: 'welcome-title' }, '即時誤點與公告'), live, h('div.actions', {}, h('button.primary', { type: 'button', onclick: close }, '關閉'))] : [
     h('h2', { id: 'welcome-title' }, '台鐵 Mini 3D'),
     h('p.lead', {}, '全台的臺鐵列車照時刻表在地圖上跑。點一班車看它幾分到、停哪個月台；放大變成 3D，還能坐進車內看窗外。'),
-    h('div.ask', {}, h('h3', {}, '第一次來，要帶你看一遍嗎？'), h('p', {}, '九個地方，大約一分鐘，隨時可以結束。看完還想知道車站和平交道怎麼看，可以接著看五個。之後按右下角的「時刻表資料」也找得到。'),
+    h('div.ask', {}, h('h3', {}, '第一次來，要帶你看一遍嗎？'), h('p', {}, '九個地方，大約一分鐘，隨時可以結束。看完還想知道車站和平交道怎麼看，可以接著看六個。之後按右下角的「時刻表資料」也找得到。'),
       h('div.ask-keys', {}, h('button.primary', { type: 'button', autofocus: true, onclick: () => { close(); app.tour(); } }, '帶我看一遍'), h('button.second', { type: 'button', onclick: close }, '我自己逛'))),
     h('details.more', {}, h('summary', {}, has ? '即時資料' : '想看實際誤點（選用）'), live),
     h('p.note', {}, '本站不是臺鐵官方網站，搭車前請以臺鐵公告為準。')]));

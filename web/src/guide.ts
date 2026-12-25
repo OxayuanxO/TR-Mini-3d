@@ -28,6 +28,8 @@ export function guide(app: App, trains: () => Active[], more = false) {
   const far = () => { if (app.riding()) app.leave(); app.close(); app.selected = null; app.follow = false; app.overview(); };
   const show = () => { if (train && !open()) app.selectRun(train); app.sheet(1); };
   const gate = () => app.showing().startsWith('crossing:'), crossing = () => app.micro?.gates.list.map((c) => ({ c, d: Math.hypot(c.p[0] - ROAD[0], c.p[1] - ROAD[1]) })).sort((a, b) => a.d - b.d)[0]?.c;
+  /** A place on a platform of 臺北 to tap: kept while the map stands still, or the light would jump with every train. */
+  let mark: { x: number; y: number } | null = null, from = ''; const board = () => app.showing().startsWith('platform:'), plat = () => { const c = map.getCenter(), v = `${c.lng}${c.lat}${map.getZoom()}`; if (map.isMoving() || app.micro?.busy) return null; if (!mark || v !== from) { from = v; mark = app.platformSpot(CITY); } return mark; };
   const first: Stop[] = [
     { title: '每個圖示都是一班正在跑的車', at: of('.legend'), enter: far, text: () => `${borrowed ? '現在幾乎沒有車，先借早上八點的班次來看，看完會回到現在。' : ''}位置照臺鐵時刻表推算，顏色代表車種。按一下車種可以藏起來，再按一次叫回來。` },
     { title: '點這班車', round: () => true, enter: () => { far(); train ??= sample(app, trains()); const a = now(); if (a) app.fly({ center: place(app.data.net, a.run.train, a.where).p, zoom: 10.2, pitch: 0, bearing: 0 }); },
@@ -43,6 +45,9 @@ export function guide(app: App, trains: () => Active[], more = false) {
   ], second: Stop[] = [
     { title: '只看你要搭的方向', at: of('.panel .ways'), enter: () => { app.selectStation(CITY, { fly: false }); app.sheet(1); }, text: () => '點地圖上的站名會開這個看板。這排可以只看南下或北上，下面能只留對號列車或區間車。選好的方向換到別站也會留著。' },
     { title: '地下車站也看得到', clear: true, at: of('.glass'), enter: () => { app.close(); app.fly({ center: app.data.net.stations.get(CITY)!.p, zoom: 17.3, pitch: 58, bearing: 30 }); }, text: () => '臺北站在地下。放大後地面會自動變透明，月台、樓梯、站名牌和會報下一班車的顯示器都在裡面。按「地面透視」可以把地面蓋回去。' },
+    { title: '月台顯示器寫了什麼', clear: true, round: () => !board(), enter: () => { app.close(); app.fly({ center: app.data.net.stations.get(CITY)!.p, zoom: 18.7, pitch: 50, bearing: 5 }); },
+      at: () => { if (board()) return of('.panel')(); const p = plat(); return p && { left: p.x - 30, top: p.y - 30, right: p.x + 30, bottom: p.y + 30 }; },
+      text: () => (board() ? '這就是那個月台現在的顯示器，跑馬燈也會動。上面換到月台的另一側，下面是接下來停靠的車，點一班就能去看那班車。' : '點一下月台，或月台旁邊的軌道，就能看那裡的列車資訊顯示器現在寫什麼。') },
     { title: '平交道什麼時候放下', clear: true, round: () => !gate(), enter: () => { app.close(); app.fly({ center: ROAD, zoom: 18.3, pitch: 52, bearing: 0 }); },
       at: () => { if (gate()) return of('.panel')(); const c = crossing(); if (!c || map.isMoving()) return null; const p = map.project(c.p); return { left: p.x - 34, top: p.y - 34, right: p.x + 34, bottom: p.y + 34 }; },
       text: () => (gate() ? '這裡是它的名稱、離放下還有多久，以及接下來要過的車。點車次可以跳去看那班車。' : '柵欄會照列車的位置放下。點一下平交道，看它還有多久放下、是哪班車要過。') },
@@ -50,7 +55,7 @@ export function guide(app: App, trains: () => Active[], more = false) {
     { title: '裝成 App，沒網路也能用', at: of('.mode-data'), enter: far, text: () => `按這裡可以把本站${touch ? '加到主畫面' : '裝到桌面'}，也能先下載全部車站，離線時照樣查班次、看列車。深色外觀和這份引導也在裡面。` },
   ], stops = more ? second : first;
   const spot = h('div.guide-spot', { 'aria-hidden': 'true' }), title = h('h2', { id: 'guide-title' }), text = h('p', {}), count = h('span.no', {}), line = h('div.guide-line', { 'aria-hidden': 'true' }, ...stops.map(() => h('i', {})));
-  const back = h('button.second', { type: 'button', onclick: () => step(-1) }, '上一步'), next = h('button.primary', { type: 'button', onclick: () => step(1) }), quit = h('button.link', { type: 'button', onclick: () => end() }, '結束引導'), on = h('button.second', { type: 'button', hidden: true, onclick: () => { end(); guide(app, trains, true); } }, `再看${second.length === 5 ? '五' : second.length}個`);
+  const back = h('button.second', { type: 'button', onclick: () => step(-1) }, '上一步'), next = h('button.primary', { type: 'button', onclick: () => step(1) }), quit = h('button.link', { type: 'button', onclick: () => end() }, '結束引導'), on = h('button.second', { type: 'button', hidden: true, onclick: () => { end(); guide(app, trains, true); } }, `再看${'零一二三四五六七八九'[second.length]}個`);
   const card = h('section.guide', { role: 'dialog', 'aria-labelledby': 'guide-title', 'aria-live': 'polite', onkeydown: (e: KeyboardEvent) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); e.stopPropagation(); step(d); } } }, h('div.guide-way', {}, line, count), title, text, h('div.guide-keys', {}, quit, back, on, next));
   const step = (d: number) => { if (d > 0) stops[k].go?.(); if (k + d >= stops.length) return end(); go(Math.max(0, k + d)); };
   const go = (n: number) => {

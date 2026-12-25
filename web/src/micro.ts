@@ -42,6 +42,7 @@ type P3 = [number, number, number];
 interface Car_ { id: string; flip: boolean; len: number; /** Number painted on it, empty for locomotives and vans. */ no: string }
 interface Consist { units: Car_[]; len: number }
 export const MICRO_ZOOM = 14;
+const inRing = (r: number[][], x: number, y: number) => { let hit = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) hit = !hit; return hit; };
 /** Depth squeeze: keeps everything below the ground inside the depth range (MapLibre's near/far ratio needs less than 0.987). */
 const DEPTH = 0.97;
 /** 0 when only icons are shown, 1 when the 3D trains have taken over. */
@@ -82,6 +83,8 @@ export class Micro implements CustomLayerInterface {
   id = 'micro'; type = 'custom' as const; renderingMode = '3d' as const;
   zones = new Zones();
   shown: Shown[] = [];
+  /** Something in view moved in the last picture: a train, a door, the arm of a crossing, the tongues of a turnout, or text that can be read. */
+  lively = false;
   /** Ground fade: 0 = normal, 1 = see-through. */
   glass = false;
   highlight: { code: string; track: number } | null = null;
@@ -193,7 +196,7 @@ export class Micro implements CustomLayerInterface {
   }
   /** What the displays on the platforms show, by station and track; set by the page. */ feed: ((code: string, track: number) => Board) | null = null; private told = 0;
   /** Two displays in each picture, in turns: all of them at once would be felt. */
-  private displays(now: number) { if (!this.feed) return; const all = [...this.signsOn.values()].filter((f) => f.screen); for (let i = 0; i < Math.min(2, all.length); i++) { const f = all[this.told++ % all.length]; f.screen!.tick({ board: this.feed(f.code!, f.track!), ms: now, still: this.calm.matches }); } for (const f of all) f.screen!.roll?.(now); }
+  private displays(now: number) { if (!this.feed) return; const all = [...this.signsOn.values()].filter((f) => f.screen); for (let i = 0; i < Math.min(2, all.length); i++) { const f = all[this.told++ % all.length]; f.screen!.tick({ board: this.feed(f.code!, f.track!), ms: now, still: this.calm.matches }); } for (const f of all) f.screen!.roll?.(now); if (all.length && this.scale > 26) this.lively = true; } // close enough to see their text run
   private wirePaint = wirePaint(); /** Ropes of platform doors: many side by side, so that further off each may only show as much as it covers. */ private ropePaint = this.thin(); /** Which trains near here have their headlights on. */ private lit = new Map<string, boolean>();
   /** The level crossings. */ gates: Gates;
   private signs: Signs; private swing = new Map<string, number>(); /** No flashing for people who asked for less motion. */ private calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -202,7 +205,7 @@ export class Micro implements CustomLayerInterface {
   private raise(trains: Active[], tracksOf: (r: Run) => Int8Array, selected: string | null, hidden: Set<Kind>, dt: number) {
     for (const d of this.drawn.values()) for (const g of d.station?.gates ?? []) {
       let want = 0; for (const a of trains) { if (a.where.kind !== 'stop' || (hidden.has(a.run.kind) && a.run.key !== selected)) continue; const c = a.run.train.calls, i = a.where.at; if (c[i].c === d.zone.code && tracksOf(a.run)[i] === g.track) want = Math.max(want, ropesUp(c[i], a.t, i === 0, i === c.length - 1, this.kept(a))); }
-      const was = g.up ?? want, step = Math.max(dt / ROPE_TIME, 0) * 1.6; g.up = was + Math.sign(want - was) * Math.min(Math.abs(want - was), step); g.door.lift(g.up); // no jump when a train is taken away or held
+      const was = g.up ?? want, step = Math.max(dt / ROPE_TIME, 0) * 1.6; g.up = was + Math.sign(want - was) * Math.min(Math.abs(want - was), step); g.door.lift(g.up); if (g.up !== want) this.lively = true; // no jump when a train is taken away or held
     }
   }
   /** Is this train being kept where it is, rather than running to its timetable? */
@@ -384,7 +387,7 @@ export class Micro implements CustomLayerInterface {
     const zoom = this.map?.getZoom() ?? 0; this.stale = false;
     this.shown = []; this.ghosts = [];
     const live = zoom >= MICRO_ZOOM - 0.2;
-    this.scene.visible = live;
+    this.scene.visible = live; this.lively = false;
     if (!live) return;
     this.placed = performance.now(); this.ensure();
     const c = this.map.getCenter(); this.origin = new Origin(c.lng, c.lat);
@@ -418,9 +421,10 @@ export class Micro implements CustomLayerInterface {
       if (mine) {
         const eye = origin.local(sit ? sit.track : path.at(front - 1.4, T0)); (this.side ??= new Lineside(this.scene)).draw([eye[0], eye[1], eye[2] + 2.9], gloom); EYE.value.set(eye[0], eye[1], eye[2] + 2.9);
       }
+      const goes = (a.where.kind === 'run' && a.where.speed > 0.05 && !this.kept(a)) || (doors !== 0 && Math.abs(doors) < 1); if (goes && a.run.key === (this.cabin ?? selected)) this.lively = true; // what one rides in or follows moves the camera, seen or not
       for (const [n, u] of set.units.entries()) {
         const s = front - u.len / 2, way = u.flip ? -1 : 1, [fa, ra] = STOCK[u.id].at; front -= u.len; path.at(s + way * fa, p); path.at(s + way * ra, q);
-        const see = this.view([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], u.len / 2); if (!see.seen) continue;
+        const see = this.view([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], u.len / 2); if (!see.seen) continue; if (goes) this.lively = true;
         const size = (see.px * 20) / this.thrift, lod: Lod = old ? (size > 60 ? 1 : 2) : size > 110 ? 0 : size > 30 ? 1 : 2, A = origin.local(p), B = origin.local(q);
         const ca = path.cant(s + way * fa), cb = path.cant(s + way * ra); this.pose(m, A, B, -ra, ((ca + cb) / 2) * way);
         const deep = p[2] < -2.5 && path.roof(s) % 3 ? 1 : 0; if ((mine && n === (sit?.n ?? 0)) || (inside && depth < -2.5 && p[2] > depth + 6 && path.roof(s) === 0 && gloom > 0)) continue; // one sits in this one; from a tunnel nothing above can be seen
@@ -437,7 +441,7 @@ export class Micro implements CustomLayerInterface {
       if (starting && i > 0) { const l = this.leg(a.run, i - 1, k); if (l) { take(l.a, -l.len); take(l.b, -l.len + l.a.len); } }
     }
     { const u = this.wirePaint.uniforms; u.px.value = this.centreW * this.scale; u.ratio.value = this.map.getPixelRatio(); { const gl = this.renderer.getContext(); u.res.value.set(gl.drawingBufferWidth, gl.drawingBufferHeight); } u.far.value.set(cab ? 0.9 : 1.5, cab ? 2.6 : 5); u.tint.value = 1 + 0.6 * this.night; }
-    { const on = zoom > 15 && !this.glass && (gloom < 1 || depth > -2.5), beat = this.calm.matches ? 2 : dt > 0 ? ((Math.floor(performance.now() / 667) & 1) as 0 | 1) : 1; this.gates.draw(origin, (p, r) => this.view(p, r), on ? this.closed(trains, tracksOf, selected, hidden) : new Map(), on, this.thrift, beat); }
+    { const on = zoom > 15 && !this.glass && (gloom < 1 || depth > -2.5), beat = this.calm.matches ? 2 : dt > 0 ? ((Math.floor(performance.now() / 667) & 1) as 0 | 1) : 1; this.gates.draw(origin, (p, r) => this.view(p, r), on ? this.closed(trains, tracksOf, selected, hidden) : new Map(), on, this.thrift, beat); if (this.gates.moving) this.lively = true; }
     this.raise(trains, tracksOf, selected, hidden, dt); this.light_(trains, tracksOf, selected, hidden, zoom, dt > 0, cab, depth); this.fleet.end(); this.lamps.end(this.scale); if (!cab) this.side?.hide();
     const col = new Color(); let built = false;
     for (const d of this.drawn.values()) {
@@ -462,7 +466,7 @@ export class Micro implements CustomLayerInterface {
         const w = wants.get(t.key), was = t.pos, locked = !!w;
         if (w) t.want = w.leg;
         t.pos += Math.sign(t.want - t.pos) * Math.min(Math.abs(t.want - t.pos), dt / 4); // about four seconds to throw
-        if (close) d.track.set(i, t.pos, locked, Math.abs(t.want - t.pos) > 0.01);
+        if (was !== t.pos) this.lively = true; if (close) d.track.set(i, t.pos, locked, Math.abs(t.want - t.pos) > 0.01);
         if (!d.dirty && was === t.pos && locked === t.locked) return;
         t.locked = locked;
         const lo = Math.floor(t.pos), hi = Math.min(t.angles.length - 1, lo + 1), da = Math.atan2(Math.sin(t.angles[hi] - t.angles[lo]), Math.cos(t.angles[hi] - t.angles[lo])), ang = t.angles[lo] + da * (t.pos - lo), cs = Math.cos(ang), sn = Math.sin(ang);
@@ -527,11 +531,13 @@ export class Micro implements CustomLayerInterface {
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera); this.drew = true;
   }
-  private eye = new Matrix4(); private blurred = 0;
+  private eye = new Matrix4(); private blurred = 0; private sharp = Math.min(devicePixelRatio || 1, 2);
+  /** How finely to draw from now on; a device that was too slow before keeps what it could manage. */
+  finer(ratio: number) { this.sharp = ratio; const now = this.map.getPixelRatio(), to = this.blurred === 1 ? Math.min(now, ratio) : ratio; if (now !== to) this.map.setPixelRatio(to); }
   /** Keeps an eye on the time between frames in which something was drawn, and trades detail for speed when they come too slowly. */
-  watch(now: number) {
-    this.sweep(now); const dt = now - this.last, drew = this.drew; this.last = now; this.drew = false; if (this.busy) this.held = now; if (!drew || dt > 250 || this.busy) return; this.pace = this.pace ? this.pace * 0.95 + dt * 0.05 : 16;
-    if (now - this.held < 1500) return; if (this.pace > 34 && this.thrift < 4) { this.thrift *= 1.25; this.held = now; const fine = this.thrift > 3.6 ? 1 : this.thrift > 2.8 ? 1.25 : this.thrift > 2.2 ? 1.5 : 2; if (this.map.getPixelRatio() > fine) { this.map.setPixelRatio(fine); this.blurred++; } } else if (this.pace < 20 && this.thrift > this.floor) { this.thrift = Math.max(this.floor, this.thrift / 1.1); this.held = now; } else if (this.pace < 18 && this.blurred === 1 && now - this.held > 12_000) { this.blurred++; this.map.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); } // it was only a bad moment: sharp again, but tried once only
+  watch(now: number, /** The page has rested since the last call: that says nothing about how fast it is. */ rested = false) {
+    this.sweep(now); if (rested) { this.last = now; this.drew = false; return; } const dt = now - this.last, drew = this.drew; this.last = now; this.drew = false; if (this.busy) this.held = now; if (!drew || dt > 250 || this.busy) return; this.pace = this.pace ? this.pace * 0.95 + dt * 0.05 : 16;
+    if (now - this.held < 1500) return; if (this.pace > 34 && this.thrift < 4) { this.thrift *= 1.25; this.held = now; const fine = this.thrift > 3.6 ? 1 : this.thrift > 2.8 ? 1.25 : this.thrift > 2.2 ? 1.5 : 2; if (this.map.getPixelRatio() > fine) { this.map.setPixelRatio(fine); this.blurred++; } } else if (this.pace < 20 && this.thrift > this.floor) { this.thrift = Math.max(this.floor, this.thrift / 1.1); this.held = now; } else if (this.pace < 18 && this.blurred === 1 && now - this.held > 12_000) { this.blurred++; this.map.setPixelRatio(this.sharp); } // it was only a bad moment: sharp again, but tried once only
   }
   /** Screen position of a point given in mercator x/y and metres, or null when it is behind the camera. */
   screen(p: P3): { x: number; y: number } | null {
@@ -555,6 +561,30 @@ export class Micro implements CustomLayerInterface {
       }
     }
     return on ?? near;
+  }
+  /** The side of a platform that a point of the screen means: the nearest one of the platform under it, or that of the track beside one. `slack`: pixels a finger may miss a track by. */
+  edgeAt(x: number, y: number, slack = 0): { code: string; plat: number; track: number } | null {
+    const c = this.map.getCanvas(), e = this.matrix.elements, X = (x / c.clientWidth) * 2 - 1, Y = 1 - (y / c.clientHeight) * 2, a0 = e[0] - X * e[3], a1 = e[4] - X * e[7], b0 = e[1] - Y * e[3], b1 = e[5] - Y * e[7], det = a0 * b1 - a1 * b0; let best: { code: string; plat: number; track: number } | null = null, top = -Infinity;
+    for (const d of this.drawn.values()) {
+      if (!d.faces.length) continue; const [lon, lat] = d.zone.f.base, bx = mx(lon), by = my(lat), u = unit(lat), k = this.origin.u / u;
+      /** Where the line of sight meets a height, in metres from the station's base point. */
+      const on = (z: number): [number, number] | null => { const w = e[11] * z + e[15], r = X * w - e[8] * z - e[12], t = Y * w - e[9] * z - e[13], px = (r * b1 - a1 * t) / det, py = (a0 * t - r * b0) / det; return e[3] * px + e[7] * py + w > 0 ? [(this.origin.x - bx) / u + px * k, (by - this.origin.y) / u + py * k] : null; };
+      d.zone.f.platforms.forEach((w, plat) => {
+        if ((w.z < -2 && !this.glass) || w.z < top) return; const own = d.faces.filter((f) => f.plat === plat), floor = on(w.z + 1.15), bed = on(w.z + 0.3); if (!own.length || !floor || !bed || Math.hypot(...floor) > 700) return;
+        const ring = w.p.map(([a, b]) => [(mx(a) - bx) / u, -(my(b) - by) / u]), hit = inRing(ring, floor[0], floor[1]), more = slack ? slack / (this.view([bx + bed[0] * u, by - bed[1] * u, w.z], 1).px || 1) : 0; let near = Infinity;
+        for (const f of own) for (let i = 1; i < f.spots.length; i++) {
+          const a = f.spots[i - 1], b = f.spots[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l, m = hit ? floor : bed, s = (m[0] - a[0]) * ux + (m[1] - a[1]) * uy, out = ((m[0] - a[0]) * uy - (m[1] - a[1]) * ux) * f.side; if (s < -3 || s > l + 3) continue;
+          const gap = hit ? Math.abs(out) : out > 0 && out < 3.9 + Math.min(1.5, more) ? out : Infinity; if (gap < near) { near = gap; best = { code: d.zone.code, plat, track: f.track }; top = w.z; }
+        }
+      });
+    }
+    return best;
+  }
+  /** Where on the screen the platforms of a station can be tapped: of the places nearest to the middle of the picture the first that is `free`. */
+  platformSpot(code: string, free: (x: number, y: number) => boolean): { x: number; y: number } | null {
+    const d = [...this.drawn.values()].find((d) => d.zone.code === code && d.faces.length), c = this.map.getCanvas(), all: { x: number; y: number; d: number }[] = []; if (!d) return null; const [lon, lat] = d.zone.f.base, u = unit(lat);
+    for (const f of d.faces) for (let i = 1; i < f.spots.length; i++) { const a = f.spots[i - 1], b = f.spots[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, q = this.screen([mx(lon) + (a[0] - ((b[1] - a[1]) / l) * f.side * 1.6) * u, my(lat) - (a[1] + ((b[0] - a[0]) / l) * f.side * 1.6) * u, a[2]]); if (q) all.push({ ...q, d: Math.hypot(q.x - c.clientWidth / 2, q.y - c.clientHeight * 0.45) }); }
+    all.sort((a, b) => a.d - b.d); return all.slice(0, 24).find((q) => free(q.x, q.y) && this.edgeAt(q.x, q.y)?.code === code) ?? null;
   }
   drawnZones() { return this.drawn.values(); }
   stats() { const i = this.renderer?.info.render; return { calls: i?.calls, triangles: i?.triangles, zones: this.drawn.size, trains: this.shown.length, cars: this.fleet.cars, thrift: this.thrift, pace: this.pace }; }

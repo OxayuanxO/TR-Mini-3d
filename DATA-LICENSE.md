@@ -9,7 +9,7 @@
 | `data/track-calibration.json`、`data/crossings-measured.json` | 本專案對照國土測繪中心正射影像與 OpenStreetMap 量得的軌道位移、平交道路面位置，不含影像 | 同上 |
 | `data/crossings-official.json` | 臺鐵公司開放資料：[平交道遠端監控系統設置地點](https://data.gov.tw/dataset/161254)、[平交道公開資料](https://data.gov.tw/dataset/11970) | 政府資料開放授權條款第 1 版 |
 | `data/crossings.json` | 上列平交道資料與 © OpenStreetMap contributors 的道路配對而成 | ODbL 1.0；名稱、編號、里程與種類為政府資料開放授權條款第 1 版 |
-| `data/scene.json`、`data/boards.json` | © OpenStreetMap contributors 的雨棚、天橋、樓梯、電梯與樹木；股道方向由本專案統計臺鐵開放資料的時刻表 | ODbL 1.0 |
+| `data/scene.json`、`data/downs.json`、`data/boards.json` | © OpenStreetMap contributors 的雨棚、天橋、樓梯、電梯與樹木；股道方向由本專案統計臺鐵開放資料的時刻表 | ODbL 1.0 |
 | `data/station-names.json` | 日文、韓文站名取自臺鐵訂票網站；縣市與鄉鎮取自臺鐵開放資料的車站地址 | 站名屬臺鐵；地址為政府資料開放授權條款第 1 版 |
 | `data/archive/`、`data/fares/` | 臺鐵開放資料 | [政府資料開放授權條款第 1 版](https://data.gov.tw/license) |
 | `data/fare-rates.json` | 由臺鐵開放資料的票價表反推的每公里費率 | 同上 |
