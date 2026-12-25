@@ -176,7 +176,7 @@ export class LiveControl {
   /** Whether the board reports trains at this station. */
   follows(code: string): boolean { return REPORTING.has(code) || this.tracked.has(code); }
   /** The next station after call `i` where the board would report this train, or -1. */
-  private nextReport(r: Run, i: number) { return r.train.calls.findIndex((c, k) => k > i && this.follows(c.c)); }
+  private nextReport(r: Run, i: number) { return r.train.calls.findIndex((c, k) => k > i && k < r.train.calls.length - 1 && this.follows(c.c)); }
   /** A silent train waits where it was last seen: at that station, or a minute out of it if it had left. Not at its last stop. */
   private frozen(r: Run, sec: number, live: number) {
     const cut = this.cutShort(r); if (cut > 0) return this.reported(r) ? Math.max(0, sec - live - this.cutLimit(r, cut)) : 0;

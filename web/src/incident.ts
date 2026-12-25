@@ -64,10 +64,11 @@ export class Incidents {
   meet(r: Run): Meet | null {
     const now = Date.now();
     if (!this.app.control.today(r)) return null;
+    const list = this.stretches(); // first: it forgets what was worked out before the newest notices came
     const live = this.live(r), key = `${r.key}|${live?.station ?? ''}|${live?.status ?? ''}`;
     if (this.memo.has(key)) return this.memo.get(key)!;
     let found: Meet | null = null;
-    for (const s of this.stretches()) {
+    for (const s of list) {
       const idx = r.train.calls.flatMap((c, i) => (s.set.has(c.c) ? [i] : []));
       if (idx.length < 2) continue;
       const i0 = idx[0], i1 = idx.at(-1)!, seen = this.seen(r), late = (live?.delay ?? 0) * 60;

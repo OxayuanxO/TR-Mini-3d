@@ -47,7 +47,7 @@ export function noticeBar(app: App) {
   const item = (a: Alert) => [tag(a), h('button.notice-title', { type: 'button', onclick: () => noticePanel(app, a.id) }, headline(app, a))];
   const boards = (n: number) => [h('span.sev.stop', {}, '取消'), h('button.notice-title', { type: 'button', onclick: () => noticePanel(app) }, n === 1 ? `臺鐵車站看板：${cutText(app, marked(app)[0])}` : `臺鐵車站看板標示 ${n} 班車取消或部分取消`)];
   const fill = (list: Alert[], n: number, stalls: Stall[]) => {
-    const rows = [...list.filter((a) => severity(a).tone === 'stop').map(item), ...stalls.map(stallRow), ...list.filter((a) => severity(a).tone !== 'stop').map(item), ...(n ? [boards(n)] : [])], [top, ...rest] = rows;
+    const rows = [...list.filter((a) => ['stop', 'heavy'].includes(severity(a).tone)).map(item), ...stalls.map(stallRow), ...list.filter((a) => !['stop', 'heavy'].includes(severity(a).tone)).map(item), ...(n ? [boards(n)] : [])], [top, ...rest] = rows;
     el.replaceChildren(
       h('div.notice-top', {}, ...top, rest.length ? h('button.notice-more', { type: 'button', 'aria-expanded': String(open), onclick: () => { open = !open; fill(list, n, stalls); } }, open ? '收合' : `另有 ${rest.length} 則`) : null),
       open && rest.length ? h('ul.notice-list', {}, ...rest.map((r) => h('li', {}, ...r))) : '');
