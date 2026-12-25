@@ -1,6 +1,6 @@
 // Where real-time information comes from. The app only knows this interface, so a source can be swapped freely.
 // When to ask is decided elsewhere (livepanel.ts); a source only answers.
-import { FREE_POINTS, points, Tdx, TdxError, type AlertFeed, type Board, type Pace, type Store, type Usage } from '../../shared/tdx.ts';
+import { FREE_POINTS, keepNewer, points, Tdx, TdxError, type AlertFeed, type Board, type Pace, type Store, type Usage } from '../../shared/tdx.ts';
 
 export interface LiveState extends Board { usage: Usage; budget: number; got: number; pace: Pace }
 export interface Notices extends AlertFeed { got: number }
@@ -60,7 +60,7 @@ export class BrowserLive implements LiveSource {
   private tdx: Tdx;
   constructor(key: { id: string; secret: string }, host?: string) { this.tdx = new Tdx(key.id, key.secret, browserStore, FREE_POINTS, host); }
   board(maxAge: number, platforms: boolean) {
-    return shared('board', maxAge, (e) => !platforms || !!(e as Shared['board'])!.platforms, async () => { const b = await this.tdx.board(platforms); return { ...b, platforms: platforms ? b.platforms : {}, usage: this.tdx.usage(), budget: FREE_POINTS, got: Date.now(), pace: this.tdx.pace() }; }, platforms)
+    return shared('board', maxAge, (e) => !platforms || !!(e as Shared['board'])!.platforms, async () => { const b = keepNewer(read<Shared>(SHARED, {}).board?.v, await this.tdx.board(platforms)); /* what another tab, or this page before it was loaded again, already knew */ return { ...b, platforms: platforms ? b.platforms : {}, usage: this.tdx.usage(), budget: FREE_POINTS, got: Date.now(), pace: this.tdx.pace() }; }, platforms)
       .then((s) => ({ ...s, usage: this.tdx.usage(), pace: this.tdx.pace() }));
   }
   notices(maxAge: number) { return shared('notices', maxAge, () => true, async () => ({ ...(await this.tdx.alerts()), got: Date.now() })); }

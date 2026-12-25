@@ -33,15 +33,16 @@ export function headline(app: App, a: Alert) {
 /** Standing still is what the board says of a train it keeps reporting; of a silent one it only says nothing. */
 const lost = (g: Stall) => g.runs.every((r) => r.silent);
 const stallTitle = (app: App, g: Stall) => `臺鐵看板：${g.where.slice(0, 3).map((c) => app.name(c)).join('、')}附近 ${g.runs.length} 班車${lost(g) ? '很久沒有更新' : '停在原地'}`;
-/** Trains TRA's boards mark as cancelled, each with the run and the call it ends before (0 all of it, -1 only the stations marked). */
-const marked = (app: App) => Object.entries(app.control.noticesOn() ? app.control.notices!.cancels ?? {} : {}).map(([no, at]) => { const run = app.data.pick(dateOf(Date.now()), app.clock.sec, no, app.delayOf); return { no, at, run, k: run ? app.control.cutAt(run) : -1 }; });
-const cutText = (app: App, x: ReturnType<typeof marked>[number]) => `${x.no} ${x.k === 0 ? '全程取消' : x.k > 0 ? `${app.name(x.run!.train.calls[x.k].c)}起取消` : `${x.at.map((c) => app.name(c)).join('、')}取消`}`;
+/** Trains TRA's boards mark as cancelled, each with the run, the call it ends before (0 all of it, -1 only the stations marked) and the one it begins at. */
+const marked = (app: App) => Object.entries(app.control.noticesOn() ? app.control.notices!.cancels ?? {} : {}).map(([no, at]) => { const run = app.data.pick(dateOf(Date.now()), app.clock.sec, no, app.delayOf); return { no, at, run, k: run ? app.control.cutAt(run) : -1, from: run ? app.control.fromAt(run) : 0 }; });
+const cutText = (app: App, x: ReturnType<typeof marked>[number]) => `${x.no} ${x.k === 0 ? '全程取消' : x.k > 0 ? `${app.control.doubts(x.run!).length ? '最晚' : ''}${app.name(x.run!.train.calls[x.k].c)}起取消` : x.from > 0 ? `從${app.name(x.run!.train.calls[x.from].c)}開始行駛` : `${x.at.map((c) => app.name(c)).join('、')}取消`}`;
 const cancelCount = (app: App) => Object.keys(app.control.noticesOn() ? app.control.notices!.cancels ?? {} : {}).length;
 
 /** The bar over the map. It is not in the page at all while there is no notice. */
 export function noticeBar(app: App) {
   let sig = '', open = false, known: Set<string> | null = null, closed = new Map<string, { name: string; impact: string }>();
   const el = h('section.notices', { 'aria-label': '臺鐵營運公告', hidden: true });
+  new ResizeObserver(() => document.body.style.setProperty('--told', `${el.offsetHeight}px`)).observe(el); // the buttons of a phone stand below it
   const stallRow = (g: Stall) => [h('span.sev.heavy', {}, lost(g) ? '失聯' : '停滯'), h('button.notice-title', { type: 'button', onclick: () => noticePanel(app, 'stalls') }, stallTitle(app, g))];
   const item = (a: Alert) => [tag(a), h('button.notice-title', { type: 'button', onclick: () => noticePanel(app, a.id) }, headline(app, a))];
   const boards = (n: number) => [h('span.sev.stop', {}, '取消'), h('button.notice-title', { type: 'button', onclick: () => noticePanel(app) }, n === 1 ? `臺鐵車站看板：${cutText(app, marked(app)[0])}` : `臺鐵車站看板標示 ${n} 班車取消或部分取消`)];
@@ -62,7 +63,7 @@ export function noticeBar(app: App) {
       // something new and serious while the page is open: say so once, not on the first look
       const ids = new Set([...list.filter((a) => ['stop', 'heavy'].includes(severity(a).tone)).map((a) => a.id), ...stalls.map((g) => `stall:${g.where[0]}`)]);
       if (known) { const fresh = list.find((a) => ids.has(a.id) && !known!.has(a.id)), stall = stalls.find((g) => !known!.has(`stall:${g.where[0]}`)); if (fresh) app.toast(`臺鐵公告：${headline(app, fresh)}（${severity(fresh).word}）`); else if (stall) app.toast(stallTitle(app, stall)); }
-      if (app.control.noticesOn() || stalls.length) known = ids;
+      if (app.control.noticesOn() || app.control.noticeError) known = ids; // the delays may come before the notices: what those say then is not new
       // and when it is over: a closed line reported back, or its notice taken down
       if (app.control.noticesOn()) {
         for (const a of list) { const was = closed.get(a.id)?.impact; if (was && was !== a.impact && (a.impact === 'restored' || (a.impact === 'single' && was === 'blocked'))) app.toast(`臺鐵公告：${headline(app, a)} ${a.impact === 'restored' ? '已恢復' : '改為單線行車'}`); }
@@ -85,10 +86,10 @@ function article(app: App, a: Alert, focus: boolean) {
   // a restored notice's "自14:15起" is when service came back
   const from = a.since ?? a.start, when = a.impact === 'restored' ? `${clock(a.since ?? a.updated ?? a.published) || '已'} 恢復` : from !== null || a.end !== null ? `${clock(from) || '即日'} 起${a.openEnd ? '，結束時間未定' : a.end !== null ? `，至 ${clock(a.end)}` : ''}` : '';
   const due = app.control.incidents.trains(a).slice(0, 40), blocked = app.control.incidents.stretches().some((s) => s.alert.id === a.id && s.blocked);
-  const dir = ['南下', '北上', '雙向'][a.direction] ?? '';
+  const dir = ['南下', '北上', '雙向'][a.direction] ?? '', spread = app.control.incidents.stretches().filter((x) => x.alert.id === a.id).flatMap((x) => x.stations.flatMap((c) => { const s = app.data.net.stations.get(c); return s ? [s.p] : []; }));
   const stations = a.stations.map((c) => (app.data.net.stations.has(c) ? h('button.chip', { type: 'button', onclick: () => app.selectStation(c, { fly: true }) }, app.name(c)) : h('span.chip', {}, c)));
   const read = a.sections.length ? [] : app.control.incidents.stretches().filter((x) => x.alert.id === a.id && x.stations.length < 30);
-  const sections = a.sections.length ? a.sections.map((s) => `${s.an || app.name(s.a)}–${s.bn || app.name(s.b)}${s.note ? `（${s.note}）` : ''}`).join('、') : read.length ? `${read.map((x) => `${app.name(x.stations[0])}–${app.name(x.stations.at(-1)!)}`).join('、')}（由公告文字判讀）` : '';
+  const sections = a.sections.length ? a.sections.map((s) => `${s.an || app.name(s.a)}–${s.bn || app.name(s.b)}${s.note ? `（${s.note.replace(/[,，]/g, '、')}）` : ''}`).join('、') : read.length ? `${read.map((x) => `${app.name(x.stations[0])}–${app.name(x.stations.at(-1)!)}`).join('、')}（由公告文字判讀）` : '';
   return h('details.notice', { open: focus, id: `notice-${a.id}` },
     h('summary', {}, tag(a), h('b', {}, headline(app, a))),
     h('p.meta', {}, [a.published !== null ? `${clock(a.published)} 發布` : '', when, dir && `方向：${dir}`].filter(Boolean).join('，')),
@@ -96,9 +97,10 @@ function article(app: App, a: Alert, focus: boolean) {
     a.text ? h('p.full', {}, a.text) : null,
     h('dl', {}, row('影響說明', a.effect || null), row('原因', a.reason || null), row('路線', a.lines.join('、') || null), row('區間', sections || null),
       row('車站', ...(stations.length ? stations : [null])), row('車次', ...(a.trains.length ? trainButtons(app, a) : [null]))),
+    spread.length > 1 ? h('p', {}, h('button.second', { type: 'button', onclick: () => app.frame(spread) }, '在地圖上看這段')) : null,
     due.length ? h('div.due', {}, h('p', {}, h('b', {}, '預定經過這段的車次'), ' ', h('span.basis.estimate', {}, '推估')),
       h('p.note', {}, `依時刻表，從事故開始到四小時後會經過這段的車次${blocked ? '；路線不通時，地圖上讓它們停在進入這段前的車站，或臺鐵最後回報的位置，並畫淡' : ''}。`),
-      h('div', {}, ...due.map(({ run, due: t }) => h(`button.chip${app.control.held(run) ? '.off' : ''}`, { type: 'button', onclick: () => app.selectRun(run, { fly: true }) }, `${run.train.no} ${hms(t).slice(0, 5)}`)))) : null,
+      h('div', {}, ...due.map(({ run, due: t }) => { const c = app.control, m = c.incidents.meet(run), k = c.cutAt(run), off = c.cancelled(run) || (m !== null && ((k >= 0 && k <= m.i0) || c.fromAt(run) >= m.i1)); return h(`button.chip${off || c.held(run) ? '.off' : ''}`, { type: 'button', onclick: () => app.selectRun(run, { fly: true }) }, `${run.train.no} ${off ? '停駛' : hms(t).slice(0, 5)}`); }))) : null,
     a.url ? h('p', {}, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, '臺鐵原始公告')) : null);
 }
 export function noticePanel(app: App, focus?: string) {
@@ -121,19 +123,20 @@ function stallList(app: App) {
 /** Trains TRA's own station boards mark as cancelled, with the stations. */
 function boardCancels(app: App) {
   const all = marked(app); if (!all.length) return null;
-  const part = all.filter((x) => x.k > 0);
-  return h('div.notice-box', {}, h('p', {}, h('span.sev.stop', {}, '取消'), part.length === all.length ? ` 臺鐵車站看板標示 ${all.length} 班車半路取消` : ` 臺鐵車站看板標示取消 ${all.length} 班${part.length ? `，其中 ${part.length} 班是半路取消` : ''}`, ' ', h('span.basis.official', {}, '官方')),
-    h('div', {}, ...all.map((x) => (x.run ? h('button.chip.off', { type: 'button', onclick: () => app.selectRun(x.run!, { fly: true }) }, cutText(app, x)) : h('span.chip', {}, cutText(app, x))))),
+  const part = all.filter((x) => x.k !== 0 && x.run);
+  return h('div.notice-box', {}, h('p', {}, h('span.sev.stop', {}, '取消'), part.length === all.length ? ` 臺鐵車站看板標示 ${all.length} 班車只行駛一部分` : ` 臺鐵車站看板標示取消 ${all.length} 班${part.length ? `，其中 ${part.length} 班只取消一段` : ''}`, ' ', h('span.basis.official', {}, '官方')),
+    h('div', {}, ...all.map((x) => (x.run ? h(x.from > 0 ? 'button.chip' : 'button.chip.off', { type: 'button', onclick: () => app.selectRun(x.run!, { fly: true }) }, cutText(app, x)) : h('span.chip', {}, cutText(app, x))))),
     ...part.slice(0, 6).flatMap((x) => { const t = app.control.lastSeen(x.run!); return t ? [h('p.note', {}, `${x.no} 次：${t}。`)] : []; }));
 }
 /** On a train page: whether a notice stops it, and the notices that name it. */
 export function trainNotices(app: App, run: Run): HTMLElement | null {
   const c = app.control, list = c.forTrain(run), at = c.offAt(run), m = c.incidents.meet(run);
   if (!list.length && !at.length) return null;
-  const named = list.some((a) => a.trains.includes(run.train.no)), off = c.cancelled(run), part = c.partly(run), k = off ? 0 : c.cutAt(run), end = run.train.calls.at(-1)!.c;
+  const named = list.some((a) => a.trains.includes(run.train.no)), off = c.cancelled(run), part = c.partly(run), k = off ? 0 : c.cutAt(run), from = off ? 0 : c.fromAt(run), maybe = c.doubts(run), end = run.train.calls.at(-1)!.c;
   const where = m ? `${app.name(run.train.calls[m.i0].c)}–${app.name(run.train.calls[m.i1].c)}` : '';
   const say = off ? (at.length && !named ? `臺鐵車站看板標示這班車在 ${at.map((x) => app.name(x)).join('、')} 取消，不建議搭乘` : '臺鐵公告今天這班車停駛，不建議搭乘')
-    : k > 0 ? `臺鐵車站看板標示這班車從${app.name(run.train.calls[k].c)}起取消${at.includes(end) ? `，不會開到${app.name(end)}` : ''}${c.lastSeen(run) ? `。${c.lastSeen(run)}` : ''}`
+    : from > 0 ? `臺鐵車站看板標示這班車${app.name(run.train.calls[0].c)}到${app.name(run.train.calls[from].c)}間取消，今天從${app.name(run.train.calls[from].c)}開始行駛`
+    : k > 0 ? `臺鐵車站看板標示這班車${maybe.length ? '最晚' : ''}從${app.name(run.train.calls[k].c)}起取消${at.includes(end) ? `，不會開到${app.name(end)}` : ''}${maybe.length ? `。${maybe.map((i) => app.name(run.train.calls[i].c)).join('、')}過了表定時間，看板的標示可能已經撤下，也可能不停` : ''}${c.lastSeen(run) ? `。${c.lastSeen(run)}` : ''}`
     : at.length ? `臺鐵車站看板標示這班車在 ${at.map((x) => app.name(x)).join('、')} 取消`
     : part ? '臺鐵公告這班車部分區間停駛'
     : m && m.s.blocked ? `這班車預定 ${hms(m.due % 86400).slice(0, 5)} 經過 ${where}，這段目前路線不通。${c.held(run) ? '地圖上讓它停在進入這段前的車站，或臺鐵最後回報的位置，並畫淡；實際位置以臺鐵公布為準' : '可能延誤或停駛'}`

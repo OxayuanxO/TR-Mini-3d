@@ -70,11 +70,11 @@ export class Diagram {
     }
     this.onchange();
   }
-  setAxis(id: string) { const a = this.axes.find((x) => x.id === id); if (!a) return; this.axis = a; this.select.value = id; this.date = ''; this.fit(); this.onchange(); }
-  /** Opens on the part of the line the map is showing, at a scale where train numbers are readable. */
+  setAxis(id: string, keep = false) { const a = this.axes.find((x) => x.id === id); if (!a || (keep && a === this.axis)) return; this.axis = a; this.select.value = id; this.date = ''; this.fit(); this.onchange(); }
+  /** Opens on the part of the line the map is showing, at a scale where train numbers are readable. With the whole island in view its middle means nothing, so the line stays. */
   private near() {
     const c = this.app.map.getCenter(), d = (a: Axis) => Math.min(...a.stops.map((s) => dist(s))), dist = (s: Stop) => { const p = this.app.data.net.stations.get(s.c)!.p; return Math.hypot((p[0] - c.lng) * 0.91, p[1] - c.lat); };
-    if (d(this.axis) > 0.25) { const a = [...this.axes].sort((x, y) => d(x) - d(y))[0]; this.axis = a; this.select.value = a.id; this.date = ''; }
+    if (d(this.axis) > 0.25 && this.app.map.getZoom() > 8.5) { const a = [...this.axes].sort((x, y) => d(x) - d(y))[0]; this.axis = a; this.select.value = a.id; this.date = ''; }
     const l = this.len(), span = Math.min(l * 1.05, Math.max(20, (innerHeight * 0.46 - 70) * 0.28)), s = [...this.axis.stops].sort((x, y) => dist(x) - dist(y))[0];
     this.v.k0 = s.km - span / 2; this.v.k1 = s.km + span / 2; this.clamp(); this.dirty = true;
   }
@@ -180,17 +180,18 @@ export class Diagram {
     list.sort((a, b) => Number(on(a)) - Number(on(b)));
     const dots = perMin >= 3 && gap >= 8;
     for (const p of list) {
-      const k = kindInfo.get(p.run.kind)!, strong = on(p), off = app.control.cancelled(p.run), cut = off ? 0 : app.control.cutAt(p.run), n = cut > 0 ? p.i.findIndex((i) => i >= cut) : -1; // n: where in this piece the cancelled part starts
+      const k = kindInfo.get(p.run.kind)!, strong = on(p), off = app.control.cancelled(p.run), cut = off ? 0 : app.control.cutAt(p.run), n = cut > 0 ? p.i.findIndex((i) => i >= cut) : -1, from = off ? 0 : app.control.fromAt(p.run), h0 = from > 0 ? p.i.findIndex((i) => i >= from) : 0, h = h0 < 0 ? p.i.length : h0; // h: where it begins, when the start of the run is cancelled; n: where in this piece the cancelled part starts
       g.globalAlpha = this.alpha(p.run) * (off ? 0.75 : 1); g.setLineDash(off ? [2, 5] : DASH[p.run.kind] ?? []);
       if (strong) { g.strokeStyle = pal.sheet; g.lineWidth = 7; trace(p); g.stroke(); }
       // a train a notice stops keeps its timetabled line, drawn as a thin grey dotted trace
-      g.strokeStyle = off ? pal.off : k.color; g.lineWidth = strong ? 3.2 : off ? 1.2 : k.rank >= 5 ? 1.9 : 1.3; trace(p, 0, n < 0 ? undefined : n * 2); g.stroke();
+      g.strokeStyle = off ? pal.off : k.color; g.lineWidth = strong ? 3.2 : off ? 1.2 : k.rank >= 5 ? 1.9 : 1.3; trace(p, h * 2, n < 0 ? undefined : n * 2); g.stroke();
+      if (h) { g.setLineDash([2, 5]); g.strokeStyle = pal.off; g.lineWidth = strong ? 2 : 1.2; trace(p, 0, Math.min(p.p.length / 2, h * 2 + 1)); g.stroke(); }
       if (n >= 0) { g.setLineDash([2, 5]); g.strokeStyle = pal.off; g.lineWidth = strong ? 2 : 1.2; trace(p, Math.max(0, n * 2 - 1)); g.stroke(); }
       g.setLineDash([]);
       if (dots) for (let j = 0; j < p.i.length; j++) { // official times get a solid dot, estimated operational stops an open one
         const c = p.run.train.calls[p.i[j]]; if (c.pass && !c.hold) continue;
         const y = this.y(p.p[j * 4 + 1]); if (y < HEAD || y > hh) continue;
-        for (const t of p.p[j * 4] === p.p[j * 4 + 2] ? [p.p[j * 4]] : [p.p[j * 4], p.p[j * 4 + 2]]) { const x = this.x(t); if (x < GUT - 4 || x > w + 4) continue; g.beginPath(); g.arc(x, y, strong ? 3.6 : 2.3, 0, 7); if (c.hold) { g.fillStyle = pal.sheet; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#a06c00'; g.stroke(); } else { g.fillStyle = n >= 0 && j >= n ? pal.off : k.color; g.fill(); } }
+        for (const t of p.p[j * 4] === p.p[j * 4 + 2] ? [p.p[j * 4]] : [p.p[j * 4], p.p[j * 4 + 2]]) { const x = this.x(t); if (x < GUT - 4 || x > w + 4) continue; g.beginPath(); g.arc(x, y, strong ? 3.6 : 2.3, 0, 7); if (c.hold) { g.fillStyle = pal.sheet; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#a06c00'; g.stroke(); } else { g.fillStyle = (n >= 0 && j >= n) || j < h ? pal.off : k.color; g.fill(); } }
       }
     }
     g.globalAlpha = 1; g.setLineDash([]);

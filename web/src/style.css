@@ -338,7 +338,7 @@ button.note { display: block; width: 100%; text-align: left; line-height: 1.5; }
 @media (max-width: 760px) {
   .locate { top: calc(var(--head, 102px) + 10px); right: var(--pad); width: 44px; height: 44px; } .locate svg { width: 24px; height: 24px; }
   .glass { top: calc(var(--head, 102px) + 10px); right: calc(var(--pad) + 52px); min-height: 44px; } .toast { top: calc(var(--head, 102px) + 62px); }
-  .has-notice .locate, .has-notice .glass { top: calc(var(--head, 102px) + 58px); } .has-notice .toast { top: calc(var(--head, 102px) + 110px); }
+  .has-notice .locate, .has-notice .glass { top: calc(var(--head, 102px) + var(--told, 42px) + 16px); } .has-notice .toast { top: calc(var(--head, 102px) + var(--told, 42px) + 68px); }
 }
 @media (pointer: coarse) and (min-width: 761px) { .locate { top: 184px; width: 42px; height: 42px; } .locate svg { width: 24px; height: 24px; } .glass { top: 234px; } }
 @media (prefers-reduced-motion: reduce) { .me-pulse { animation: none; } .locate[data-state=wait] .mid { animation: none; opacity: .6; } }

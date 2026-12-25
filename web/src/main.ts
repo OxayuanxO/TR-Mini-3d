@@ -73,7 +73,8 @@ async function boot() {
   const padding = () => { const small = isPhone(), open = !panel.hidden; return { top: 0, right: 0, left: open && !small ? 362 : 0, bottom: open && small && !diagram.open ? Math.min(panel.offsetHeight, innerHeight * 0.5) : 0 }; };
   const fitTo = (pts: [number, number][]) => {
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), pad = padding(), now = map.getPadding(); app.follow = false; flyUntil = performance.now() + 900;
-    map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: header.offsetHeight + 40, bottom: pad.bottom + (isPhone() ? 24 : 72) - now.bottom!, left: pad.left + 40 - now.left!, right: 60 }, maxZoom: 13.5, pitch: 0, bearing: 0, duration: 850 });
+    const told = document.querySelector('.notices:not([hidden])')?.getBoundingClientRect().bottom ?? 0; // the bar with TRA's notices covers the map too
+    map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: Math.max(header.offsetHeight + 40, told + 28), bottom: pad.bottom + (isPhone() ? 24 : 72) - now.bottom!, left: pad.left + 40 - now.left!, right: 60 }, maxZoom: 13.5, pitch: 0, bearing: 0, duration: 850 });
   };
   const cameFrom = (id: string) => { const [kind, code] = id.split(':'), run = shown, c = crossing, s = side, to = (text: string, go: () => void) => ({ id, text, go });
     return kind === 'crossing' && c ? to(titleOf(c), () => app.selectCrossing(c)) : kind === 'platform' && s ? to(`${app.name(s.code)}站月台`, () => app.selectPlatform(s)) : kind === 'station' ? to(`${app.name(code)}站`, () => app.selectStation(code)) : kind === 'train' && run ? to(`${run.train.no} 次`, () => app.selectRun(run)) : kind === 'trip' ? to('查詢結果', () => tripPanel(app)) : kind === 'spot' ? to('拍車助手', () => spotPanel(app)) : kind === 'special' ? to('特殊車', () => specialPanel(app, diagram)) : kind === 'compare' ? to('改點比較', () => comparePanel(app, diagram)) : null; };
@@ -103,6 +104,7 @@ async function boot() {
       sheet.fresh(!same); panel.hidden = false; document.body.classList.add('has-panel');
     },
     close() { const f = panelClose; panelClose = panelTick = undefined; panelId = ''; trail = []; app.pick = app.spot = null; pin(app, null); app.route(null); panel.hidden = true; document.body.classList.remove('has-panel'); f?.(); },
+    frame(pts) { if (app.riding()) app.leave(); app.selected = null; app.sheet(0); fitTo(pts); },
     route(legs, fit) {
       const lines = (legs ?? []).map(({ run, i, j }) => ({ type: 'Feature' as const, properties: { color: kindInfo.get(run.kind)!.color }, geometry: { type: 'MultiLineString' as const, coordinates: run.train.calls.slice(i, j).map((c, k) => data.net.section.get(`${c.c}>${run.train.calls[i + k + 1].c}`)!.s.p) } }));
       if (!put(map, 'trip', lines)) { if (legs) map.once('idle', () => app.route(legs, fit)); return; }
@@ -262,7 +264,7 @@ async function boot() {
   const tr = params.get('train'), st = params.get('station');
   if (tr) { const r: Run | undefined = data.pick(clock.date, clock.sec, tr, app.delayOf); if (r && params.get('cab')) map.once('load', () => cab.enter(r, params.get('cab') === 'L' ? 1 : params.get('cab') === 'R' ? -1 : 0)); else if (r) app.selectRun(r); } else if (st && data.net.stations.has(st)) app.selectStation(st); else if (params.get('trip')) tripPanel(app, params.get('trip')!); else if (params.get('open') === 'trip') tripPanel(app); else if (params.get('open') === 'special') specialPanel(app, diagram); else if (params.get('open') === 'spot') spotPanel(app); else if (params.get('spot')) { spotPanel(app, params.get('spot')!); map.once('load', () => spotPanel(app)); } else if (params.get('diff')) { const [x, y] = params.get('diff')!.split('-'); comparePanel(app, diagram, x, y); }
   if (!panel.hidden) map.jumpTo({ center: map.getCenter(), padding: padding() }); // a shared link keeps its subject in the part no panel covers
-  const g = params.get('g'); if (g) { diagram.setAxis(g); diagram.toggle(true); }
+  const g = params.get('g'); if (g) { diagram.setAxis(g); diagram.toggle(true); diagram.setAxis(g, true); }
   // Esc closes the panel; the back gesture of a phone goes back one step, and leaves the page only when nothing is open.
   const stepBack = (step: boolean) => { if (cab.run) cab.leave(); else if (nav.classList.contains('open')) nav.classList.remove('open'); else if (!panel.hidden) { const b = step ? trail.at(-1) : undefined; if (b) b.go(); else app.close(); } else if (step && !diagram.el.hidden) diagram.toggle(false); };
   const backKey = backGesture(() => !!cab.run || nav.classList.contains('open') || !panel.hidden || !diagram.el.hidden, () => stepBack(true), [document.body, nav, panel, diagram.el]);

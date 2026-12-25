@@ -35,7 +35,7 @@ export function outlook(app: App, c: Crossing, rows = ROWS): Outlook | null {
   for (const add of [86400, 0, -86400]) { // last night's trains still out, today's, and tomorrow's only when today has too few left
     const date = shift(clock.date, -add / 86400); if (!data.has(date) || (add < 0 && known().length >= rows)) continue;
     const list = users(app, i, date, pairs).flatMap(({ run, j }) => {
-      const t = clock.sec + add, x = run.train.calls; if (x[j + 1].arr < t - 43200 || data.skip?.(run) || (app.hidden.has(run.kind) && run.key !== app.selected)) return [];
+      const t = clock.sec + add, x = run.train.calls; if (x[j + 1].arr < t - 43200 || control.cancelled(run) || control.ended(run) || j < control.fromAt(run) || (app.hidden.has(run.kind) && run.key !== app.selected)) return [];
       const cut = control.cutAt(run); if (cut >= 0 && j >= lastStop(x, cut)) return []; const at = t - app.delayOf(run); return x[j + 1].arr < at - 900 ? [] : [{ run, j, at }];
     }).sort((p, q) => p.run.train.calls[p.j].dep - p.at - q.run.train.calls[q.j].dep + q.at);
     for (const { run, j, at } of list) {

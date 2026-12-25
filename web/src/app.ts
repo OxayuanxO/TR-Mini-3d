@@ -42,6 +42,8 @@ export interface App {
   spot: ((at: [number, number], station?: string) => boolean) | null;
   /** Draws a journey on the national map; null clears it. `fit` also brings it into view. */
   route(legs: { run: Run; i: number; j: number }[] | null, fit?: boolean): void;
+  /** Brings all of these points into the part of the map that no panel covers. */
+  frame(pts: [number, number][]): void;
   /** Rides in the cab of a train. */
   ride(r: Run): void;
   /** Whether one is riding inside a train, and getting off again. */

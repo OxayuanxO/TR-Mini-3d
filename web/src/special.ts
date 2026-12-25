@@ -40,7 +40,7 @@ export function specialPanel(app: App, diagram: Diagram, open?: Tab) {
   };
   const fill = () => {
     const { date } = app.clock, runs = data.day(date).flatMap((r) => { const m = markOf(app, r); return m ? [{ r, m }] : []; }).sort((p, q) => ORDER[stateOf(app, p.r).phase] - ORDER[stateOf(app, q.r).phase] || p.r.train.start - q.r.train.start), tours = runs.filter((x) => x.m.kind === 'tour'), charter = runs.filter((x) => x.m.kind === 'charter'), extra = runs.filter((x) => x.m.kind === 'extra');
-    const s = special(data.patterns, data.versions, shift, date), off = data.day(date).filter((r) => app.control.cancelled(r) || app.control.cutAt(r) > 0), n = { tour: tours.length + charter.length, extra: extra.length, change: off.length + s.cancelled.length + s.changed.length }; lines = [];
+    const s = special(data.patterns, data.versions, shift, date), off = data.day(date).filter((r) => app.control.cancelled(r) || app.control.cutAt(r) > 0 || app.control.fromAt(r) > 0), n = { tour: tours.length + charter.length, extra: extra.length, change: off.length + s.cancelled.length + s.changed.length }; lines = [];
     for (const [k, t] of [['tour', '觀光與專開'], ['extra', '加班車'], ['change', '停駛與改時刻']] as const) { const b = tabs.get(k)!; b.textContent = `${t} ${n[k]}`; b.setAttribute('aria-pressed', String(tab === k)); }
     const part = (title: string, l: typeof runs) => (l.length ? [h('h3', {}, title), ...l.map((x) => line(x.r, x.m))] : []);
     if (tab === 'tour') {

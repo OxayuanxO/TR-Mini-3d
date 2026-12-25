@@ -15,16 +15,18 @@ export interface Course {
   at: number; frac: number;
   /** The last call it still makes. Beyond it, up to the end of the timetable, the run is cancelled. */
   last: number;
+  /** The first call it makes; before it the run is cancelled. Usually 0. */
+  first: number;
 }
 /** What the map writes beside a stop of the selected train. */
 export interface StopMark { text: string; end: boolean; off: boolean }
 
 export function courseOf(app: App, run: Run, a: Active | undefined): Course {
-  const n = run.train.calls.length - 1, cut = app.control.cancelled(run) ? 0 : app.control.cutAt(run), last = cut < 0 ? n : cut === 0 ? 0 : lastStop(run.train.calls, cut);
-  if (a) return { run, at: a.where.kind === 'run' ? a.where.from : a.where.at, frac: a.where.kind === 'run' ? a.where.frac : 0, last };
+  const n = run.train.calls.length - 1, cut = app.control.cancelled(run) ? 0 : app.control.cutAt(run), last = cut < 0 ? n : cut === 0 ? 0 : lastStop(run.train.calls, cut), first = app.control.fromAt(run);
+  if (a) return { run, at: a.where.kind === 'run' ? a.where.from : a.where.at, frac: a.where.kind === 'run' ? a.where.frac : 0, last, first };
   // not on the line right now: all of it lies ahead, or all of it is done
   const sec = app.clock.sec + (run.date === app.clock.date ? 0 : run.date === shift(app.clock.date, -1) ? 86400 : run.date < app.clock.date ? Infinity : -Infinity);
-  return { run, at: cut !== 0 && sec > run.train.end ? last : 0, frac: 0, last };
+  return { run, at: cut !== 0 && sec > run.train.end ? last : first, frac: 0, last, first };
 }
 /** The national line between two points of a run, each given as a call and how far it is past it. */
 export function way(app: App, run: Run, a: [number, number], b: [number, number]): P[][] {
@@ -47,16 +49,16 @@ export class CourseLine {
     const { app } = this, key = app.selected, run = key ? this.find(key, trains) : undefined;
     if (!run) { if (this.now || this.key) { this.now = this.marks = null; this.key = this.marked = ''; this.send([]); } return; }
     const c = (this.now = courseOf(app, run, trains.find((x) => x.run.key === key))), { calls } = run.train, zoom = app.map.getZoom();
-    const late = app.control.lateMinutes(run), wait = app.control.openAt(run, calls.length - 1), open = !wait ? Infinity : wait === '前方不通' ? app.control.incidents.meet(run)!.i0 : c.at, mk = `${key}|${c.at}|${c.last}|${late}|${open}`;
+    const late = app.control.lateMinutes(run), wait = app.control.openAt(run, calls.length - 1), open = !wait ? Infinity : wait === '前方不通' ? app.control.incidents.meet(run)!.i0 : c.at, mk = `${key}|${c.at}|${c.first}|${c.last}|${late}|${open}`;
     if (mk !== this.marked) {
       this.marked = mk; this.marks = new Map();
-      calls.forEach((s, i) => { if (s.pass || (i < c.at && i <= c.last)) return; const off = i > c.last || (c.last === 0 && i === 0), first = i === 0; this.marks!.set(s.c, { text: off ? '停駛' : i <= open ? hms((first ? s.dep : s.arr) + late * 60) : '時間未定', end: i === c.last && !off, off }); });
+      calls.forEach((s, i) => { if (s.pass || (i < c.at && i <= c.last && i >= c.first)) return; const off = i > c.last || i < c.first || (c.last === 0 && i === 0), first = i === c.first; this.marks!.set(s.c, { text: off ? '停駛' : i <= open ? hms((first ? s.dep : s.arr) + late * 60) : '時間未定', end: i === c.last && !off, off }); });
     }
-    const step = Math.max(40, 400 / 2 ** Math.max(0, zoom - 8)), color = scene.kinds[run.kind], k = `${key}|${color}|${c.at}|${c.last}|${zoom > 16 ? '' : Math.round(c.frac * step)}`;
+    const step = Math.max(40, 400 / 2 ** Math.max(0, zoom - 8)), color = scene.kinds[run.kind], k = `${key}|${color}|${c.at}|${c.first}|${c.last}|${zoom > 16 ? '' : Math.round(c.frac * step)}`;
     if (k === this.key) return;
     const part = (kind: string, a: [number, number], b: [number, number]) => { const coordinates = way(app, run, a, b); return coordinates.length ? [{ type: 'Feature' as const, properties: { kind, color }, geometry: { type: 'MultiLineString' as const, coordinates } }] : []; };
     const here: [number, number] = [Math.min(c.at, c.last), c.at < c.last ? c.frac : 0], end: [number, number] = [calls.length - 1, 0];
-    if (this.send([...part('done', [0, 0], here), ...part('ahead', here, [c.last, 0]), ...part('off', [c.last, 0], end)])) this.key = k;
+    if (this.send([...part('off', [0, 0], [c.first, 0]), ...part('done', [c.first, 0], here), ...part('ahead', here, [c.last, 0]), ...part('off', [c.last, 0], end)])) this.key = k;
   }
   private find(key: string, trains: Active[]): Run | undefined {
     const a = trains.find((x) => x.run.key === key); if (a) return a.run;

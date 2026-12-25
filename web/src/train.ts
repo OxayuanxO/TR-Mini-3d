@@ -26,7 +26,7 @@ function nowCard(app: App, run: Run) {
   const tick = (d: Doing) => {
     const c = app.control, on = d.phase === 'run' || d.phase === 'stop', told = c.reported(run), next = d.nexts[0], end = on && !d.nexts.length;
     // the first line: one station and one time
-    const at = d.phase === 'before' ? 0 : d.phase === 'stop' && !d.hold ? d.at : next ?? -1, what = d.phase === 'before' || (d.phase === 'stop' && !d.hold && !end) ? 'dep' : 'arr', t = at >= 0 && d.phase !== 'off' ? dueOf(app, run, d, at, what) : null;
+    const at = d.phase === 'before' ? d.from : d.phase === 'stop' && !d.hold ? d.at : next ?? -1, what = d.phase === 'before' || (d.phase === 'stop' && !d.hold && !end) ? 'dep' : 'arr', t = at >= 0 && d.phase !== 'off' ? dueOf(app, run, d, at, what) : null;
     const head = d.phase === 'off' ? '今天停駛' : d.phase === 'other' ? shortDate(run.date) : d.phase === 'done' ? (d.cut > 0 ? '提前結束' : '已抵達') : d.phase === 'before' ? '還沒發車' : d.phase === 'stop' && !d.hold ? (end ? '到達終點' : '停靠') : next === calls.length - 1 ? '終點站' : '下一站';
     const spot = d.phase === 'off' ? -1 : d.phase === 'done' ? d.at : d.phase === 'other' ? 0 : at;
     put.main([head, spot, t && !end ? [t.plan, t.est, t.open, what].join() : ''].join('|'), () => [h(d.phase === 'off' ? 'b.now-off' : 'span.now-what', {}, head), spot >= 0 ? to(spot, 'button.now-name') : '', t && !end && d.phase !== 'done' ? h('span.now-time', {}, t.open ? h('b.open', {}, '時間未定') : t.est ? h('del', { title: `原定 ${t.plan}` }, t.plan) : '', t.open ? '' : h('b.no', {}, t.est ?? t.plan), t.open ? '' : what === 'dep' ? '開' : '到') : '']);
@@ -69,12 +69,12 @@ function callList(app: App, run: Run) {
   };
   const tick = (d: Doing) => {
     const on = d.phase === 'run' || d.phase === 'stop', next = d.nexts[0], place = !on ? '' : d.phase === 'run' ? `${d.still ? '停在' : ''}${app.name(calls[d.at].c)}與${app.name(calls[d.at + 1].c)}之間` : app.name(calls[d.at].c);
-    const s = [d.phase, d.at, d.late, d.cut, d.still, showPass, showGone, app.control.openAt(run, n), app.control.openAt(run, d.at, true), app.clock.live].join('|');
+    const s = [d.phase, d.at, d.late, d.cut, d.from, d.still, showPass, showGone, app.control.openAt(run, n), app.control.openAt(run, d.at, true), app.clock.live].join('|');
     if (s !== sig) {
-      sig = s; const gone = (i: number) => (d.phase === 'done' ? d.cut < 0 || i < d.cut : on && (d.phase === 'run' ? i <= d.at : i < d.at)), behind = rows.filter((r) => gone(r.i)), last = behind.at(-1), stands = d.phase === 'stop' ? rows.find((r) => r.i === d.at) : undefined;
+      sig = s; const gone = (i: number) => i >= d.from && (d.phase === 'done' ? d.cut < 0 || i < d.cut : on && (d.phase === 'run' ? i <= d.at : i < d.at)), behind = rows.filter((r) => gone(r.i)), last = behind.at(-1), stands = d.phase === 'stop' ? rows.find((r) => r.i === d.at) : undefined;
       const many = on ? behind.length - 1 : 0; fold.hidden = many < 2; fold.textContent = showGone ? '收起已經過的站' : `顯示已經過的 ${many} 站`; list.classList.toggle('folded', many >= 2 && !showGone);
       for (const r of rows) {
-        r.el.classList.toggle('past', gone(r.i)); r.el.classList.toggle('last', r === last); r.el.classList.toggle('cut', d.cut >= 0 && r.i >= d.cut); r.el.classList.toggle('here', r === stands); r.tag.hidden = r !== stands;
+        r.el.classList.toggle('past', gone(r.i)); r.el.classList.toggle('last', r === last); r.el.classList.toggle('cut', (d.cut >= 0 && r.i >= d.cut) || r.i < d.from); r.el.classList.toggle('here', r === stands); r.tag.hidden = r !== stands;
         if (r === stands) r.el.setAttribute('aria-current', 'location'); else r.el.removeAttribute('aria-current');
         r.arr?.replaceChildren(...timeOf(dueOf(app, run, d, r.i, 'arr'))); r.dep?.replaceChildren(...timeOf(dueOf(app, run, d, r.i, 'dep')));
       }

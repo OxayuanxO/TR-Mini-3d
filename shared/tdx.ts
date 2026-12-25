@@ -8,6 +8,16 @@ export interface Board {
   at: number; trains: Record<string, LiveTrain>; /** "station|train" → platform, only for trains about to arrive or leave. */ platforms: Record<string, string>;
   /** When TDX expects to have newer data; asking before then returns the same thing. */ next?: number;
 }
+/**
+ * TRA's board can go back in time: at 20:31 on 2026-12-25 it gave 477 and 2253 at 香山 with reports half an hour old, a minute after it had them
+ * at 竹南, and had them at 竹南 again in the next answer; others were missing from one answer only. The newest report of a train
+ * stands, and one that is left out keeps its last report for a few minutes. Taken as it comes, trains would jump back 12 km.
+ */
+export function keepNewer<B extends Board>(prev: Board | null | undefined, next: B): B {
+  if (!prev || next.at < prev.at) return next; const trains = { ...next.trains };
+  for (const [no, was] of Object.entries(prev.trains)) { const now = trains[no], age = next.at - (was.seen ?? 0); if (was.seen && (now ? !!now.seen && now.seen < was.seen && age < 3 * 3600e3 : age < 6 * 60e3)) trains[no] = was; }
+  return { ...next, trains };
+}
 export interface Section { a: string; b: string; an: string; bn: string; note: string }
 /** One TRA operations notice (營運通阻), reduced to what the app shows and uses. */
 export interface Alert {
@@ -88,7 +98,7 @@ export class Tdx {
     interface S { TrainNo: string; StationID: string; Platform?: string }
     const t = await this.get<{ SrcUpdateTime?: string; UpdateTime?: string; UpdateInterval?: number; TrainLiveBoards?: T[] }>('v3/Rail/TRA/TrainLiveBoard?%24select=TrainNo%2CStationID%2CTrainStationStatus%2CDelayTime%2CUpdateTime&%24format=JSON');
     const out: Board = { at: time(t.SrcUpdateTime) ?? time(t.UpdateTime) ?? Date.now(), trains: {}, platforms: {}, next: nextUpdate(t) };
-    for (const x of t.TrainLiveBoards ?? []) { const seen = time(x.UpdateTime); out.trains[x.TrainNo] = { delay: x.DelayTime ?? 0, station: x.StationID, status: x.TrainStationStatus ?? 2, ...(seen !== null ? { seen } : {}) }; }
+    for (const x of t.TrainLiveBoards ?? []) { const seen = time(x.UpdateTime), had = out.trains[x.TrainNo]; if (had?.seen && seen !== null && seen < had.seen) continue; /* some trains have two rows, in any order */ out.trains[x.TrainNo] = { delay: x.DelayTime ?? 0, station: x.StationID, status: x.TrainStationStatus ?? 2, ...(seen !== null ? { seen } : {}) }; }
     if (withPlatforms) { const s = await this.get<{ StationLiveBoards?: S[] }>('v3/Rail/TRA/StationLiveBoard?%24select=TrainNo%2CStationID%2CPlatform&%24format=JSON'); for (const x of s.StationLiveBoards ?? []) if (x.Platform?.trim() && x.Platform.trim() !== '00') out.platforms[`${x.StationID}|${x.TrainNo}`] = x.Platform.trim(); }
     return out;
   }
@@ -112,33 +122,54 @@ const numbers = (s: string) => { const out: string[] = []; for (const m of s.mat
 const uniq = (xs: string[]) => [...new Set(xs)];
 export function readNotice(text: string, listed: string[]): { trains: string[]; cancelled: string[]; partial: string[] } {
   const cancelled: string[] = [], partial: string[] = [], named: string[] = [];
+  const take = (s: string, ns: string[]) => { const whole = [...s.matchAll(/(\d{1,4})\s*次?\s*(?:列車)?\s*全程(?:停駛|取消)/g)].map((m) => String(+m[1])); cancelled.push(...whole); (SECTION.test(s) ? partial : cancelled).push(...(ns.length ? ns : LISTED.test(s) ? listed : []).filter((n) => !whole.includes(n))); };
   for (const s of text.split(/[。；;\n\r]+/)) {
     const ns = numbers(s); named.push(...ns);
-    if (!STOP.test(s) || BACK.test(s)) continue;
-    const part = SECTION.test(s), list = ns.length ? ns : LISTED.test(s) ? listed : [];
-    (part ? partial : cancelled).push(...list);
+    if (!STOP.test(s)) continue;
+    if (!BACK.test(s)) { take(s, ns); continue; }
+    // "105次停駛，其餘照常行駛", "1288次苗栗=竹南間停駛，竹南=基隆間照常行駛": both in one sentence. What runs must be something else than what stops, or nothing is taken from it
+    const bits = s.split(/[，,]/); if (bits.some((b) => BACK.test(b) && (STOP.test(b) || !(/其餘|其他|另/.test(b) || SECTION.test(b) || numbers(b).length)))) continue;
+    let who: string[] = []; for (const b of bits) { const n = numbers(b); if (n.length) who = n; if (STOP.test(b)) take(b, who); }
   }
   const p = uniq(partial).filter((n) => !cancelled.includes(n));
   return { trains: uniq([...listed, ...named]), cancelled: uniq(cancelled), partial: p };
 }
-const IMPACT = { single: /單線雙向|單線運轉|單線行車|單線通車|單線運行/, blocked: /路線不通|不通|中斷|無法通行|停止營運|暫停營運|全線停駛|雙向停駛|阻斷|封鎖/, restored: /恢復(?:雙線)?(?:通車|正常|行駛|營運)|已排除|已搶通|搶通完成/, soon: /預計|預估|預定|可望|將於|待/ };
-/** Read from the words, newest state first: a notice updated to "restored to single track" is single, not blocked. */
+const RUN = '(?:行車|行駛|通車|通行|運轉|運行|運作|營運)', IMPACT = {
+  single: new RegExp(`單線(?:雙向|${RUN})`),
+  blocked: /不通|中斷|無法通行|(?:停止|暫停)營運|全線停駛|雙向停駛|阻斷|封鎖/, /** Trains stop on a stretch: the line is closed, unless the sentence is about certain trains. */ halted: new RegExp(`(?:間|全線|路線|雙向|^列車|^各級列車)[^，]{0,8}(?:(?:停止|暫停)${RUN}|停駛)`),
+  restored: new RegExp(`恢復(?:雙線|全線|雙向|正常|全面)*(?:正常|雙線|雙向|${RUN})|已[^，]{0,14}(?:排除|搶通|修復)|搶通完成`), soon: /預計|預估|預定|可望|將於|待|評估|尚未|無法|未能/,
+};
+/** A notice bit by bit, each with the state of the line it speaks of, if any. */
+const states = (text: string) => text.split(/[。；;\n]+/).flatMap((line) => { const some = numbers(line).length > 0 || /部分|部份/.test(line); return line.split(/[，,]+/).map((s) => ({ s, is: IMPACT.single.test(s) ? 'single' as const
+  : IMPACT.restored.test(s) && !IMPACT.soon.test(s) && !(/\d\s*次/.test(s) && !/[間線]|雙向|事故|故障|障礙/.test(s)) /* a train that runs again, not the line */ ? 'restored' as const : IMPACT.blocked.test(s) || (!some && IMPACT.halted.test(s)) ? 'blocked' as const : '' as const })); });
+/**
+ * Read from the words. An updated notice tells the story in order ("自19:40起單線雙向行車，已於21:10恢復雙線行車"), so the last state it
+ * names stands. One track closed beside another in use is single-track running, whichever is said first.
+ */
 export function impactOf(text: string): Alert['impact'] {
-  if (IMPACT.single.test(text)) return 'single';
-  if (text.split(/[。；;\n]+/).some((s) => IMPACT.restored.test(s) && !IMPACT.soon.test(s)) && !/仍|尚未/.test(text)) return 'restored';
-  if (IMPACT.blocked.test(text)) return 'blocked';
-  return /延誤|誤點|慢行|晚點/.test(text) ? 'slow' : '';
+  let now: Alert['impact'] = '', stays = false;
+  for (const { s, is } of states(text)) { if (!is) continue; if (is === 'restored' && stays) continue; if (is === 'blocked' && now === 'single' && /[東西]正線|單邊|一線/.test(s)) continue; now = is; stays = is !== 'restored' && /仍/.test(s); }
+  return now || (/延誤|誤點|慢行|慢速|減速|限速|晚點|晚分/.test(text) ? 'slow' : '');
 }
+/** The stretch of the text that tells since when things are as they are: for a line that is open again, only what is said of that. */
+function telling(text: string): string {
+  const all = states(text), k = all.findLastIndex((x) => x.is === 'restored'); if (impactOf(text) !== 'restored') return text;
+  let i = k; while (i > 0 && (!all[i - 1].is || all[i - 1].is === 'restored')) i--; return all.slice(i, k + 1).map((x) => x.s).join('，');
+}
+const DAY = '(?:今|昨|本|明)?日?\\s*(?:\\d{1,2}\\s*[/月]\\s*\\d{1,2}\\s*日?|[(（]\\s*\\d{1,2}\\s*[)）]\\s*日?)?\\s*', PART = '(凌晨|清晨|上午|中午|下午|晚上|晚間|夜間)?\\s*', TIME = '(\\d{1,2})\\s*[:：時點]\\s*(\\d{2})?\\s*分?';
+const hourOf = (part: string | undefined, h: string) => (/下午|晚上|晚間|夜間/.test(part ?? '') && +h < 12 ? +h + 12 : +h);
+// no look-behind here: Safari before 16.4 would not load the page at all
+const FROM = new RegExp(`(預[計估定]\\s*)?(?:自|從|於)?\\s*${DAY}${PART}${TIME}\\s*(?:起|發生)`, 'g'), DONE = new RegExp(`()已\\s*(?:自|從|於)?\\s*${DAY}${PART}${TIME}`);
 /** "自23:03起" read against the notice's latest time (an updated notice speaks of the hours since): the same day, or the day before if that would be after the notice. */
 export function sinceOf(text: string, ref: number | null): number | null {
-  const m = /自\s*(\d{1,2})\s*[:：時]\s*(\d{2})\s*分?\s*起/.exec(text);
-  if (!m || ref === null || +m[1] > 23 || +m[2] > 59) return null;
-  const day = Date.parse(`${new Date(ref + 288e5).toISOString().slice(0, 10)}T00:00:00+08:00`), at = day + (+m[1] * 3600 + +m[2] * 60) * 1000;
+  const say = telling(text), m = [...say.matchAll(FROM)].find((x) => !x[1]) ?? (impactOf(text) === 'restored' ? DONE.exec(say) : null), hh = m ? hourOf(m[2], m[3]) : 99, mm = +(m?.[4] ?? 0);
+  if (!m || ref === null || hh > 23 || mm > 59) return null;
+  const day = Date.parse(`${new Date(ref + 288e5).toISOString().slice(0, 10)}T00:00:00+08:00`), at = day + (hh * 3600 + mm * 60) * 1000;
   return at > ref + 3 * 3600e3 ? at - 864e5 : at; // a little after the notice is the same day (written ahead); far after is last night
 }
 /** "預計01:30恢復通車" read forward from the notice: the same day, or the next if that time has already passed. */
 export function expectOf(text: string, ref: number | null): number | null {
-  const m = /預[計估定]\s*(?:於|在)?\s*(?:今|明)?\s*(?:[(（]\s*\d{1,2}\s*[)）])?\s*日?\s*(?:凌晨|上午|中午|下午|晚上|晚間|夜間)?\s*(\d{1,2})\s*[:：時]\s*(\d{2})?\s*分?\s*(?:前|左右|許)?\s*(?:恢復|搶通|通車|復駛|修復|排除)/.exec(text);
+  const m = /預[計估定]\s*(?:於|在)?\s*(?:今|明)?\s*(?:[(（]\s*\d{1,2}\s*[)）])?\s*日?\s*(?:凌晨|上午|中午|下午|晚上|晚間|夜間)?\s*(\d{1,2})\s*[:：時]\s*(\d{2})?\s*分?\s*(?:前|左右|許)?\s*(?:恢復|搶通|搶修|通車|復駛|修復|排除|完成)/.exec(text) ?? /預[計估定](?:恢復|修復|搶通|通車)(?:時間)?\s*[:：為於]?\s*(?:今|明)?日?\s*(?:凌晨|上午|中午|下午|晚上|晚間)?\s*(\d{1,2})\s*[:：時]\s*(\d{2})?/.exec(text);
   if (!m || ref === null) return null;
   let hh = +m[1]; const mm = +(m[2] ?? 0), pm = /下午|晚上|晚間/.test(m[0]) && hh < 12;
   if (pm) hh += 12;

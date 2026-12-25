@@ -10,9 +10,9 @@ import type { Run } from '../../web/src/data.ts';
 const days = loadDays(), day = days.findLast((d) => d.date <= '20261220') ?? days.at(-1)!, trains = trainsOf(day.versions.at(-1)!), runs = trains.map((train): Run => ({ key: `${day.date}/${train.no}`, date: day.date, train, kind: 'local' })), list = events(net, trains), of = new Map<string, Event[]>();
 for (const e of list) for (const i of [e.wait, e.go]) (of.get(trains[i].no) ?? of.set(trains[i].no, []).get(trains[i].no)!).push(e);
 /** The app as far as these functions look at it. Delays in minutes by train number; cuts as the first cancelled call. */
-const late = new Map<string, number>(), cut = new Map<string, number>(), off = new Set<string>(), lost = new Set<string>(), clock = { date: day.date, sec: 0 }, min = (r: Run) => late.get(r.train.no) ?? 0;
+const late = new Map<string, number>(), cut = new Map<string, number>(), begin = new Map<string, number>(), off = new Set<string>(), lost = new Set<string>(), clock = { date: day.date, sec: 0 }, min = (r: Run) => late.get(r.train.no) ?? 0;
 const app: Seen = { clock, name: (c: string) => net.stations.get(c)!.n, delayOf: (r: Run) => min(r) * 60, data: { events: () => ({ runs, list, of }) },
-  control: { cutAt: (r: Run) => cut.get(r.train.no) ?? -1, cancelled: (r: Run) => off.has(r.train.no), ended: () => false, held: () => false, unsure: () => 0, stuckNow: () => false, rateOf: () => 1, lateMinutes: min, reported: (r: Run) => late.has(r.train.no), openAt: (r: Run) => (lost.has(r.train.no) ? '沒有更新' : '') } };
+  control: { fromAt: (r: Run) => begin.get(r.train.no) ?? 0, cutAt: (r: Run) => cut.get(r.train.no) ?? -1, cancelled: (r: Run) => off.has(r.train.no), ended: () => false, held: () => false, unsure: () => 0, stuckNow: () => false, rateOf: () => 1, lateMinutes: min, reported: (r: Run) => late.has(r.train.no), openAt: (r: Run) => (lost.has(r.train.no) ? '沒有更新' : '') } };
 
 // every train, every seven minutes of the day: the next stop is the first one the timetable still has ahead, its time is the timetable's
 let looks = 0, standing = 0, waiting = 0;
@@ -40,6 +40,8 @@ const r = runs.find((x) => x.train.calls.filter((c) => !c.pass).length > 12)!, {
 late.set(r.train.no, 7); clock.sec = calls[s3].arr + 7 * 60 + Math.min(10, (calls[s3].dep - calls[s3].arr) / 2); let d = doingOf(app, r); assert.equal(d.at, s3); assert.equal(dueOf(app, r, d, s3, 'arr').est, null);
 assert.deepEqual([dueOf(app, r, d, s4, 'arr').plan, dueOf(app, r, d, s4, 'arr').est], [hms(calls[s4].arr), hms(calls[s4].arr + 420)]); assert.match(briefOf(app, r, d), /晚 7 分/);
 cut.set(r.train.no, s8); d = doingOf(app, r); assert.ok(d.nexts.every((i) => i < s8)); assert.equal(dueOf(app, r, d, s8, 'arr').est, null); cut.clear(); lost.add(r.train.no); assert.ok(dueOf(app, r, d, s4, 'arr').open); lost.clear();
+// a run that begins further along: not on its way before it gets there, and what lies before is not promised
+begin.set(r.train.no, s8); late.clear(); clock.sec = calls[s4].dep; d = doingOf(app, r); assert.equal(d.phase, 'before'); assert.equal(d.nexts[0], s8); assert.equal(dueOf(app, r, d, s4, 'arr').est, null); assert.match(briefOf(app, r, d), new RegExp(`^${net.stations.get(calls[s8].c)!.n} `)); clock.sec = calls[s8].dep + 20; d = doingOf(app, r); assert.equal(d.phase, 'run'); assert.ok(d.nexts.every((i) => i > s8)); begin.clear(); clock.sec = calls[s3].arr;
 clock.date = '19990101'; assert.equal(doingOf(app, r).phase, 'other'); off.add(r.train.no); assert.equal(doingOf(app, r).phase, 'off');
 assert.deepEqual([inText(10, '即將到站'), inText(40, ''), inText(300, ''), inText(7500, '')], ['即將到站', '1 分鐘內', '約 5 分後', '約 2 小時 5 分後']); assert.deepEqual([kmText(430), kmText(1234), kmText(18700)], ['450 公尺', '1.2 公里', '19 公里']);
 console.log(`doing: ok (${looks} looks at ${runs.length} trains of ${day.date}, ${standing} standing, ${waiting} of them for another train)`);
