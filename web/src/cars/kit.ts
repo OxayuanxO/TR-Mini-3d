@@ -227,7 +227,7 @@ export class Kit {
   }
   /** Lettering laid onto the curved front (dir 1) or back (dir -1) at y, z. */
   sign(s: string, y: number, z: number, h: number, m: Paint, dir = 1, lift = 0.012) {
-    if (!this.fine) return; const g = glyphs(s); if (!g) return; const w = h * g.ratio, nx = Math.max(2, Math.ceil(w / 0.06)), nz = 2, [u0, v0, u1, v1] = g.uv;
+    if (!this.fine) return; const g = glyphs(s); if (!g) return; const w = h * g.ratio, nx = Math.max(2, Math.ceil(w / 0.06)), nz = Math.max(2, Math.ceil(h / 0.05)), [u0, v0, u1, v1] = g.uv;
     const at = (i: number, j: number): V3 => { const q = y + dir * (i / nx - 0.5) * w, r = z + (j / nz - 0.5) * h; return [this.hit(q, r, dir) + dir * lift, q, r]; }, uv = (i: number, j: number): V2 => [u0 + ((u1 - u0) * i) / nx, v0 + ((v1 - v0) * j) / nz];
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1), n = unit(cross(sub(b, a), sub(d, a))), N: V3[] = [n, n, n]; this.tris.push({ p: [a, b, c], n: N, m, uv: [uv(i, j), uv(i + 1, j), uv(i + 1, j + 1)] }, { p: [a, c, d], n: N, m, uv: [uv(i, j), uv(i + 1, j + 1), uv(i, j + 1)] }); }
   }

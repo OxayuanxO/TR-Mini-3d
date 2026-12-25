@@ -54,7 +54,7 @@ export function install() {
     const st = app.data.net.stations.get(code)!, y = app.data.yards[code], issues = h('span', {}), inferred = h('span', {});
     getJson<StationFile>(`stations/${code}.json`).then((f) => { issues.textContent = f.issues.length ? `（${f.issues.join('、')}）` : ''; const n = Object.values(f.edges).filter((e) => e.inf).length, longer = f.platforms.filter((p) => p.add).length, seen = f.platforms.filter((p) => p.fix !== undefined).length; inferred.textContent = [n ? `圖資缺 ${n} 處渡線，已依時刻表推估補上。` : '', seen ? `${seen} 座月台的長度依航照量測。` : '', longer ? `${longer} 座月台在航照上看不到，圖資又比停靠的列車短，長度為推估。` : ''].join(''); }).catch(() => undefined);
     return h('div.quality', {}, h('p', {}, h(`b.level-${{ 完整: 'a', 部分: 'b', 示意: 'c' }[st.level] ?? 'c'}`, {}, `股道圖資：${st.level}`), issues), inferred, data(app, code) ? h('p', {}, basis('manual'), ' 此站有手動校正') : null,
-      h('div.actions', {}, h('button.second', { type: 'button', onclick: () => { const m = app.map; m.flyTo({ center: st.p, zoom: 17, pitch: 55, duration: 1200 }); } }, '看 3D 股道'), h('button.second', { type: 'button', onclick: () => editor(app, code) }, '校正股道')), y.t.length ? null : h('p.note', {}, '沒有股道資料'));
+      h('div.actions', {}, h('button.second', { type: 'button', onclick: () => editor(app, code) }, '校正股道')), y.t.length ? null : h('p.note', {}, '沒有股道資料'));
   });
   callExtras.push((app, run, c, i) => {
     const p = app.data.platform(run, i);

@@ -64,8 +64,8 @@ export function section(z: Zone, id: number, l: Line, o: Origin) {
   return { ways, zero, frame, beside, bends };
 }
 
-/** Builds the space along one track: its half of everything it shares with the next. */
-export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
+/** Builds the space along one track: its half of everything it shares with the next. `thick`: the most that the headwall may stand out beside a mouth, where tracks run outside. */
+export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell, thick?: (id: number, s: number, d: number, sd: 1 | -1) => number) {
   const w = z.f.edges[id].w, parts = z.roof.get(id); if (!w || !parts || l.len < 0.5) return;
   const { ways, frame, beside, bends } = section(z, id, l, o);
   /** A place across the track: the middle stays where the track is drawn, the wall where it belongs. */
@@ -128,7 +128,7 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell) {
           face(sh.ramp, [spot(f, 0, TOP), spot(f, D * sd, TOP), spot(f, D * sd, hi), spot(f, 0, hi)], view(D * sd * 0.5, 4), C.head); face(sh.ramp, [along(f, 0, 0, hi), along(f, 0, (D + (side ? 0.35 : 0)) * sd, hi), along(f, -dir * 0.5, (D + (side ? 0.35 : 0)) * sd, hi), along(f, -dir * 0.5, 0, hi)], [f.p[0], f.p[1], 60], C.cope);
           face(sh.street, [along(f, 0, 0, -f.p[2] - 0.12), along(f, 0, (D + (side ? 20 : 0)) * sd, -f.p[2] - 0.12), along(f, -dir * 2.5, (D + (side ? 20 : 0)) * sd, -f.p[2] - 0.12), along(f, -dir * 2.5, 0, -f.p[2] - 0.12)], [f.p[0], f.p[1], 60], '#ffffff');
         } else if (side) { // a ring of concrete around an arch, a plain frame around a cover
-          const c = other.k === 1 ? 0 : -other.d, B = 1.3, top = (arch ? CROWN : TOP) + 1.4, q = (p: Pt) => spot(f, p[0] * sd, p[1]), put = (a: Pt, b: Pt, d: Pt, e: Pt) => face(sh.gate, [q(a), q(b), q(d), q(e)], view(a[0] * sd, a[1]), C.head);
+          const c = other.k === 1 ? 0 : -other.d, B = Math.max(0.02, thick?.(id, Math.max(0, Math.min(l.len, s)), D, sd as 1 | -1) ?? 1.3), top = (arch ? CROWN : TOP) + 1.4, q = (p: Pt) => spot(f, p[0] * sd, p[1]), put = (a: Pt, b: Pt, d: Pt, e: Pt) => face(sh.gate, [q(a), q(b), q(d), q(e)], view(a[0] * sd, a[1]), C.head);
           { const g = frame(Math.max(0, Math.min(l.len, s - dir * 8))), wide = D + 70, see = (y: number) => { const v = spot(g, y * sd, 5); return [v[0] + g.n[1] * dir * 30, v[1] - g.n[0] * dir * 30, v[2]]; }, high = (y0: number, y1: number, h0: number, h1: number) => face(sh.hill, [spot(g, y0 * sd, h0), spot(g, y1 * sd, h0), spot(g, y1 * sd, h1), spot(g, y0 * sd, h1)], see(y0), '#ffffff'); high(D + 0.4, wide, -30, 60); high(c, D + 0.4, TOP + 0.8, 60); }
           if (!arch) { put([D, FLOOR], [D + B, FLOOR], [D + B, top], [D, top]); put([c, TOP], [D, TOP], [D, top], [c, top]); continue; }
           put([D, FLOOR], [D + B, FLOOR], [D + B, SPRING], [D, SPRING]); let p: Pt = [D, SPRING], r: Pt = [D + B, SPRING];

@@ -1,6 +1,6 @@
 // Hauled coaches: push-pull sets, 莒光, the blue coaches and the tourist trains.
 import { flow, Kit, M, mix, oval, tint, type Paint, type Sec, type V2 } from './kit.ts';
-import { cooler, door, farBogies, gangway, louvre, mirror, pane, under } from './gear.ts';
+import { cooler, door, farBogies, gangway, louvre, mirror, pane, plateOf, under } from './gear.ts';
 
 const HOOD = tint('#6d6963', 0.12), STEEL = tint('#b6b5b0', 0.42);
 type Win = [number, number];
@@ -14,7 +14,7 @@ const brakes = (k: Kit, half: number) => { if (k.fine) mirror((s) => { for (cons
 const SEC_P: Sec = { w: 1.45, z0: 1.0, zs: 3.06, zt: 3.64, n: 2.6, ws: 1.41, zb: 1.35 };
 /** t = PPT1000 seat car, h = PPH1300 with a wheelchair place, c = PPC1400 with the guard's room, bike = PPM2500 multi-purpose car, family = PPP2500. The last two were buffet cars: hardly any windows in one half. */
 export function ppCoach(k: Kit, kind: 't' | 'h' | 'c' | 'bike' | 'family' = 't') {
-  const h = 20.3 / 2 - 0.27, X = (d: number) => h - d, OR = tint('#ef7a2a', 0.24), RD = tint('#b5202e', 0.22);
+  const h = 20.3 / 2 - 0.27, X = (d: number) => h - d, OR = tint('#ec622a', 0.24), RD = tint('#b5202e', 0.22);
   k.body({ back: -h, front: h, sec: SEC_P, m: STEEL, end: tint('#8f8d88', 0.3), roof: tint('#9c9a94', 0.2), cuts: [0.4, 0.7] });
   k.rect('S', -h, h, 2.0, 2.96, OR); k.rect('S', -h, h, 1.9, 1.955, RD); k.rect('S', -h, h, 1.42, 1.475, RD);
   if (kind === 'family') { // own drawing: hills, clouds and balloons in clear colours
@@ -26,32 +26,34 @@ export function ppCoach(k: Kit, kind: 't' | 'h' | 'c' | 'bike' | 'family' = 't')
     else if (k.fine) for (const x of [11.0, 13.6, 14.6, 16.1]) k.rect('S', X(x) - 0.14, X(x) + 0.14, 3.06, 3.19, M.dark, 0.02);
   } else { for (const [x, w] of ends) pane(k, x, w, 2.2, 2.82, 0.12); for (const [x, w] of seats) pane(k, x, w, 2.12, 2.84, 0.14); }
   for (const s of [1, -1]) door(k, s * (h - 1.15), 0.8, 1.06, 3.02, { m: kind === 'family' ? tint('#f4f1e8', 0.2) : tint('#aaa8a3', 0.34), win: [0.42, 2.02, 2.84], half: 1.45, r: 0.04, wr: 0.1, seam: M.dark, handle: true, opens: 'plug' });
-  if (k.fine) { k.rect('S', 2.3, 2.95, 2.9, 3.03, M.black, 0.02); k.text('自強', [2.62, 1.462, 2.965], [-1, 0, 0], [0, 0, 1], 0.09, M.led); k.text('自強', [2.62, -1.462, 2.965], [1, 0, 0], [0, 0, 1], 0.09, M.led); k.letters({ t: '35PPT1127', h: '35PPH1322', c: '35PPC1417', bike: '40PPM2523', family: '40PPP2508' }[kind], -2.4, 1.68, 1.45, 0.11, tint('#3f4a52')); for (const z of [1.14, 1.25, 1.36, 1.55, 1.66, 1.77]) if (kind !== 'family') k.rect('S', -h, h, z - 0.006, z + 0.006, tint('#8d8c87', 0.3), 0, (c) => Math.abs(c[0]) < h - 1.6); }
+  if (k.fine) { k.rect('S', 2.3, 2.95, 2.9, 3.03, M.black, 0.02); k.text('自強', [2.62, 1.462, 2.965], [-1, 0, 0], [0, 0, 1], 0.09, M.led); k.text('自強', [2.62, -1.462, 2.965], [1, 0, 0], [0, 0, 1], 0.09, M.led); plateOf(k, { t: '35PPT1127', h: '35PPH1322', c: '35PPC1417', bike: '40PPM2523', family: '40PPP2508' }[kind], -2.4, 1.3, 1.45, tint('#27408f', 0.2), 0.36, 0.12); for (const z of [1.14, 1.25, 1.36, 1.55, 1.66, 1.77]) if (kind !== 'family') k.rect('S', -h, h, z - 0.006, z + 0.006, tint('#8d8c87', 0.3), 0, (c) => Math.abs(c[0]) < h - 1.6); }
   hoods(k, h, HOOD, 3.6); under(k, [[-5.0, -3.0, 'g'], [-2.6, -0.4, 'b'], [0, 1.4, 'w'], [1.8, 3.4, 'g'], [3.7, 4.9, 'b']], 1.0, tint('#4c4b48', 0.08)); gangway(k, h, 1, 3.05); gangway(k, -h, -1, 3.05); if (k.lod) farBogies(k, [7, -7]);
 }
 
 // ---- 莒光, blue coaches, Future, Formosa Express ------------------------------------------------------------------------------
 const SEC_C: Sec = { w: 1.43, z0: 1.0, zs: 3.02, zt: 3.72, n: 2.1 };
-export type Coach = 'chukuang' | 'blue' | 'future' | 'formosa';
-export function coach(k: Kit, kind: Coach, no = 0) {
-  const h = 20 / 2 - 0.25, ORG = tint('#e8531f', 0.26), CRM = tint('#ece0c2', 0.22), BLUE = tint('#1c62a0', 0.24), INK = tint('#17181d', 0.46), RED = tint('#e5411f', 0.32), W = tint('#f2f0ea', 0.2);
-  const base = { chukuang: ORG, blue: BLUE, future: INK, formosa: PALE[no][0] }[kind], roof = { chukuang: tint('#8b8d8c', 0.14), blue: tint('#7f888c', 0.14), future: INK, formosa: tint('#c3c8ca', 0.26) }[kind];
+export type Coach = 'chukuang' | 'blue' | 'bluetp' | 'future' | 'formosa';
+/** bluetp = 35TP32850, the blue coach with wide doors a quarter of the way in; the other blue one has narrow doors at its ends. */
+export function coach(k: Kit, type: Coach, no = 0) {
+  const wide = type === 'bluetp', kind = wide ? 'blue' : type;
+  const h = 20 / 2 - 0.25, ORG = tint('#e8531f', 0.26), CRM = tint('#ece0c2', 0.22), BLUE = tint('#175a7c', 0.24), INK = tint('#17181d', 0.46), RED = tint('#f06c26', 0.3), W = tint('#f2f0ea', 0.2);
+  const base = { chukuang: ORG, blue: BLUE, future: INK, formosa: PALE[no][0] }[kind], roof = { chukuang: tint('#8b8d8c', 0.14), blue: tint('#a39f95', 0.12), future: INK, formosa: tint('#c3c8ca', 0.26) }[kind];
   k.body({ back: -h, front: h, sec: SEC_C, m: base, end: kind === 'chukuang' ? ORG : kind === 'blue' ? BLUE : kind === 'future' ? INK : ORG, roof, cuts: [0.35, 0.65] });
   if (kind === 'chukuang') { cream(k, -h + 2.45, h - 2.45, 0.85, CRM, W, h); }
-  if (kind === 'blue') { k.rect('S', -h, h, 1.86, 1.97, W); if (k.fine) k.rect('S', -h, h, 2.99, 3.02, tint('#144a7c', 0.2)); }
+  if (kind === 'blue') { k.rect('S', -h, h, 1.86, 1.97, W); if (k.fine) k.rect('S', -h, h, 2.99, 3.02, tint('#114663', 0.2)); }
   if (kind === 'future') { k.rect('S', -h, h, 0.9, 1.93, RED); k.rect('S', -h, h, 1.98, 2.04, RED); }
-  const wins: Win[] = kind === 'blue' ? Array.from({ length: 13 }, (_, i): Win => [-7.2 + i * 1.2, 0.74]) : kind === 'formosa' ? [[7.1, 0.7], [4.9, 1.75], [2.45, 1.75], [0, 1.75], [-2.45, 1.75], [-4.9, 1.75], [-7.1, 0.7]] : kind === 'future' ? [[7.35, 0.7], [5.75, 1.45], [3.85, 1.45], [1.95, 1.45], [0.05, 1.45], [-1.85, 1.45], [-3.75, 1.45], [-5.65, 1.45], [-7.35, 0.7]] : [[7.3, 0.6], ...Array.from({ length: 8 }, (_, i): Win => [5.75 - i * 1.64, 1.22]), [-7.3, 0.6]], wz: V2 = kind === 'blue' ? [2.06, 2.84] : [2.16, 2.86];
+  const wins: Win[] = wide ? [1.35, 2.75, 4.05, 5.35, 8.45, 9.55, 10.65, 11.75, 12.85, 15.85, 17.0, 18.0, 19.15].map((d): Win => [10 - d, 0.76]) : kind === 'blue' ? Array.from({ length: 15 }, (_, i): Win => [-7.35 + i * 1.05, 0.72]) : kind === 'formosa' ? [[7.1, 0.7], [4.9, 1.75], [2.45, 1.75], [0, 1.75], [-2.45, 1.75], [-4.9, 1.75], [-7.1, 0.7]] : kind === 'future' ? [[7.35, 0.7], [5.75, 1.45], [3.85, 1.45], [1.95, 1.45], [0.05, 1.45], [-1.85, 1.45], [-3.75, 1.45], [-5.65, 1.45], [-7.35, 0.7]] : [[7.3, 0.6], ...Array.from({ length: 8 }, (_, i): Win => [5.75 - i * 1.64, 1.22]), [-7.3, 0.6]], wz: V2 = kind === 'blue' ? [2.06, 2.84] : [2.16, 2.86];
   if (kind === 'formosa') scenery(k, h, no);
   if (kind === 'blue') for (const [x, w] of wins) sash(k, x, w, ...wz); else for (const [x, w] of wins) pane(k, x, w, ...wz, kind === 'formosa' ? 0.06 : 0.1, { frame: kind === 'future' ? M.black : M.rubber });
-  for (const s of [1, -1]) door(k, s * (h - 0.95), 0.74, 1.04, 2.98, { m: { chukuang: ORG, blue: tint('#195890', 0.24), future: INK, formosa: PALE[no][0] }[kind], win: kind === 'blue' ? [0.4, 2.06, 2.8] : [0.36, 1.95, 2.84], half: 1.43, r: 0.03, wr: 0.06, seam: M.dark, handle: true, opens: kind === 'blue' ? 'swing' : 'plug' });
+  if (wide) for (const x of [10 - 6.95, 10 - 14.35]) { door(k, x, 1.3, 1.04, 2.95, { m: tint('#1a4a45', 0.24), two: true, win: [0.36, 1.98, 2.62], half: 1.43, r: 0.03, seam: M.dark, opens: 'pocket' }); } else for (const s of [1, -1]) door(k, s * (h - 0.95), 0.74, 1.04, 2.98, { m: { chukuang: ORG, blue: tint('#1c7fa0', 0.24), future: INK, formosa: PALE[no][0] }[kind], win: kind === 'blue' ? [0.4, 2.06, 2.8] : [0.36, 1.95, 2.84], half: 1.43, r: 0.03, wr: 0.06, seam: M.dark, handle: true, opens: kind === 'blue' ? 'swing' : 'plug' });
   if (kind === 'future') for (const s of [1, -1]) k.rect('S', s * (h - 0.95) - 0.37, s * (h - 0.95) + 0.37, 1.04, 1.93, RED);
   brakes(k, h - 1.4);
   if (k.fine) {
-    k.letters({ chukuang: '35FP11235', blue: '35SP32850', future: '10FPK11501', formosa: '35FPK11506' }[kind], kind === 'formosa' ? 6.2 : -2.6, kind === 'formosa' ? 1.22 : 1.5, 1.43, 0.12, kind === 'future' ? M.black : kind === 'formosa' ? tint('#31406b', 0.2) : W); if (kind === 'formosa') k.letters('環島之星', -3.6, 1.42, 1.43, 0.42, tint('#31406b', 0.2)); if (kind === 'future') k.letters('鳴日號', 3.2, 1.5, 1.43, 0.3, M.black);
+    if (kind === 'formosa') k.letters('35FPK11506', 6.2, 1.22, 1.43, 0.12, tint('#31406b', 0.2)); else plateOf(k, kind === 'chukuang' ? '35FP11235' : kind === 'future' ? '35BCK10608' : wide ? '35TP32859' : '35SP32717', wide ? -0.7 : -2.6, 1.26, 1.43, kind === 'future' ? M.black : W, kind === 'future' ? 0.3 : 0.38, kind === 'future' ? 0.09 : 0.12); if (kind === 'formosa') k.letters('環島之星', -3.6, 1.42, 1.43, 0.42, tint('#31406b', 0.2)); if (kind === 'future') k.letters('商務車', 7.95, 2.72, 1.43, 0.13, RED);
     for (let i = 0; i < 2; i++) k.rect('S', -h + 1.6, h - 1.6, 1.16 + i * 1.86, 1.168 + i * 1.86, mix(base, M.black, 0.35));
   }
   // roof: ventilators on the blue coaches, slanted units on the others
-  if (kind === 'blue') { if (k.lod < 2) for (let i = 0; i < 7; i++) { const x = -7.2 + i * 2.4; k.hip(x - 0.32, x + 0.32, -0.28, 0.28, 3.66, 3.88, 0.08, 0.1, tint('#6f787c', 0.12)); if (k.fine) k.rod([x + 1.2, 0, 3.7], [x + 1.2, 0, 3.76], 0.16, M.grey, 12); } } else hoods(k, h, kind === 'future' ? tint('#2a2b30', 0.2) : HOOD, 3.66);
+  if (kind === 'blue') { if (k.lod < 2) for (let i = 0; i < 7; i++) { const x = -7.2 + i * 2.4; k.hip(x - 0.32, x + 0.32, -0.28, 0.28, 3.66, 3.88, 0.08, 0.1, tint('#6f787c', 0.12)); if (k.fine) k.rod([x + 1.2, 0, 3.7], [x + 1.2, 0, 3.76], 0.16, M.grey, 12); } } else hoods(k, h, kind === 'future' ? tint('#bcc0c1', 0.2) : HOOD, 3.66); if (kind !== 'blue' && k.lod < 2) for (const s of [1, -1]) mirror((q) => k.prism([[s * h, 0.98], [s * h, 0.76], [s * (h - 2.1), 0.76], [s * (h - 2.6), 0.98]], q * 1.395, q * 1.42, kind === 'chukuang' ? ORG : kind === 'future' ? RED : PALE[no][0]));
   under(k, kind === 'blue' ? [[-2.6, -1.2, 'b'], [-0.6, 1.0, 't'], [1.6, 2.6, 'b']] : [[-4.6, -2.6, 'g'], [-2.2, -0.2, 'b'], [0.2, 1.6, 'w'], [2, 4.4, 'g']], 1.0, kind === 'future' ? M.dark : tint('#45484a', 0.08)); gangway(k, h, 1, 3.0); gangway(k, -h, -1, 3.0); if (k.lod) farBogies(k, [6.9, -6.9]);
 }
 /** Cream upper half that ends on a slant, wider at the top, with the white line under it. */
@@ -73,8 +75,8 @@ function scenery(k: Kit, h: number, no: number) {
 
 // ---- vans that run with the coaches -------------------------------------------------------------------------------------------
 /** pbk = 45PBK10500 generator and baggage car in 莒光 colours, mbk = 45MBK80000 mail and baggage car in blue. The guard's door is at the front. */
-export function van(k: Kit, kind: 'pbk' | 'mbk') {
-  const h = 20 / 2 - 0.25, X = (d: number) => h - d, P = kind === 'pbk', ORG = tint('#e8531f', 0.26), CRM = tint('#ece0c2', 0.22), BLUE = tint('#1f4fa3', 0.26), W = tint('#f2f0ea', 0.2), m = P ? ORG : BLUE, deep = P ? tint('#cf4718', 0.2) : tint('#1a4389', 0.2);
+export function van(k: Kit, kind: 'pbk' | 'mbk', dark = false) {
+  const h = 20 / 2 - 0.25, X = (d: number) => h - d, P = kind === 'pbk', ORG = tint('#e8531f', 0.26), CRM = tint('#ece0c2', 0.22), BLUE = dark ? tint('#20262e', 0.22) : tint('#175a7c', 0.24), W = tint('#f2f0ea', 0.2), m = P ? ORG : BLUE, deep = P ? tint('#cf4718', 0.2) : dark ? tint('#181d24', 0.2) : tint('#134a68', 0.2);
   k.body({ back: -h, front: h, sec: SEC_C, m, end: m, roof: P ? tint('#6f7476', 0.14) : tint('#a8a596', 0.12), cuts: [0.35, 0.65] });
   if (P) cream(k, X(15.6), X(4.3), 0.75, CRM, W, h); else k.rect('S', -h, h, 1.86, 1.98, W);
   door(k, X(1.1), 0.78, 1.04, 2.98, { m: deep, win: [0.5, 2.0, 2.82], half: 1.43, r: 0.03, wr: 0.09, seam: M.dark, handle: true });
@@ -90,6 +92,6 @@ export function van(k: Kit, kind: 'pbk' | 'mbk') {
     sash(k, X(3.2), 1.2, 2.06, 2.84); sash(k, X(5.15), 0.95, 2.06, 2.84); sash(k, X(6.75), 0.85, 2.06, 2.84); door(k, X(9.2), 1.6, 1.04, 2.9, { m: BLUE, two: true, win: [0.46, 2.15, 2.78], half: 1.43, r: 0.02, seam: M.dark }); for (const x of [11.35, 12.0, 12.65]) sash(k, X(x), 0.52, 2.16, 2.78); door(k, X(14.5), 1.05, 1.04, 2.9, { m: BLUE, two: true, win: [0.28, 2.15, 2.78], half: 1.43, r: 0.02, seam: M.dark }); for (const x of [16.4, 17.1, 17.8]) sash(k, X(x), 0.5, 2.16, 2.78);
     for (const x of [9.2, 14.5]) k.rect('S', X(x) - (x < 10 ? 0.8 : 0.52), X(x) + (x < 10 ? 0.8 : 0.52), 1.86, 1.98, W); if (k.lod < 2) for (let i = 0; i < 6; i++) k.hip(-7.4 + i * 2.9, -6.9 + i * 2.9, -0.42, 0.42, 3.68, 3.82, 0.06, 0.08, tint('#5a5f60', 0.12));
   }
-  if (k.fine) k.letters(P ? '45PBK10501' : '45MBK80006', X(11.6), 1.5, 1.43, 0.12, W); brakes(k, h - 0.4);
+  if (k.fine) plateOf(k, P ? '45PBK10501' : '45MBK80006', X(11.6), 1.26, 1.43, W, 0.38, 0.12); brakes(k, h - 0.4);
   under(k, P ? [[-5.0, -2.2, 'g'], [-1.8, 0.6, 'b'], [1.0, 2.4, 't'], [2.8, 4.6, 'b']] : [[-3.6, -1.6, 'b'], [-0.9, 0.7, 't'], [1.4, 3.2, 'b']], 1.0, tint('#45484a', 0.08)); gangway(k, h, 1, 3.0); gangway(k, -h, -1, 3.0); if (k.lod) farBogies(k, [6.9, -6.9]);
 }

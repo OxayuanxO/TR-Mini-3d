@@ -25,13 +25,13 @@ export const STOCK: Record<string, Car> = {
   e500: car(20.77, 6.0, 'co', (k) => e500(k)), 'e500-future': car(20.77, 6.0, 'co', (k) => e500(k, 'E527', true)), e200: car(17.049, 4.75, 'co', (k) => e200(k)), 'e200-future': car(17.049, 4.75, 'co', (k) => e200(k, true)), e1000: car(17.5, [4.9, -5.6], 'steel', (k) => e1000(k)),
   r100: car(15.8, 4.3, 'a1a', (k) => r100(k)), 'r100-blue': car(15.8, 4.3, 'a1a', (k) => r100(k, true)), r200: car(20.01, 5.9, 'co', (k) => r200(k)),
   'pp-seat': car(20.3, 7, 'steel', (k) => ppCoach(k)), 'pp-access': car(20.3, 7, 'steel', (k) => ppCoach(k, 'h')), 'pp-crew': car(20.3, 7, 'steel', (k) => ppCoach(k, 'c')), 'pp-bike': car(20.3, 7, 'steel', (k) => ppCoach(k, 'bike')), 'pp-family': car(20.3, 7, 'steel', (k) => ppCoach(k, 'family')),
-  chukuang: car(20, 6.9, 'coach', (k) => coach(k, 'chukuang')), 'blue-coach': car(20, 6.9, 'old', (k) => coach(k, 'blue')), future: car(20, 6.9, 'coach', (k) => coach(k, 'future')), ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`formosa-${n}`, car(20, 6.9, 'coach', (k) => coach(k, 'formosa', n - 1))])),
-  'van-power': car(20, 6.9, 'coach', (k) => van(k, 'pbk')), 'van-mail': car(20, 6.9, 'old', (k) => van(k, 'mbk')),
+  chukuang: car(20, 6.9, 'coach', (k) => coach(k, 'chukuang')), 'blue-coach': car(20, 6.9, 'old', (k) => coach(k, 'blue')), 'blue-tp': car(20, 6.9, 'old', (k) => coach(k, 'bluetp')), future: car(20, 6.9, 'coach', (k) => coach(k, 'future')), ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`formosa-${n}`, car(20, 6.9, 'coach', (k) => coach(k, 'formosa', n - 1))])),
+  'van-power': car(20, 6.9, 'coach', (k) => van(k, 'pbk')), 'van-mail': car(20, 6.9, 'old', (k) => van(k, 'mbk')), 'van-dark': car(20, 6.9, 'old', (k) => van(k, 'mbk', true)),
   ct273: car(20.28, [5.2, -6.3], null, (k) => ct273(k)), ck124: car(11.35, 3.2, null, (k) => ck124(k)),
 };
 /** What is special about a car, for the gallery. */
 export const ROLE: Record<string, string> = {
-  'pp-crew': '附車長室', 'pp-access': '無障礙座位與廁所', 'pp-bike': '多用途車廂，可停自行車', 'pp-family': '親子車廂', 'van-power': '電源行李車，供應全車用電', 'van-mail': '郵政行李車',
+  'pp-crew': '附車長室', 'pp-access': '無障礙座位與廁所', 'pp-bike': '多用途車廂，可停自行車', 'pp-family': '親子車廂', 'van-power': '電源行李車，供應全車用電', 'van-mail': '郵政行李車', 'van-dark': '行李車', 'blue-tp': '車門在車身四分之一處的通勤型藍皮客車',
   ...Object.fromEntries(['', '-blue', '-green'].map((t) => [`emu3000${t}-ms`, '騰雲座艙'])), 'emu3000-mix-ms': '附吧檯的座位車廂',
 };
 const ENGINE = /^(e\d+|r\d+|ct273|ck124)(-|$)/;

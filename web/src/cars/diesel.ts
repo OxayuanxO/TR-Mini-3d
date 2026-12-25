@@ -1,6 +1,6 @@
 // Diesel railcars: DR1000 on the branch lines and DR3100 sets.
 import { Kit, M, round, tint, type Sec, type V3 } from './kit.ts';
-import { chevrons, cooler, coupler, door, farBogies, gangway, hoses, mirror, pane, plough, side, under } from './gear.ts';
+import { chevrons, cooler, coupler, door, farBogies, gangway, hoses, mirror, pane, plateOf, plough, side, under } from './gear.ts';
 
 const STEEL = tint('#b3b2ac', 0.4), YEL = tint('#f7c416', 0.22), ORG = tint('#f2682a', 0.22), HOOD = tint('#6e665d', 0.12), RIB = tint('#85847e', 0.3), SEC: Sec = { w: 1.43, z0: 1.0, zs: 3.02, zt: 3.58, n: 2.9 };
 /** A cab at the front end (x = h): yellow face with orange edges, dark windows with the headlamps behind the glass. */
@@ -29,7 +29,7 @@ export function railcar(k: Kit, type: 'dr1000' | 'dr3100', part: 'front' | 'mid'
   const leaf = tint('#a5a49e', 0.34), doors = part === 'mid' ? [X(1.3), X(len - 1.85)] : one ? [X(5.9), X(14.2)] : [X(4.9), X(len - 1.85)], win: [number, number][] = one ? [[X(3.2), 0.9], [X(7.8), 1.35], [X(9.6), 1.35], [X(11.3), 1.2], [X(12.7), 0.6], [X(16.2), 1.1]] : Array.from({ length: part === 'mid' ? 9 : 7 }, (_, i): [number, number] => [X((part === 'mid' ? 3.4 : 6.8) + i * 1.65), 1.15]);
   for (const [x, w] of win) pane(k, x, w, 2.2, 2.92, 0.08, { edge: 0.02 });
   for (const x of doors) door(k, x, 0.98, 1.06, 3.06, { m: leaf, win: [0.44, 2.15, 2.9], half: 1.43, r: 0.02, wr: 0.06, seam: M.dark, opens: one ? 'pocket' : 'plug' });
-  if (k.fine) { mirror((s) => { for (const x of part === 'both' ? [X(1.85), X(len - 2.4)] : part === 'front' ? [X(1.85)] : []) k.box(x - 0.2, x + 0.2, s > 0 ? 1.41 : -1.46, s > 0 ? 1.46 : -1.41, 2.05, 2.75, M.dark); }); k.letters(one ? 'DRC1005' : part === 'mid' ? '45DR3166' : '45DR3116', X(10.4), 1.66, 1.44, 0.12, tint('#2a86b8')); }
+  if (k.fine) { mirror((s) => { for (const x of part === 'both' ? [X(1.85), X(len - 2.4)] : part === 'front' ? [X(1.85)] : []) k.box(x - 0.2, x + 0.2, s > 0 ? 1.41 : -1.46, s > 0 ? 1.46 : -1.41, 2.05, 2.75, M.dark); }); plateOf(k, one ? 'DRC1005' : part === 'mid' ? '45DR3166' : '45DR3116', X(10.4), 1.3, 1.44, tint('#2a5fb0'), 0.4, 0.12); }
   // rows of hipped units on the roof
   const ac = (x: number, l: number) => cooler(k, x - l / 2, x + l / 2, 1.05, 3.46, 0.45, HOOD, { dx: 0.35, dy: 0.42, fans: 2 }); ac(X(3.4), 3.4); ac(X(7.4), 3.2); ac(X(13.6), 3.2); ac(X(17.0), 2.6); if (k.fine) { k.rod([X(10.3), -0.5, 3.75], [X(10.3), 0.5, 3.75], 0.16, M.dark, 14); k.box(X(11.3), X(9.6), -0.6, 0.6, 3.5, 3.64, HOOD); }
   under(k, [[-4.6, -2.7, 'g'], [-2.4, -0.4, 'b'], [-0.1, 1.0, 't'], [1.3, 2.9, 'w'], [3.1, 4.5, 'g']], 1.0, tint('#5c5a55', 0.08)); if (k.fine) k.pipe([[-3, 0.5, 0.75], [3, 0.5, 0.75]], 0.09, M.iron, 8);

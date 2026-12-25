@@ -348,8 +348,8 @@ const steep = (e: Edge) => (e.st === 't' ? GRADE : UP), side = (e: Edge) => (e.s
 /** The height a flat stretch allows at `s`. */
 const under = (e: Edge, s: number) => (flats.get(e.id) ?? []).reduce((h, f) => Math.min(h, f.h + Math.max(0, f.s0 - s, s - f.s1) * steep(e)), Infinity);
 /** Works out how far from the ground every end of an edge can be, tunnels below it and the rest above: nothing where the two meet, the height of the bank where a bridge begins, `h` on a flat stretch, and
- *  a little more with every metre from there (`most`); and how high the banks of the bridges around still are there (`bank`). */
-export function settle(list: Flat[]): void {
+ *  a little more with every metre from there (`most`); and how high the banks of the bridges around still are there (`bank`). `raised`: ends of tracks that stand on the bank of another one. */
+export function settle(list: Flat[], raised = new Map<number, number>()): void {
   flats = new Map(); most = { t: new Map(), up: new Map() }; bank = new Map();
   const q = { t: [] as number[], up: [] as number[] }, put = (k: 't' | 'up', n: number, h: number) => { if (h < (most[k].get(n) ?? Infinity) - 0.001) { most[k].set(n, h); q[k].push(n); } }, rise: number[] = [], lift = (n: number, h: number) => { if (h > (bank.get(n) ?? 0) + 0.001) { bank.set(n, h); rise.push(n); } };
   for (const f of list) (flats.get(f.e) ?? flats.set(f.e, []).get(f.e)!).push(f);
@@ -357,6 +357,7 @@ export function settle(list: Flat[]): void {
     const on = s.map((x) => edges[x >> 1]), b = on.find((e) => e.st === 'b'); if (on.every((e) => e.st === on[0].st)) continue;
     if (on.some((e) => e.st === 't')) { put('t', n, mouths.get(n) ?? 0); put('up', n, 0); } else { const x = structure.get(b!.id)!, h = on.some(isRamp) ? 0 : Math.min(x.mouth, x.level); put('up', n, h); lift(n, h); }
   }
+  for (const [n, h] of raised) lift(n, h);
   for (const f of list) { const e = edges[f.e]; put(side(e), e.a, f.h + f.s0 * steep(e)); put(side(e), e.b, f.h + (e.len - f.s1) * steep(e)); }
   for (const k of ['t', 'up'] as const) for (let i = 0; i < q[k].length; i++) for (const s of starts.get(q[k][i])!) { const e = edges[s >> 1]; if (side(e) === k) put(k, endNode(s), most[k].get(q[k][i])! + e.len * steep(e)); }
   for (let i = 0; i < rise.length; i++) for (const s of starts.get(rise[i])!) { const e = edges[s >> 1]; if (e.st === 'g' && !isRamp(e)) lift(endNode(s), bank.get(rise[i])! - e.len * UP); }

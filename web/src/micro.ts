@@ -26,8 +26,9 @@ import { shapeOf } from './pids/which.ts';
 import { legOf, turnsAt, wayOf, type Way } from './way.ts';
 import { endsOf, headlights, type End } from './headlamp.ts';
 import { Decks } from './track/deck.ts';
+import { frame, outside } from './track/hill.ts';
 import { stones, Track } from './track/near.ts';
-import { part } from './track/mid.ts';
+import { on as place, part } from './track/mid.ts';
 import type { Faces, Station } from './station/build.ts';
 import { Trees } from './trees.ts';
 import type { Rolling } from './rolling.ts';
@@ -147,17 +148,17 @@ export class Micro implements CustomLayerInterface {
     const square = (p: number[]) => { const i = Math.floor(p[0] / SQUARE), j = Math.floor(p[1] / SQUARE), k = `${i},${j}`; return squares.get(k) ?? squares.set(k, { x: (i + 0.5) * SQUARE, y: (j + 0.5) * SQUARE, b: new Builder(), w: new Wires() }).get(k)!; };
     const mine = new Set([...z.edges].filter(([id, l]) => !this.owned.has(id) && !z.guests.has(id) && l.len >= 0.1).map(([id]) => id)), track = new Track(z, o, (id) => mine.has(id), true); yield* track.fill((id) => mine.has(id)); const rings = z.f.platforms.map((p) => ({ ring: p.p.map(([lon, lat]) => o.local([mx(lon), my(lat), p.z])), z: p.z })), decks = new Decks(z, track.mids, rings), ground = new Map<string, Builder>();
     const under_ = (p: number[]) => { const k = `${Math.floor(p[0] / SQUARE)},${Math.floor(p[1] / SQUARE)}`; return ground.get(k) ?? ground.set(k, new Builder()).get(k)!; };
-    const own: number[] = []; for (const deep of [false, true]) {
+    const slope = { nose: new Builder(), back: new Builder() }, own: number[] = []; for (const deep of [false, true]) {
       const bed = new Builder(), rail = new Builder(), plat = new Builder();
       for (const [id, l] of z.edges) {
         const e = z.f.edges[id];
         if ((e.t === 't') !== deep || this.owned.has(id) || z.guests.has(id) || l.len < 0.1) continue;
-        this.owned.add(id); own.push(id); lay(z, id, l, o, shell); wires(z, id, l, o, deep ? () => pipe : square);
+        this.owned.add(id); own.push(id); lay(z, id, l, o, shell, (i, s, d, k) => frame(z, track.mids, place(track.mids.of(i), s), i, d, k)); wires(z, id, l, o, deep ? () => pipe : square);
         const ramp = z.roof.get(id)?.find((x) => x[2] === 3), pieces: [number, number, Builder, Builder][] = ramp ? [[0, ramp[0], bed, rail], [ramp[0], ramp[1], low.bed, low.rail], [ramp[1], l.len, bed, rail]] : [[0, l.len, bed, rail]], slab = e.w?.k === 'box';
         for (const [from, to, on, steel] of pieces) if (to - from > 0.05) {
           on.band(part(track.mids.of(id), from, to), slab ? 1.3 : 1.55, 0.06 + (e.c === 'm' ? 0.03 : 0), slab ? '#a3a59f' : BED); track.far(id, from, to, steel);
         }
-        decks.lay(id, under_); if (e.t !== 't') track.farGround(id, bed, BED); yield;
+        decks.lay(id, under_); if (e.t !== 't') track.farGround(id, bed, BED); else outside(z, id, track.mids, slope.nose, slope.back); yield;
       }
       track.farPoints((p) => (z.f.edges[p.t.stem >> 1].t === 't' ? (deep ? rail : null) : deep ? null : z.roof.get(p.t.stem >> 1)?.some((x) => x[2] === 3) ? low.rail : rail));
       if (!patch) for (const p of z.f.platforms) {
@@ -173,7 +174,7 @@ export class Micro implements CustomLayerInterface {
       for (const [k, b] of parts) { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData.k = k; (deep ? under : group).add(m); } yield; }
     }
     const add = (b: Builder, k: Paint, to: Group, mark: object = {}) => { const m = b.mesh(this.solid[k]); if (m) { m.frustumCulled = false; m.userData = { k, ...mark }; to.add(m); } };
-    add(shell.walls, 'wall', under); add(shell.lid, 'lid', under, { inside: true }); add(shell.lamps, 'tube', under); add(shell.ramp, 'wall', group, { keep: true }); add(shell.gate, 'wall', group, { keep: true, inside: true }); add(low.bed, 'bed', group, { keep: true }); add(low.rail, 'rail', group, { keep: true });
+    add(shell.walls, 'wall', under); add(shell.lid, 'lid', under, { inside: true }); add(shell.lamps, 'tube', under); add(shell.ramp, 'wall', group, { keep: true }); add(shell.gate, 'wall', group); add(slope.nose, 'rail', group); add(slope.back, 'rail', group, { outside: true }); add(low.bed, 'bed', group, { keep: true }); add(low.rail, 'rail', group, { keep: true });
     for (const [b, mark] of [[shell.street, 'street'], [shell.hill, 'hill']] as const) { const m = b.mesh(this.street); if (m) { m.frustumCulled = false; m.renderOrder = -40; m.userData = { [mark]: true }; group.add(m); } }
     // Switch tongues: a pointer that swings to the leg that is set.
     const tongues = z.f.switches.map((s): Tongue => { // the pointer is for a view from further off; close by the real tongues move (track/near.ts)
@@ -205,6 +206,7 @@ export class Micro implements CustomLayerInterface {
       const m = b.mesh(this.solid.rail); if (m) { m.frustumCulled = false; m.userData.k = 'rail'; posts.push(m); (deep ? under : group).add(m); }
     }
     if (!patch) for (const r of z.f.over ?? []) { support(z, r, o, square); yield; }
+    if (!patch) decks.stands(under_);
     for (const b of ground.values()) { const m = b.mesh(this.solid.rail); if (m) { m.userData.k = 'rail'; group.add(m); } }
     const line: Drawn['line'] = []; for (const q of squares.values()) { const on: Object3D[] = [], m = q.b.mesh(this.solid.rail), w = q.w.mesh(this.wirePaint); if (m) { m.frustumCulled = false; on.push(m); } if (w) on.push(w); group.add(...on); line.push({ x: q.x, y: q.y, on }); yield; }
     const inner = pipe.w.mesh(this.wirePaint); if (inner) under.add(inner);
@@ -467,7 +469,7 @@ export class Micro implements CustomLayerInterface {
         const eye = d.o.local(sight ? sight.eye : [mx(c.lng), my(c.lat), 0]), size = this.map.getCanvas(), reach = Math.max(70, Math.hypot(size.clientWidth, size.clientHeight) / 2 / this.scale); if (d.track.keep(eye, !close ? -1 : (cab ? 420 : Math.min(420, reach * 1.1)) / Math.sqrt(this.thrift), d.group, d.under)) this.stale = true;
         if (!d.station && !built && d.faces.length && !this.busy) built = this.furnish(d); if (d.station?.keep(eye, zoom < 16.8 && !cab ? -1 : (cab ? 320 : Math.min(320, reach * 1.1)) / Math.sqrt(this.thrift), d.group, d.under)) this.stale = true; }
       // paint comes after everything that can add a piece above: one without would be drawn plain white
-      for (const [g, set] of [[d.group, this.glass && !cab ? this.ghost : this.solid], [d.under, cab ? this.dark : this.glass ? this.solid : this.faint]] as const) for (const o of g.children) if (o instanceof Mesh) { const u = o.userData as { face?: boolean; k?: Paint; keep?: boolean; inside?: boolean; street?: boolean; hill?: boolean }; if (u.k) o.material = u.k === 'roof' && cab ? this.solid.plat : (u.keep ? this.solid : set)[u.k]; if (u.face) o.visible = g === d.under ? cab || this.glass : !this.glass;  if (u.inside) o.visible = cab; if (u.street) o.visible = cab || !this.glass; if (u.hill) o.visible = cab; }
+      for (const [g, set] of [[d.group, this.glass && !cab ? this.ghost : this.solid], [d.under, cab ? this.dark : this.glass ? this.solid : this.faint]] as const) for (const o of g.children) if (o instanceof Mesh) { const u = o.userData as { face?: boolean; k?: Paint; keep?: boolean; inside?: boolean; outside?: boolean; street?: boolean; hill?: boolean }; if (u.k) o.material = u.k === 'roof' && cab ? this.solid.plat : (u.keep ? this.solid : set)[u.k]; if (u.face) o.visible = g === d.under ? cab || this.glass : !this.glass;  if (u.inside) o.visible = cab; if (u.outside) o.visible = !cab; if (u.street) o.visible = cab || !this.glass; if (u.hill) o.visible = cab; }
       if (!d.mesh) continue;
       d.mesh.visible = zoom > 16 && !close;
       if (!d.mesh.visible && !close) continue;

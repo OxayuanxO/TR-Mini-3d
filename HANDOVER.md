@@ -81,7 +81,7 @@ data/           進儲存庫的資料；每個檔的來源見 DATA-LICENSE.md
 npm ci
 npm run data                 # 產生 web/public/data
 npm start                    # http://localhost:8787
-npm run check                # 23 項檢查，逐項執行
+npm run check                # 24 項檢查，逐項執行
 tools/checks.sh              # 同樣的檢查，6 個一起跑，約 1 分鐘；輸出在 local/checks
 npm run build && npm run smoke   # 真的打開瀏覽器操作一遍，約 1 分鐘，需要 Chrome
 ```
@@ -114,7 +114,7 @@ npm run data && npm run check
 
 **TDX 改版**：呼叫都在 `shared/tdx.ts`，網頁與本機伺服器共用。
 
-**加一款車**：`web/src/cars/stock.ts` 登記，`data/formations.json` 的 `sets` 排編組。見 README 的「列車模型」。
+**加一款車**：`web/src/cars/stock.ts` 登記，`data/formations.json` 的 `sets` 排編組，車廂內裝的顏色與座椅在 `web/src/ride/room.ts` 的 `LOOKS`。側面的臺鐵標誌與車號用 `gear.ts` 的 `plateOf`。見 README 的「列車模型」。
 
 ## 七、一定要遵守
 
@@ -131,6 +131,9 @@ npm run data && npm run check
 
 - 車站檔案互相重疊，同一條軌道由最先載入的車站畫（`micro.ts` 的 `owned`）。該站卸載後，由還在的車站補畫（patch）。改這裡要跑 `test-rails` 並實際走一趟長距離。
 - `edges` 是自己的軌道，`more` 是鄰站的軌道，只有形狀，沒有隧道牆。
+- 橋面不是一股一片。同高、相鄰的股道在 `web/src/track/deck.ts` 併成同一片，護欄只立在外側；相鄰車站的軌道（`more`）也要算進去，不然接縫會冒出護欄。改這裡要跑 `test-decks`。
+- 隧道口外的山由 `web/src/track/hill.ts` 畫，形狀是示意。400 公尺以下的短隧道是穿山還是平地上的遮罩，重建路網時由 `pipeline/src/terrain.ts` 依 `raw/hills` 的地勢起伏判斷。這個資料夾不在儲存庫裡，沒有時先執行 `node pipeline/src/hills.ts` 下載，否則短隧道都會當成平地上的。
+- 車站面板的南下、北上由 `web/src/ways.ts` 決定，順行在西部是北上、在東部是南下；`web/src/station/boards.ts` 的站名牌用同一套規則，兩邊要一起改；臺東、南迴線與支線沒有慣用的南北說法，面板改用終點站名。
 - 模型送進顯示卡後，記憶體裡的副本會釋放（`handOver`）。之後還要改的幾何要標 `userData.moves`，例如尖軌。
 - 畫質會自己調整：卡頓時先降解析度，再提早換簡單模型。測量效能要等列車與車站都建好。
 - 手機在背景會收走顯示卡，頁面回來時會自動重新整理，畫面由網址還原。所以新的檢視狀態都要寫進網址。

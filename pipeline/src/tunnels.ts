@@ -1,13 +1,14 @@
 // The space around tracks below the ground: where a tunnel has its walls, where the next track shares it, where a platform begins.
 // TRA's city tunnels are cut and cover: one wide box around all tracks and platforms, with an open ramp in front of each mouth.
 import * as G from './track-graph.ts';
+import { relief } from './terrain.ts';
 type V = G.V;
 
 /** Middle of the track to the wall; tracks nearer to each other than JOIN stand in one space; from COLUMNS apart there are pillars between them. */
 const WALL = 2.7, JOIN = 13.5, COLUMNS = 7, EDGE = 3.2, STEP = 3;
 /** What limits the space on one side: 0 the next track (halfway), 1 a wall, 2 a platform, 3 as 0 with pillars that this track draws. `up`: how much higher the line halfway lies, where the next track is higher or lower. */
 export type Limit = [s: number, d: number, kind: 0 | 1 | 2 | 3, up?: number];
-export interface Space { /** box = cut and cover, arch = through a hill, cover = something short built over the tracks, cut = open ramp. */ k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** Metres along the tunnel at places along the track (see `chainage`). */ c?: [s: number, c: number][]; /** 1 = mouth at the start, 2 = at the end. */ m?: number }
+export interface Space { /** box = cut and cover, arch = through a hill, cover = something short built over the tracks, cut = open ramp. */ k: 'box' | 'arch' | 'cover' | 'cut'; l: Limit[]; r: Limit[]; /** Metres along the tunnel at places along the track (see `chainage`). */ c?: [s: number, c: number][]; /** 1 = mouth at the start, 2 = at the end. */ m?: number; /** A short tunnel through a hill, not under a road or a building. */ u?: 1 }
 export interface Deck { z: number; ring: V[] }
 
 const inside = (e: G.Edge, s: number) => e.st === 't' || G.heightAt(e, s) < -0.4;
@@ -80,7 +81,8 @@ export function space(e: G.Edge, decks: Deck[]): Space | null {
   if (e.len < 0.5) return null;
   if (e.st === 't') {
     const m = [e.a, e.b].reduce((t, n, i) => t + (G.starts.get(n)!.some((x) => G.edges[x >> 1].st !== 't') ? i + 1 : 0), 0);
-    return { k: G.isBox(e) ? 'box' : G.structureLength(e) < 400 ? 'cover' : 'arch', l: limits(e, 0, e.len, 1, decks), r: limits(e, 0, e.len, -1, decks), c: metres(e), ...(m ? { m } : {}) };
+    const k = G.isBox(e) ? 'box' : G.structureLength(e) < 400 ? 'cover' : 'arch', hill = k === 'cover' && Math.max(...e.pts.map((q) => { const [lon, lat] = G.unproj(q); return relief(lon, lat) ?? 0; })) > 20;
+    return { k, ...(hill ? { u: 1 as const } : {}), l: limits(e, 0, e.len, 1, decks), r: limits(e, 0, e.len, -1, decks), c: metres(e), ...(m ? { m } : {}) };
   }
   const on: number[] = []; if (G.isRamp(e)) for (let s = 0, n = Math.ceil(e.len / 5), i = 0; i <= n; i++, s = (e.len * i) / n) if (G.heightAt(e, s) < -0.4) on.push(s);
   return on.length < 2 ? null : { k: 'cut', l: limits(e, on[0], on.at(-1)!, 1, decks), r: limits(e, on[0], on.at(-1)!, -1, decks), c: metres(e) };

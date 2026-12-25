@@ -1,4 +1,5 @@
 // Parts that many vehicles share: bogies, roof gear, underfloor boxes, couplers, gangways, doors and windows.
+import { CREST } from './glyphs.ts';
 import { Kit, M, round, tint, type Leaf, type Paint, type V2, type V3 } from './kit.ts';
 
 export const mirror = (f: (s: 1 | -1) => void) => { f(1); f(-1); };
@@ -117,6 +118,12 @@ export function hoses(k: Kit, x: number, ys: number[], z = 0.95, m: Paint = M.bl
 export function plough(k: Kit, x: number, w: number, z0: number, z1: number, m: Paint, o: { back?: number; lean?: number; dir?: 1 | -1 } = {}) {
   const d = o.dir ?? 1, back = o.back ?? 0.5, lean = o.lean ?? 0.12, p = (a: number, y: number, z: number): V3 => [x + d * a, y, z];
   for (const s of [1, -1]) { k.quad(p(0, 0, z0), p(-back, s * w, z0), p(-back - lean, s * w, z1), p(-lean, 0, z1), m); k.quad(p(-0.05, 0, z0), p(-back - 0.05, s * w, z0), p(-back - lean - 0.05, s * w, z1), p(-lean - 0.05, 0, z1), m); }
+}
+/** Emblem and number of a car on both sides, one above the other as on the real ones. */
+export function plateOf(k: Kit, no: string, x: number, z: number, w: number, m: Paint, d = 0.4, h = 0.13) { if (!k.fine) return; k.letters(CREST, x, z + h * 0.7 + d / 2, w, d, m); if (no) k.letters(no, x, z, w, h, m); }
+/** The TR mark of the company on the front of a car: its middle, height and colour. */
+export function trMark(k: Kit, y: number, z: number, h: number, m: Paint, when?: (c: V3, n: V3) => boolean) {
+  if (!k.fine) return; for (const q of [[[665, 178], [802, 176], [802, 197], [683, 197]], [[802, 176], [815, 179], [827, 191], [802, 197]], [[802, 197], [827, 191], [822, 208], [808, 222], [796, 212]], [[742, 212], [797, 212], [808, 222], [796, 228], [731, 228]], [[737, 228], [768, 228], [804, 265], [775, 265]], [[703, 210], [728, 210], [690, 264], [657, 264]]] as V2[][]) k.paint('F', q.map(([a, b]): V2 => [y + ((a - 742) / 89) * h, z - ((b - 220) / 89) * h]), m, when);
 }
 /** Windscreen wiper lying on the shell, from pivot to tip in the front view. */
 export function wiper(k: Kit, a: V2, b: V2, blade = 0.5, dir: 1 | -1 = 1) {

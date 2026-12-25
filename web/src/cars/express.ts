@@ -1,6 +1,6 @@
 // Limited expresses built as multiple units: EMU3000, TEMU1000 (Taroko) and TEMU2000 (Puyuma).
 import { ease, flow, Kit, M, oval, round, tint, type Paint, type Sec, type V2, type V3 } from './kit.ts';
-import { cooler, door, farBogies, gangway, highVoltage, insulator, lamp, mirror, pane, panes, pantograph, under, wiper } from './gear.ts';
+import { cooler, door, farBogies, gangway, highVoltage, insulator, lamp, mirror, pane, panes, pantograph, plateOf, under, wiper } from './gear.ts';
 
 
 // ---- EMU3000 ---------------------------------------------------------------------------------------------------------
@@ -115,7 +115,7 @@ export function taroko(k: Kit, part: 'ted' | 'tem' | 'tep') {
   // apron under the floor between the bogies
   if (k.lod < 2) mirror((s) => k.quad([-5.3, s * 1.262, 0.955], [5.3, s * 1.262, 0.955], [4.9, s * 1.22, 0.83], [-4.9, s * 1.22, 0.83], W1));
   under(k, part === 'tep' ? [[-4.4, -2.6, 'b'], [-2.3, 1.6, 'g'], [1.9, 3.0, 't'], [3.2, 4.4, 'b']] : part === 'tem' ? [[-4.5, -2.6, 't'], [-2.3, -0.4, 'b'], [0, 4.4, 'g']] : [[-4.5, -2.2, 'b'], [-1.9, 0.6, 'b'], [0.9, 2.3, 't'], [2.6, 4.4, 'b']], 0.86, tint('#6f665c', 0.08), 1.16, 0.3);
-  if (k.fine) k.letters({ ted: '40TED1012', tem: '40TEM1023', tep: '45TEP1011' }[part], 0.4, 1.14, wide1(1.14) + 0.01, 0.1, M.dark);
+  if (k.fine) plateOf(k, { ted: '40TED1012', tem: '40TEM1023', tep: '45TEP1011' }[part], 0.4, 1.12, wide1(1.3) + 0.012, M.dark, 0.34, 0.1);
   gangway(k, -h, -1, 3.0); if (!head) gangway(k, h, 1, 3.0); if (k.lod) farBogies(k, head ? [6.6, -7.4] : [7.1, -7.1]);
 }
 
@@ -169,6 +169,6 @@ export function puyuma(k: Kit, part: 'ted' | 'tem' | 'tep') {
   };
   if (part === 'tep') { hump(L(10.2), 3.5); hump(L(14.0), 3.5); pantograph(k, L(4.3), 3.55, 1); highVoltage(k, L(1.6), L(2.9), 3.53, 0.3, 3); if (k.lod < 2) k.box(L(0.5), L(1.4), -0.6, 0.6, 3.5, 3.95, M.grey); insulator(k, L(2.2), -0.5, 3.53, 0.4); } else { for (const x of head ? [T(9.5), T(13.1), T(16.9)] : [L(4.6), L(10.2), L(15.8)]) hump(x, 3.4); }
   under(k, part === 'tep' ? [[-4.3, -1.8, 'g'], [-1.5, 1.6, 'g'], [1.9, 2.9, 't'], [3.1, 4.4, 'b']] : part === 'tem' ? [[-4.5, -2.4, 'b'], [-2.1, -0.9, 't'], [-0.6, 2.4, 'g'], [2.7, 4.4, 'b']] : [[-4.5, -2.6, 'b'], [-2.3, -0.2, 'b'], [0.1, 1.5, 't'], [1.8, 4.3, 'b']], 0.92, tint('#6f665c', 0.08), 1.2, 0.3);
-  if (k.fine) k.letters({ ted: '40TED2028', tem: '40TEMB2011', tep: '45TEP2031' }[part], gap, 1.17, 1.43, 0.11, M.dark);
+  if (k.fine) plateOf(k, { ted: '40TED2028', tem: '40TEMB2011', tep: '45TEP2031' }[part], gap, 1.13, 1.435, tint('#1f3a78', 0.2), 0.34, 0.11);
   gangway(k, -h, -1, 3.1); if (!head) gangway(k, h, 1, 3.1); if (k.lod) farBogies(k, head ? [6.5, -7.6] : [7.2, -7.2]);
 }

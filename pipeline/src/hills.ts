@@ -2,19 +2,11 @@
 // three quarters of all that a first visit had to load. Each tile has at most 256 heights, a few metres apart, written as
 // PNG with a palette of the same terrarium colours, so the map reads them like the originals. The sea floor counts as sea. Run once: node pipeline/src/hills.ts
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 import { HILLS } from '../../shared/hills.ts';
+import { heights, paeth } from './terrain.ts';
 
 const root = new URL('../../', import.meta.url).pathname, raw = `${root}raw/hills/`, out = `${root}web/public/hills/`; mkdirSync(raw, { recursive: true });
-const paeth = (a: number, b: number, c: number) => { const p = a + b - c, x = Math.abs(p - a), y = Math.abs(p - b), z = Math.abs(p - c); return x <= y && x <= z ? a : y <= z ? b : c; };
-/** Heights in a terrarium PNG (8 bits, RGB or RGBA). */
-function heights(png: Buffer): Float64Array {
-  const w = png.readUInt32BE(16), h = png.readUInt32BE(20), n = png[25] === 6 ? 4 : 3; if (png[24] !== 8 || (png[25] !== 2 && png[25] !== 6) || png[28]) throw new Error('not a plain RGB PNG');
-  const parts: Buffer[] = []; for (let at = 8; at < png.length;) { const len = png.readUInt32BE(at); if (png.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + len)); at += len + 12; }
-  const d = inflateSync(Buffer.concat(parts)), px = new Uint8Array(w * h * n), row = w * n, e = new Float64Array(w * h);
-  for (let y = 0; y < h; y++) { const f = d[y * (row + 1)]; for (let x = 0; x < row; x++) { const i = y * row + x, a = x >= n ? px[i - n] : 0, b = y ? px[i - row] : 0, c = x >= n && y ? px[i - row - n] : 0; px[i] = d[y * (row + 1) + 1 + x] + (f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : f === 4 ? paeth(a, b, c) : 0); } }
-  for (let i = 0; i < e.length; i++) e[i] = px[i * n] * 256 + px[i * n + 1] + px[i * n + 2] / 256 - 32768; return e;
-}
 const chunk = (kind: string, body: Buffer) => { const b = Buffer.alloc(body.length + 12); b.writeUInt32BE(body.length, 0); b.write(kind, 4, 'latin1'); body.copy(b, 8); b.writeUInt32BE(crc32(b.subarray(4, body.length + 8)), body.length + 8); return b; };
 function packed(e: Float64Array, least: number): Buffer {
   let top = 0; for (const h of e) top = Math.max(top, h); const step = Math.max(least, Math.ceil(top / 255)), w = Math.sqrt(e.length), idx = Uint8Array.from(e, (h) => (h <= 0 ? 0 : Math.max(1, Math.round(h / step)))); // the lowest land stays above the sea

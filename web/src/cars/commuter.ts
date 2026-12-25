@@ -1,6 +1,6 @@
 // Commuter trains: EMU500 and 600, EMU700, EMU800, EMU900, and the two tourist sets rebuilt from EMU500 (Shanlan and Haifeng).
 import { ease, flow, Kit, M, oval, round, tint, type Paint, type Sec, type V2, type V3 } from './kit.ts';
-import { chevrons, cooler, coupler, door, farBogies, gangway, highVoltage, hoses, lamp, mirror, pane, pantograph, roofRibs, side, under, wiper } from './gear.ts';
+import { chevrons, cooler, coupler, door, farBogies, gangway, highVoltage, hoses, lamp, mirror, pane, pantograph, plateOf, roofRibs, side, trMark, under, wiper } from './gear.ts';
 
 const STEEL = tint('#b4b5b2', 0.42), LEAF = tint('#a9aaa8', 0.36), RUST = tint('#8c7c6e', 0.1), YEL = tint('#f0c21c', 0.18), BOX = tint('#6f6a64', 0.08), LIT = tint('#1f2529', 0.35);
 export type Unit = 'front' | 'mid' | 'pan' | 'trail';
@@ -28,7 +28,7 @@ export function emu500(k: Kit, part: Unit, o: { no?: string; kind?: '500' | '600
     mirror((s) => { if (k.fine) k.paint('F', side(round(0.56, 1.3, 2.15, 3.0, 0.12, 3), s), M.rubber); k.paint('F', side(round(0.6, 1.26, 2.19, 2.96, 0.09, 3), s), M.cab); wiper(k, [s * 0.92, 3.04], [s * 0.72, 2.5], 0.45); lamp(k, s * 0.76, 1.64, 0.095, 'w', { rim: M.bright, out: 0.05 }); if (k.lod < 2) { k.rod([h - 0.04, s * 1.06, 1.64], [h + 0.05, s * 1.06, 1.64], 0.17, B5, 18); k.rod([h, s * 1.06, 1.64], [h + 0.06, s * 1.06, 1.64], 0.08, M.tail, 12); } hoses(k, h + 0.05, [s * 0.72], 1.25); hoses(k, h + 0.02, [s * 0.36, s * 0.48], 0.86); if (k.fine) { k.pipe([[h + 0.02, s * 1.37, 1.3], [h + 0.05, s * 1.37, 1.34], [h + 0.05, s * 1.37, 1.74], [h + 0.02, s * 1.37, 1.78]], 0.012, M.dark, 4); k.paint('F', side(round(0.64, 0.78, 3.09, 3.28, 0.01, 1), s), YEL); } });
     if (k.fine) { k.paint('F', round(0.86, 1.16, 3.1, 3.23, 0.06), M.black); k.paint('F', round(0.875, 1.145, 3.115, 3.215, 0.05), M.white); k.sign('區間車', 1.01, 3.165, 0.1, M.black); k.sign(o.no ?? 'EMC515', -0.93, 2.87, 0.1, M.red); }
     // gangway portal with the blue door inside it
-    const f = tint('#7d7268', 0.12), d = six ? 0.3 : 0.42, x1 = h + d;
+    const f = tint('#aeb1b0', 0.38), d = six ? 0.3 : 0.42, x1 = h + d;
     if (k.lod < 2) {
       mirror((s) => k.plate(side([[0.44, 1.02], [0.6, 1.02], [0.6, 3.2], [0.44, 3.2]], s), h - 0.02, x1, f)); k.plate([[-0.6, 3.2], [0.6, 3.2], [0.5, 3.36], [-0.5, 3.36]], h - 0.02, x1, f); k.box(h - 0.02, x1, -0.75, 0.75, 1.0, 1.1, f); const q = h + 0.05; k.box(h - 0.02, q, -0.44, 0.44, 1.1, 3.2, B5);
       k.poly(round(-0.21, 0.21, 2.2, 2.96, 0.16, k.fine ? 4 : 1).map((p): V3 => [q + 0.012, ...p]), M.rubber); k.poly(round(-0.17, 0.17, 2.24, 2.92, 0.13, k.fine ? 4 : 1).map((p): V3 => [q + 0.018, ...p]), M.glass); k.quad([q + 0.012, -0.34, 1.68], [q + 0.012, 0.34, 1.68], [q + 0.012, 0.34, 2.1], [q + 0.012, -0.34, 2.1], W5); if (k.fine) k.poly(oval(0, 1.94, 0.2, 0.09, 14).map((p): V3 => [q + 0.018, ...p]), B5);
@@ -43,7 +43,7 @@ export function emu500(k: Kit, part: Unit, o: { no?: string; kind?: '500' | '600
   roof(k, h, 3.62, RUST, front ? h - 0.8 : h); const ac = (x: number) => cooler(k, x - 2.2, x + 2.2, 1.14, 3.5, 0.44, RUST, { dx: 0.5, dy: 0.42, fans: 3 });
   if (part === 'pan') { pantograph(k, X(3.2), 3.62, 1); highVoltage(k, X(5.6), X(7.4), 3.6, 0.45, 4); if (k.lod < 2) { k.box(X(1.5), X(0.5), -0.5, 0.5, 3.58, 3.98, RUST); k.box(X(7), X(5.8), -0.8, -0.1, 3.58, 3.88, M.grey); } ac(X(10.6)); ac(X(15.8)); } else { ac(X(front ? 4.0 : 4.6)); ac(X(15.2)); }
   under(k, part === 'front' ? [[-4.6, -2.9, 'b'], [-2.6, -1.5, 't'], [-1.2, 1.7, 'g'], [2.0, 3.0, 'w'], [3.2, 4.5, 'b']] : part === 'pan' ? [[-4.6, -1.2, 'g'], [-0.9, 2.2, 'g'], [2.5, 4.4, 'b']] : [[-4.5, -2.8, 'b'], [-2.4, -0.5, 'b'], [-0.2, 1.2, 't'], [1.6, 4.2, 'g']], 0.98, BOX);
-  if (k.fine) k.letters({ front: '45EMC515', mid: '45EM515', pan: '45EP515', trail: '40ET515' }[part], X(11.2), 1.82, 1.445, 0.1, B5);
+  if (k.fine) plateOf(k, { front: '45EMC515', mid: '45EM515', pan: '45EP515', trail: '40ET515' }[part], X(11.2), 1.27, 1.445, B5, 0.4, 0.12);
   gangway(k, -h, -1, 3.1); if (!front) gangway(k, h, 1, 3.1); if (k.lod) farBogies(k, [6.9, -6.9]);
 }
 
@@ -68,7 +68,7 @@ export function seaAndMist(k: Kit, part: Unit, which: 'haifeng' | 'shanlan', sha
 }
 
 // ---- EMU700 ------------------------------------------------------------------------------------------------------------
-const B7 = tint('#1c46b8', 0.3), O7 = tint('#f39a2c', 0.24), G7 = tint('#b9b4aa', 0.34), SEC7: Sec = { w: 1.45, z0: 0.95, zs: 3.05, zt: 3.6, n: 3.2, ws: 1.41, zb: 1.25 };
+const B7 = tint('#1c46b8', 0.3), O7 = tint('#f39a2c', 0.24), G7 = tint('#b3b3ae', 0.38), SEC7: Sec = { w: 1.45, z0: 0.95, zs: 3.05, zt: 3.6, n: 3.2, ws: 1.41, zb: 1.25 };
 export function emu700(k: Kit, part: Unit) {
   const front = part === 'front', len = front ? 20.741 : 20.3, h = len / 2 - 0.27, tip = len / 2 - 0.05, X = (d: number) => (front ? tip : h) - d, top = front ? tip : h;
   k.body({ back: -h, front: top, sec: SEC7, m: G7, end: G7, roof: tint('#9a948a', 0.14), cuts: [0.5], chin: 0.95, crease: 26,
@@ -92,7 +92,7 @@ export function emu700(k: Kit, part: Unit) {
   roof(k, h, 3.6, RUST, front ? h - 0.6 : h); const ac = (x: number) => cooler(k, x - 2.1, x + 2.1, 1.16, 3.48, 0.42, RUST, { dx: 0.35, dy: 0.45, fans: 3 });
   if (part === 'pan') { pantograph(k, X(3.4), 3.6, -1); highVoltage(k, X(0.6), X(1.9), 3.58, -0.4, 3); highVoltage(k, X(5.2), X(6.4), 3.58, 0.4, 3); if (k.lod < 2) k.box(X(1.4), X(0.5), 0, 0.8, 3.56, 3.95, M.dark); ac(X(9.8)); ac(X(15.9)); } else { ac(X(4.4)); ac(X(15.6)); }
   under(k, part === 'front' ? [[-4.4, -2.6, 'g'], [-2.3, -1.2, 't'], [-0.9, 1.5, 'g'], [1.8, 4.2, 'b']] : part === 'pan' ? [[-4.5, -1.6, 'g'], [-1.2, 1.4, 'g'], [1.8, 4.2, 'b']] : [[-4.5, -2.6, 'b'], [-2.3, -0.2, 'b'], [0.2, 1.4, 't'], [1.8, 4.2, 'g']], 0.95, BOX);
-  if (k.fine) k.letters({ front: '45EMC727', mid: '45EM727', pan: '45EP727', trail: '40ET727' }[part], at[1] - 1.5, 1.35, 1.452, 0.1, M.dark);
+  if (k.fine) plateOf(k, { front: '45EMC727', mid: '45EM727', pan: '45EP727', trail: '40ET727' }[part], at[1] - 1.5, 1.14, 1.452, tint('#27408f', 0.2), 0.38, 0.13);
   gangway(k, -h, -1, 3.1); if (!front) gangway(k, h, 1, 3.1); if (k.lod) farBogies(k, [6.9, -6.9]);
 }
 
@@ -121,36 +121,57 @@ export function emu800(k: Kit, part: Unit, o: { blue?: boolean; body?: Paint } =
   if (!front) roof(k, h, 3.6, RUST); const A = tint('#9a8f84', 0.14), ac = (x: number) => cooler(k, x - 2.3, x + 2.3, 1.1, 3.5, 0.42, A, { dx: 0.4, dy: 0.34, fans: 3 });
   if (part === 'pan') { pantograph(k, X(3.4), 3.6, -1); highVoltage(k, X(0.7), X(1.9), 3.58, -0.4, 3); highVoltage(k, X(5.2), X(6.6), 3.58, 0.4, 3); if (k.lod < 2) k.box(X(1.5), X(0.6), 0, 0.8, 3.56, 3.94, M.grey); ac(X(10.0)); ac(X(16.0)); } else { ac(front ? X(5.4) : X(4.8)); ac(X(15.6)); }
   under(k, part === 'front' ? [[-4.4, -2.2, 'b'], [-1.9, -0.8, 't'], [-0.4, 2.0, 'b'], [2.3, 4.2, 'b']] : part === 'pan' ? [[-4.5, -1.6, 'g'], [-1.2, 1.4, 'g'], [1.8, 4.2, 'b']] : [[-4.5, -2.0, 'g'], [-1.6, 1.0, 'b'], [1.4, 2.4, 't'], [2.8, 4.3, 'b']], 0.95, BOX);
-  if (k.fine) k.letters({ front: '40ED', mid: '45EM', pan: '45EP', trail: '40ET' }[part] + (o.blue ? '812' : '882'), at[1] - 1.5, 1.35, 1.452, 0.1, M.dark);
+  plateOf(k, { front: '40ED', mid: '45EM', pan: '45EP', trail: '40ET' }[part] + (o.blue ? '812' : '882'), at[1] - 1.5, 1.14, 1.452, tint('#27408f', 0.2), 0.36, 0.12);
   gangway(k, -h, -1, 3.1); if (!front) gangway(k, h, 1, 3.1); if (k.lod) farBogies(k, front ? [6.5, -7.1] : [6.9, -6.9]);
 }
 
 // ---- EMU900 ------------------------------------------------------------------------------------------------------------
-const S9 = tint('#d3d6d8', 0.4), NOSEW = tint('#dde1e5', 0.5), G9 = tint('#6fd32c', 0.26), MASK9 = tint('#12171b', 0.6), SEC9: Sec = { w: 1.45, z0: 0.95, zs: 2.95, zt: 3.6, n: 3, ws: 1.42, zb: 1.35 };
-const NOSE9: number[][] = [[0, 0.5, 1.12, 1.6, 1.82, 2.5, 0.42, 1.25], [0.02, 0.72, 1.02, 1.65, 1.92, 2.6, 0.62, 1.24], [0.07, 0.9, 0.86, 1.73, 2.06, 2.7, 0.78, 1.22], [0.16, 1.04, 0.7, 1.85, 2.24, 2.7, 0.9, 1.2], [0.32, 1.17, 0.56, 2.02, 2.5, 2.8, 1.02, 1.2], [0.55, 1.27, 0.47, 2.22, 2.8, 2.8, 1.13, 1.21], [0.85, 1.35, 0.43, 2.44, 3.09, 2.9, 1.22, 1.24], [1.2, 1.4, 0.43, 2.64, 3.31, 3, 1.3, 1.27], [1.6, 1.43, 0.48, 2.78, 3.46, 3, 1.35, 1.3], [1.95, 1.443, 0.7, 2.87, 3.54, 3, 1.39, 1.33], [2.25, 1.448, 0.95, 2.92, 3.58, 3, 1.41, 1.34], [2.7, 1.45, 0.95, 2.95, 3.6, 3, 1.42, 1.35]];
+const S9 = tint('#a0a3a5', 0.44), NOSEW = tint('#b3b8bc', 0.52), G9 = tint('#6fd32c', 0.26), FRIT9 = tint('#14181c', 0.6), CAP9 = tint('#29313a', 0.66), LENS9 = tint('#0e1114', 0.72), GAP9 = tint('#5d646b', 0.3), SEC9: Sec = { w: 1.45, z0: 0.95, zs: 2.95, zt: 3.6, n: 3, ws: 1.42, zb: 1.35 };
+// Measured from photographs of sets in service (2022 to 2026), front, side and three quarter views, scaled by the width of the body and the places of the doors.
+const NOSE9: number[][] = [[0, 0.44, 1.2, 1.5, 1.84, 2.2, 0.36, 1.34], [0.02, 0.6, 1.08, 1.52, 1.95, 2.2, 0.5, 1.3], [0.07, 0.74, 0.92, 1.56, 2.08, 2.2, 0.64, 1.26], [0.15, 0.86, 0.72, 1.62, 2.24, 2.2, 0.77, 1.22], [0.28, 0.99, 0.55, 1.72, 2.46, 2.2, 0.89, 1.2], [0.45, 1.1, 0.48, 1.85, 2.76, 2.2, 0.98, 1.2], [0.67, 1.215, 0.46, 2.02, 3.08, 2.2, 1.06, 1.2], [0.9, 1.305, 0.455, 2.22, 3.32, 2.25, 1.11, 1.2], [1.15, 1.37, 0.455, 2.44, 3.46, 2.35, 1.16, 1.22], [1.5, 1.42, 0.47, 2.68, 3.55, 2.55, 1.23, 1.25], [1.75, 1.44, 0.63, 2.82, 3.58, 2.75, 1.32, 1.3], [2.1, 1.45, 0.95, 2.95, 3.6, 3, 1.42, 1.35]];
 export function emu900(k: Kit, part: Unit) {
   const front = part === 'front', len = front ? 21.58 : 20.3, h = len / 2 - 0.27, tip = len / 2 - 0.08, X = (d: number) => (front ? tip : h) - d, top = front ? tip : h;
-  k.body({ back: -h, front: top, sec: SEC9, m: S9, end: S9, roof: tint('#b4b9bd', 0.24), cuts: [0.5], chin: 1.4, crease: 34, nose: front ? NOSE9 : undefined });
-  if (front) { k.fill((c) => c[0] > X(2.7), NOSEW); k.rect('S', X(2.715), X(2.7), 0.9, 3.6, M.grey); }
-  k.rect('S', -h, front ? X(2.0) : h, 1.5, 1.86, G9);
+  k.body({ back: -h, front: top, sec: SEC9, m: S9, end: S9, roof: tint('#9b9fa2', 0.24), cuts: [0.5], chin: 1.4, crease: 34, nose: front ? NOSE9 : undefined });
+  if (front) { k.fill((c) => c[0] > X(2.1), NOSEW); k.rect('S', X(2.112), X(2.1), 0.9, 3.6, M.grey); }
+  k.rect('S', -h, front ? X(1.7) : h, 1.46, 1.8, G9);
   if (front) {
-    const f = (c: V3, n: V3) => n[0] > 0.08 && c[0] > X(1.7), glass = tint('#2a373f', 0.95, 0.12), band: [number, number, number][] = [[2.05, 1.5, 1.86], [1.6, 1.5, 1.87], [1.2, 1.51, 1.9], [0.8, 1.56, 1.96], [0.45, 1.66, 2.05], [0.2, 1.8, 2.12]]; k.band('S', band.map(([d, z]) => [X(d), z]), band.map(([d, , z]) => [X(d), z]), G9);
-    // black face: an upper rounded screen and a wider mask below it
-    k.paint('F', ease([[-0.98, 2.02], [0.98, 2.02], [1.24, 2.72], [1.06, 3.4], [-1.06, 3.4], [-1.24, 2.72]], [0.05, 0.05, 0.3, 0.3, 0.3, 0.3], 6), MASK9, f); k.paint('F', ease([[-0.74, 1.22], [0.74, 1.22], [1.12, 1.72], [1.2, 2.2], [1.0, 2.26], [-1.0, 2.26], [-1.2, 2.2], [-1.12, 1.72]], [0.25, 0.25, 0.2, 0.02, 0.05, 0.05, 0.02, 0.2], 5), MASK9, f);
-    k.paint('F', ease([[-0.86, 2.2], [0.86, 2.2], [1.1, 2.72], [1.0, 3.06], [-1.0, 3.06], [-1.1, 2.72]], [0.1, 0.1, 0.2, 0.12, 0.12, 0.2], 5), glass, f);
-    const bar = flow([[-0.66, 1.46], [-0.35, 1.365], [0, 1.335], [0.35, 1.365], [0.66, 1.46]] as V2[], k.fine ? 4 : 1); k.band('F', bar, bar.map(([y, z]) => [y * 1.05, z + 0.12]), M.both, f); if (k.fine) { k.sign('區間車', 0, 3.2, 0.16, tint('#38f06a', 0.1, 1.6)); wiper(k, [-0.12, 2.14], [-0.66, 2.36], 0.65); wiper(k, [0.62, 2.14], [0.08, 2.36], 0.65); k.sign('ED9011', -0.62, 2.96, 0.08, M.white); }
-    mirror((s) => { lamp(k, s * 0.68, 3.2, 0.085, 'w', { rim: M.dark }); lamp(k, s * 0.93, 1.95, 0.065, 'w', { rim: M.dark }); lamp(k, s * 0.84, 1.72, 0.055, 'r', { rim: M.dark }); if (k.fine) lamp(k, s * 0.76, 1.83, 0.035, 'o', { rim: M.dark }); });
-    // open mouth with the coupler
-    k.paint('F', ease([[-0.6, 0.3], [0.6, 0.3], [0.62, 0.95], [0.5, 1.12], [-0.5, 1.12], [-0.62, 0.95]], [0, 0, 0.1, 0.1, 0.1, 0.1]), M.black, (c) => c[0] > X(1.0)); if (k.lod < 2) { k.box(X(1.4), X(0.5), -0.72, 0.72, 0.16, 0.45, M.dark); coupler(k, X(0.28), 1, 0.45, 0.85); hoses(k, X(0.35), [-0.36, 0.36], 0.72); }
-    if (k.fine) k.stroke('S', [[X(2.3), 0.955], [X(1.1), 0.95], [X(0.4), 0.94]], 0.012, M.grey);
-    pane(k, X(2.2), 0.42, 2.06, 2.86, 0.19, { frame: M.black }); door(k, X(3.2), 0.66, 1.05, 3.0, { m: S9, win: [0.3, 2.0, 2.85], half: 1.45, r: 0.04, wr: 0.06, seam: M.dark });
+    const f = (c: V3, n: V3) => n[0] > 0.05 && c[0] > X(1.6), both = (p: V2[]): V2[] => [...p, ...p.map(([y, z]): V2 => [-y, z]).reverse()];
+    // the green belt swings up and ends at the lamps
+    const belt: [number, number, number][] = [[1.72, 1.46, 1.8], [1.4, 1.455, 1.81], [1.1, 1.46, 1.86], [0.86, 1.48, 1.95], [0.66, 1.52, 2.05], [0.48, 1.58, 2.08], [0.3, 1.66, 2.08]]; k.band('S', belt.map(([d, z]) => [X(d), z]), belt.map(([d, , z]) => [X(d), z]), G9);
+    // the face: a windscreen in a black surround, a dark cap below it, two slanting lamp glasses and the light bar
+    const n = k.fine ? 5 : 2, edge = (o: number): V2[] => ease(both([[0.98 + o, 2.17 - o], [1.05 + o, 2.4], [1.15 + o, 2.88], [1.07 + o, 3.24 + o * 0.6], [0.76 + o * 0.6, 3.47 + o]]), [0.03, 0.2, 0.22, 0.2, 0.2, 0.2, 0.2, 0.22, 0.2, 0.03], n), glass = tint('#3a4851', 0.95, 0.1);
+    k.paint('F', edge(0), FRIT9, f); k.paint('F', ease(both([[0.9, 2.24], [0.98, 2.46], [1.05, 2.82], [1.0, 3.07]]), [0.05, 0.15, 0.15, 0.08, 0.08, 0.15, 0.15, 0.05], n), glass, f);
+    k.paint('F', ease(both([[0.62, 1.52], [1.0, 2.19]]), 0.03, 2), CAP9, f); if (k.fine) k.stroke('F', [[-1.0, 2.19], [1.0, 2.19]], 0.016, M.black, f);
+    mirror((s) => {
+      const lens = (g: number): V2[] => ([[1.0 - g * 0.4, 2.215 + g], [1.215 + g, 2.02 + g * 0.3], [1.13 + g, 1.74], [0.99 + g, 1.5], [0.82 + g * 0.3, 1.335 - g], [0.62 - g * 0.4, 1.545 - g * 0.6]] as V2[]).map(([y, z]) => [s * y, z]);
+      if (k.fine) k.paint('F', ease(lens(0.016), 0.04, 3), GAP9, f); k.paint('F', ease(lens(0), 0.04, 3), LENS9, f);
+    });
+    const low: V2[] = flow([[-0.78, 1.345], [-0.4, 1.255], [0, 1.23], [0.4, 1.255], [0.78, 1.345]] as V2[], k.fine ? 4 : 1), high: V2[] = flow([[-0.64, 1.6], [-0.33, 1.53], [0, 1.505], [0.33, 1.53], [0.64, 1.6]] as V2[], k.fine ? 4 : 1);
+    if (k.fine) k.band('F', low.map(([y, z]) => [y * 1.015, z - 0.014]), high.map(([y, z]) => [y * 1.015, z + 0.014]), GAP9, f); k.band('F', low, high, LENS9, f);
+    const bar = flow([[-0.665, 1.4], [-0.33, 1.335], [0, 1.315], [0.33, 1.335], [0.665, 1.4]] as V2[], k.fine ? 4 : 1); k.band('F', bar, bar.map(([y, z]) => [y * 0.965, z + 0.128 - 0.01 * Math.abs(y)]), M.both, f);
+    mirror((s) => { lamp(k, s * 0.73, 3.27, 0.105, 'w', { rim: M.dark }); lamp(k, s * 0.955, 1.885, 0.088, 'w', { rim: tint('#7d858b', 0.7) }); lamp(k, s * 0.8, 1.635, 0.088, 'w', { rim: tint('#7d858b', 0.7) }); });
+    if (k.fine) {
+      k.rect('F', -0.49, 0.49, 3.12, 3.42, tint('#30383d', 0.5), 0.02, f); k.sign('區間車', 0, 3.27, 0.22, tint('#38f06a', 0.1, 1.6), 1, 0.02); k.rect('F', -1.0, -0.44, 2.955, 3.075, M.white, 0.012, f); k.sign('ED9011', -0.72, 3.015, 0.125, M.black, 1, 0.016); trMark(k, 0.04, 1.915, 0.19, tint('#c3c8cc', 0.6), f);
+      wiper(k, [0.04, 2.1], [-0.72, 2.31], 0.85); wiper(k, [0.76, 2.07], [-0.02, 2.33], 0.85); k.stroke('S', [[X(2.1), 0.93], [X(1.2), 0.92], [X(0.3), 0.9]], 0.012, M.grey);
+    }
+    // the mouth is open: the coupler sits in it, a plate below keeps things off the track
+    const mouth = ease([[-0.92, 0.3], [0.92, 0.3], [0.74, 0.92], [0.67, 1.12], [-0.67, 1.12], [-0.74, 0.92]], [0, 0, 0.12, 0.1, 0.1, 0.12], n);
+    if (k.lod === 2) k.paint('F', mouth, M.black, (c) => c[0] > X(1.0)); else {
+      const rim = mouth.filter(([, z]) => z > 0.31), face = rim.map(([y, z]) => k.hit(y, z)), cut = tint('#010203', 0), deep = X(1.15); k.paint('F', mouth, cut, (c) => c[0] > X(1.0)); k.rect('U', X(1.15), X(-0.2), -0.88, 0.88, cut); k.tris = k.tris.filter((t) => t.m !== cut);
+      const pts = [[0.875, 0.47, k.hit(0.93, 0.5) || X(0.6)], ...rim.map(([y, z], i) => [y, z, face[i] || X(0.4)]), [-0.875, 0.47, k.hit(-0.93, 0.5) || X(0.6)]];
+      for (let i = 0; i + 1 < pts.length; i++) { const [y, z, x] = pts[i], [v, w, u] = pts[i + 1]; k.quad([x, y, z], [deep, y, z], [deep, v, w], [u, v, w], M.under); }
+      k.box(deep - 0.05, deep, -0.95, 0.95, 0.4, 1.16, M.black); k.box(X(0.72), X(0.62), -0.66, 0.66, 0.93, 1.1, tint('#6d6a63', 0.12)); mirror((s) => k.box(X(0.6), X(0.4), s > 0 ? 0.32 : -0.44, s > 0 ? 0.44 : -0.32, 0.72, 0.9, M.iron));
+      coupler(k, X(0.32), 1, 0.45, 0.8); hoses(k, X(0.42), [-0.4, 0.4], 0.72); k.hip(X(0.95), X(0.88), -1.04, 1.04, 0.1, 0.44, 0, 0, tint('#6f6c66', 0.1));
+      mirror((s) => k.hip(X(1.95), X(1.5), s > 0 ? 0.5 : -0.94, s > 0 ? 0.94 : -0.5, 3.45, 3.615, 0.05, 0.05, tint('#8d8a84', 0.12))); k.rod([X(1.6), 0, 3.52], [X(1.6), 0, 3.74], 0.035, M.dark, 6, 0.02);
+    }
+    pane(k, X(2.72), 0.42, 2.08, 2.98, 0.2, { frame: M.black }); door(k, X(3.42), 0.64, 1.15, 3.0, { m: S9, win: [0.32, 2.08, 2.9], half: 1.45, r: 0.04, wr: 0.1, seam: M.dark }); if (k.fine) for (const x of [X(3.0), X(3.86)]) mirror((s) => k.pipe([[x, s * 1.45, 2.7], [x, s * 1.5, 2.66], [x, s * 1.5, 1.42], [x, s * 1.45, 1.38]], 0.014, M.steel, 4));
   }
   const at = front ? [X(5.85), X(11.5), X(17.1)] : [X(4.2), X(10.15), X(16.1)];
-  openings(k, { doors: at, w: 1.35, z0: 1.05, z1: 3.02, win: front ? [[X(7.9), 1.1], [X(9.35), 1.1], [X(13.6), 1.1], [X(15.0), 1.1], [X(19.3), 0.95]] : [[X(1.95), part === 'pan' ? 1.1 : 1.35], [X(6.4), 1.15], [X(7.85), 1.15], [X(12.35), 1.1], [X(13.8), 1.1], [X(18.5), 0.5]], wz: [2.14, 2.84], r: 0.17, leaf: tint('#b9bcbd', 0.36), top: M.pale, half: 1.45, frame: M.black, dz: [1.9, 2.8] });
+  openings(k, { doors: at, w: 1.35, z0: 1.05, z1: 3.02, win: front ? [[X(7.9), 1.1], [X(9.35), 1.1], [X(13.6), 1.1], [X(15.0), 1.1], [X(19.3), 0.95]] : [[X(1.95), part === 'pan' ? 1.1 : 1.35], [X(6.4), 1.15], [X(7.85), 1.15], [X(12.35), 1.1], [X(13.8), 1.1], [X(18.5), 0.5]], wz: [2.14, 2.84], r: 0.17, leaf: tint('#b4b8ba', 0.42), top: M.steel, half: 1.45, frame: M.black, dz: [1.9, 2.8] });
   if (k.fine) for (const x of [at[0] - 2.2, at[1] - 2.3]) { k.rect('S', x - 0.42, x + 0.42, 2.98, 3.14, LIT, 0.05); k.letters('區間車', x, 3.06, 1.44, 0.1, M.led); }
-  const A = tint('#dfe2e4', 0.24), ac = (x: number) => { cooler(k, x - 2.1, x + 2.1, 1.0, 3.5, 0.42, A, { dx: 0.4, dy: 0.28, fans: 3 }); if (k.fine) k.box(x - 1.2, x + 1.2, -0.92, 0.92, 3.55, 3.8, M.dark); };
-  roof(k, h, 3.6, M.grey, front ? X(2.8) : h); if (part === 'pan') { pantograph(k, X(3.2), 3.6, -1); highVoltage(k, X(0.6), X(1.8), 3.58, -0.45, 3); highVoltage(k, X(5.0), X(6.6), 3.58, 0.4, 4); if (k.lod < 2) k.box(X(1.4), X(0.6), 0, 0.8, 3.56, 3.92, M.grey); ac(X(10.0)); ac(X(15.9)); } else { ac(front ? X(6.2) : X(5.0)); ac(front ? X(16.4) : X(15.4)); }
+  const A = tint('#c6cacc', 0.24), ac = (x: number) => { cooler(k, x - 2.1, x + 2.1, 1.0, 3.5, 0.42, A, { dx: 0.4, dy: 0.28, fans: 3 }); if (k.fine) k.box(x - 1.2, x + 1.2, -0.92, 0.92, 3.55, 3.8, M.dark); };
+  roof(k, h, 3.6, M.grey, front ? X(2.3) : h); if (part === 'pan') { pantograph(k, X(3.2), 3.6, -1); highVoltage(k, X(0.6), X(1.8), 3.58, -0.45, 3); highVoltage(k, X(5.0), X(6.6), 3.58, 0.4, 4); if (k.lod < 2) k.box(X(1.4), X(0.6), 0, 0.8, 3.56, 3.92, M.grey); ac(X(10.0)); ac(X(15.9)); } else { ac(front ? X(6.2) : X(5.0)); ac(front ? X(16.4) : X(15.4)); }
   under(k, part === 'front' ? [[-4.4, -2.2, 'b'], [-1.9, -0.8, 't'], [-0.4, 2.0, 'b'], [2.3, 4.0, 'b']] : part === 'pan' ? [[-4.5, -1.6, 'g'], [-1.2, 1.4, 'g'], [1.8, 4.2, 'b']] : [[-4.5, -2.0, 'g'], [-1.6, 1.0, 'b'], [1.4, 2.4, 't'], [2.8, 4.3, 'b']], 0.95, tint('#5d666b', 0.1));
-  if (k.fine) k.letters({ front: 'ED9011', mid: 'EM9021', pan: 'EP9021', trail: 'ET9021' }[part], front ? X(4.4) : X(1.3), 1.28, 1.452, 0.1, M.dark);
+  if (k.fine) k.letters({ front: 'ED9011', mid: 'EM9021', pan: 'EP9021', trail: 'ET9021' }[part], front ? X(4.4) : X(1.3), 1.28, 1.452, 0.1, M.dark); if (k.fine && !front) plateOf(k, '', part === 'mid' || part === 'pan' || part === 'trail' ? X(0.62) : 0, 2.3, 1.45, tint('#3b4146', 0.2), 0.32);
   gangway(k, -h, -1, 3.1, { m: tint('#6d7274', 0.08) }); if (!front) gangway(k, h, 1, 3.1, { m: tint('#6d7274', 0.08) }); if (k.lod) farBogies(k, front ? [6.4, -7.2] : [6.9, -6.9]);
 }

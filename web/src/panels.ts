@@ -1,6 +1,6 @@
 import { h } from './dom.ts';
 import { basis, type App } from './app.ts';
-import type { Run } from './data.ts';
+import { kindInfo, type Run } from './data.ts';
 import { iconSvg } from './macro.ts';
 import { shift, shortDate } from './clock.ts';
 import { hms, type Call } from '../../shared/engine.ts';
@@ -9,6 +9,7 @@ import { tripPanel } from './trip.ts';
 import { composing, english, sameHits, seek, type Hit } from './seek.ts';
 import { spotPanel } from './spot.ts';
 import { markOf, markTag, star } from './special.ts';
+import { Ways, type Way } from './ways.ts';
 
 export const toggle = (label: string, on: boolean, f: (v: boolean) => void) => h('label.switch', {}, h('input', { type: 'checkbox', checked: on, onchange: (e: Event) => f((e.target as HTMLInputElement).checked) }), label);
 /** 觀光, 專開 or 加班, where the train is one. */
@@ -18,30 +19,51 @@ export const callExtras: ((app: App, run: Run, call: Call, index: number) => Nod
 export const runExtras: ((app: App, run: Run) => Node | null)[] = [];
 
 export const stationExtras: ((app: App, code: string) => Node | null)[] = [];
+/** What the station board leaves out. It stays as chosen from one station to the next: 北上 stays 北上, though it is 順行 in the west and 逆行 in the east. */
+const wish: { way: Pick<Way, 'key' | 'tone'> | null; sort: '' | 'seat' | 'local'; pass: boolean } = { way: null, sort: '', pass: false };
+const LOCAL = new Set<Run['kind']>(['fastlocal', 'local', 'other']), PAGE = 24, ROUTE: Record<number, string> = { 1: '經山線', 2: '經海線' }, /** 竹南 and 彰化, where the two part and meet. */ FORK = ['1250', '3360'];
+let ways: Ways | null = null;
 export function stationPanel(app: App, code: string) {
-  const st = app.data.net.stations.get(code)!, list = h('div.board'), notes = h('div');
-  let pass = false, sig = '';
+  const st = app.data.net.stations.get(code)!, list = h('div.board'), notes = h('div'), tabs = h('div.tabs.ways', { role: 'group', 'aria-label': '方向' }), W = (ways ??= new Ways(app.data.net.data.lines));
+  let sig = '', more = PAGE, day = '', here: Way[] = []; const again = () => { more = PAGE; sig = ''; tick(); };
+  /** The ways trains leave this station, worked out once for the day. One way only: nothing to choose. */
+  const choose = () => {
+    if (day !== app.clock.date) { day = app.clock.date; here = W.at(code, app.data.day(day), (c) => app.name(c)); tabs.hidden = here.length < 2; }
+    const k = wish.way, on = (k && ((k.tone !== 'side' && here.find((w) => w.tone === k.tone)) || here.find((w) => w.key === k.key && (k.tone === 'side' || w.tone === 'side'))))?.key ?? ''; const tab = (w: Way | null, ...kids: (Node | string)[]) => h(`button${w ? '' : '.all'}`, { type: 'button', 'aria-pressed': String(on === (w?.key ?? '')), onclick: () => { wish.way = w; again(); } }, ...kids);
+    tabs.replaceChildren(tab(null, '全部'), ...here.map((w) => { const b = tab(w, h('b', {}, w.name), w.ring ? h('small', {}, w.ring) : '', h('span', {}, w.to.length ? (w.name.startsWith('往') ? (w.to[1] ? `及${w.to[1]}` : '') : `往${w.to.join('、')}`) : '抵達終點')); b.dataset.tone = w.tone; return b; })); return on;
+  };
+  /** The mountain or the coast line, said only where that choice still lies ahead. */
+  const by = (run: Run, i: number) => { const { calls, line } = run.train, a = calls.findIndex((c) => c.c === FORK[0]), b = calls.findIndex((c) => c.c === FORK[1]); return a >= i && b >= i ? (ROUTE[line] ?? '') : ''; };
   const fill = () => {
-    const now = app.clock.sec, date = app.clock.date, live = app.data.liveOn;
+    const now = app.clock.sec, date = app.clock.date, live = app.data.liveOn, on = choose(), tone = new Map(here.map((w) => [w.key, w.tone]));
     // With live data a late train stays on the board until it really leaves; it is sorted by when it is expected.
-    const rows = ([[date, 0], [shift(date, -1), 86400]] as const).flatMap(([d, add]) => app.data.day(d).flatMap((run) => run.train.calls.flatMap((c, i) => {
-      if (c.c !== code || (c.pass && !pass)) return [];
+    const rows = ([[date, 0], [shift(date, -1), 86400]] as const).flatMap(([d, add]) => app.data.day(d).flatMap((run) => wish.sort && LOCAL.has(run.kind) !== (wish.sort === 'local') ? [] : run.train.calls.flatMap((c, i) => {
+      if (c.c !== code || (c.pass && !wish.pass)) return []; const way = W.of(run, i); if (on && way !== on) return [];
       // a train held back from a closed line stays on the board past its time: when it comes, nobody knows yet
       const end = i === run.train.calls.length - 1, t = (end ? c.arr : c.dep) - add, m = app.control.incidents.meet(run), held = !!m?.s.blocked && i >= m.i0 && app.control.heldFor(run) > 0, ahead = !held && app.control.openAt(run, i) === '前方不通', cut = app.control.cutAt(run);
       // a train that ends early or went silent is as late as TRA last said; how long it has been waiting on the map is not a delay
       const off = app.control.cancelled(run) || (cut >= 0 && i >= cut) || app.control.offAt(run).includes(code), quiet = !held && !off && app.control.silent(run) > 0, seen = app.control.reported(run), told = cut >= 0 || quiet || app.control.unsure(run) > 0, delay = told ? (app.control.reportedMinutes(run) ?? 0) * 60 : seen || held ? app.control.lateMinutes(run) * 60 : 0, est = t + (quiet ? Math.max(delay, app.delayOf(run)) : delay);
-      return est >= now - 60 ? [{ run, c, i, t, est, seen, delay, end, held, ahead, quiet, begin: run.train.start - add, off }] : [];
-    }))).sort((a, b) => a.est - b.est || a.t - b.t).slice(0, 60);
-    const status = (r: (typeof rows)[number]) => r.off ? h('span.off', {}, '停駛') : r.held ? h('span.late', { title: '預定經過的區間目前路線不通，到站時間未定' }, '受阻') : r.ahead ? h('span.late', { title: '它到這裡之前要經過目前不通的區間，時間未定' }, '前方不通') : r.quiet && r.est >= now ? h('span.late', { title: app.control.silentText(r.run) }, '沒有更新') : app.control.stuckNow(r.run) && r.est >= now ? h('span.late', { title: '列車停在原地，誤點持續增加' }, `停車中 晚${r.delay / 60}分`) : !r.seen ? (live && now < r.begin ? h('span.muted', {}, '未發車') : '') : r.est < now ? h('span.muted', {}, r.c.pass ? '已通過' : '已離站') : r.delay >= 60 ? h('span.late', { title: `預計 ${hms(r.est % 86400).slice(0, 5)}，晚 ${r.delay / 60} 分` }, hms(r.est % 86400).slice(0, 5), h('small', {}, ` 晚${r.delay / 60}分`)) : h('span.ok', {}, '準點');
-    list.replaceChildren(rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['表定', '車次', '往', live ? '即時' : '', ''].map((t) => h('th', { scope: 'col' }, t)))),
-      h('tbody', {}, ...rows.map((r) => h(`tr${r.c.pass ? '.pass' : ''}${r.off ? '.cancel' : ''}`, { tabIndex: 0, onclick: () => app.selectRun(r.run, { fly: true }), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') app.selectRun(r.run, { fly: true }); } },
-        h('td.t', {}, hms(r.end ? r.c.arr : r.c.dep)), h('td', {}, iconSvg(r.run.kind, 14), ' ', h('b.no', { style: `color:var(--k-${r.run.kind})` }, r.run.train.no), special(app, r.run)),
-        h('td', {}, r.end ? '終點' : app.name(r.run.train.calls.at(-1)!.c)), h('td.live', {}, live ? status(r) : ''), h('td.extra', {}, r.c.pass ? '通過' : '', ...callExtras.map((f) => f(app, r.run, r.c, r.i))))))) : h('p.empty', {}, `${shortDate(date)} 這個時間之後沒有列車。把時間軸往前拉可以看更早的班次。`));
+      return est >= now - 60 ? [{ run, c, i, t, est, way, route: end ? '' : by(run, i), seen, delay, end, held, ahead, quiet, begin: run.train.start - add, off }] : [];
+    }))).sort((a, b) => a.est - b.est || a.t - b.t);
+    const at = (t: number) => hms(((t % 86400) + 86400) % 86400).slice(0, 5);
+    const status = (r: (typeof rows)[number]) => r.off ? h('span.off', {}, '停駛') : r.held ? h('span.late', { title: '預定經過的區間目前路線不通，到站時間未定' }, '受阻') : r.ahead ? h('span.late', { title: '它到這裡之前要經過目前不通的區間，時間未定' }, '前方不通') : r.quiet && r.est >= now ? h('span.late', { title: app.control.silentText(r.run) }, '沒有更新') : app.control.stuckNow(r.run) && r.est >= now ? h('span.late', { title: `列車停在原地，誤點持續增加，目前晚 ${r.delay / 60} 分` }, '停車中') : !r.seen ? (live && now < r.begin ? h('span.muted', {}, '未發車') : '') : r.est < now ? h('span.muted', {}, r.c.pass ? '已通過' : '已離站') : r.delay >= 60 ? h('span.late', { title: `預計 ${at(r.est)}` }, `晚${r.delay / 60}分`) : h('span.ok', {}, '準點');
+    const row = (r: (typeof rows)[number]) => {
+      const { run, c } = r, go = () => app.selectRun(run, { fly: true }), moved = live && !r.off && !r.held && !r.ahead && r.seen && r.delay >= 60, tr = h(`tr${c.pass ? '.pass' : ''}${r.off ? '.cancel' : ''}`, { tabIndex: 0, onclick: go, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') go(); } },
+        h('td.t', {}, moved ? h('del', {}, hms(r.end ? c.arr : c.dep)) : '', moved ? h('ins', {}, at(r.est)) : hms(r.end ? c.arr : c.dep), live ? h('span.live', {}, status(r)) : ''),
+        h('td.to', {}, h('b', {}, r.end ? '本站終點' : `往${app.name(run.train.calls.at(-1)!.c)}`, r.end ? h('small', {}, `${app.name(run.train.calls[0].c)}開來`) : r.route ? h('small', {}, r.route) : ''), h('span.what', {}, iconSvg(run.kind, 13), h('b.no', { style: `color:var(--k-${run.kind})` }, run.train.no), h('span', {}, kindInfo.get(run.kind)!.name), special(app, run))),
+        h('td.extra', {}, c.pass ? h('span.through', {}, '通過', basis('estimate')) : '', ...callExtras.map((f) => f(app, run, c, r.i)))); tr.dataset.tone = tone.get(r.way) ?? ''; return tr;
+    };
+    list.replaceChildren(rows.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['時刻', '開往', '月台'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...rows.slice(0, more).map(row)))
+      : h('p.empty', {}, on || wish.sort ? `${shortDate(date)} 這個時間之後沒有符合條件的列車。` : `${shortDate(date)} 這個時間之後沒有列車。把時間軸往前拉可以看更早的班次。`, on || wish.sort ? h('button.link', { type: 'button', onclick: () => { wish.way = null; wish.sort = ''; kinds.value = ''; again(); } }, '看全部列車') : ''),
+      rows.length > more ? h('button.second.more', { type: 'button', onclick: () => { more += PAGE; sig = ''; tick(); } }, `再看後面 ${Math.min(PAGE, rows.length - more)} 班`) : '');
     notes.replaceChildren(stationNotices(app, code) ?? '');
   };
+  const kinds = h('select', { 'aria-label': '車種', onchange: () => { wish.sort = kinds.value as typeof wish.sort; again(); } }, h('option', { value: '' }, '全部車種'), h('option', { value: 'seat' }, '對號列車'), h('option', { value: 'local' }, '區間車、區間快')); kinds.value = wish.sort;
+  const act = (t: string, title: string, f: () => void) => h('button.second', { type: 'button', title, onclick: f }, t);
   app.open(`${st.n}站`, h('div.station', {},
-    h('p.route', {}, english(st)), h('div.actions', {}, h('button.second', { type: 'button', onclick: () => tripPanel(app, { a: code }) }, '從這站出發'), h('button.second', { type: 'button', onclick: () => tripPanel(app, { b: code }) }, '到這站'), h('button.second', { type: 'button', onclick: () => spotPanel(app, { a: code }) }, '在這裡拍車')), notes, ...stationExtras.map((f) => f(app, code)),
-    h('div.list-head', {}, toggle('顯示通過列車', pass, (v) => { pass = v; sig = ''; tick(); }), h('span', {}, basis('official'), ' 停靠　', basis('estimate'), ' 通過')), list),
+    h('p.route', {}, english(st)), h('div.actions', {}, act('由此出發', '用這站當起站查乘車', () => tripPanel(app, { a: code })), act('到這一站', '用這站當到站查乘車', () => tripPanel(app, { b: code })), act('在此拍車', '列出接下來經過這裡的車', () => spotPanel(app, { a: code })), act('3D 股道', '飛到車站看股道與月台', () => app.map.flyTo({ center: st.p, zoom: 17, pitch: 55, duration: 1200 }))), notes,
+    h('div.sift', {}, tabs, h('div.sift-row', {}, kinds, toggle('通過列車', wish.pass, (v) => { wish.pass = v; again(); }))), list,
+    h('div.station-foot', {}, h('p.note', {}, basis('official'), ' 停靠時刻　', basis('estimate'), ' 通過時刻，以及虛線框的月台'), ...stationExtras.map((f) => f(app, code)))),
     { id: `station:${code}`, tick: () => tick() });
   // Refilled when the minute moves on, when new live data or notices arrive, and every 20 s while delays glide.
   const tick = () => { const s = `${app.clock.date}|${Math.floor(app.clock.sec / (app.data.liveOn ? 20 : 60))}|${app.liveState?.got}|${app.control.notices?.got}|${app.data.liveOn}`; if (s !== sig) { sig = s; fill(); } };

@@ -257,7 +257,7 @@ async function boot() {
     if (cab.run && cab.turn(e.key)) { e.preventDefault(); return; }
     if (e.key === '/') { e.preventDefault(); header.querySelector('input')!.focus(); } else if (e.key === ' ' && !t.matches('button, summary, a')) { e.preventDefault(); clock.toggle(); }
   });
-  Object.assign(window, { __app: app, __macro: macro, __diagram: diagram, __here: here });
+  Object.assign(window, { __app: app, __macro: macro, __diagram: diagram, __here: here, __cab: cab });
   void control.init().then(() => { if (params.has('guide')) app.tour(); else if (firstVisit()) welcome(app, control); startPwa(app, control.local); });
   requestAnimationFrame(frame);
 }

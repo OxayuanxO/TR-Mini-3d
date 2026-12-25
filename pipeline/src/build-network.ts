@@ -280,13 +280,16 @@ console.log(`platforms lengthened for the trains that stop at them: ${grown.size
     const s = (e.len * k) / n, q = G.pointAt(e, s).p;
     if (crossings.some((c) => G.dist(c, q) < 9) || (e.st === 'g' && floor.some((p) => { const x = q[0] - p.c[0], y = q[1] - p.c[1]; return Math.abs(x * p.u[0] + y * p.u[1]) < p.len / 2 + 6 && Math.abs(y * p.u[0] - x * p.u[1]) < 30; }))) down.push({ e: e.id, s0: s, s1: s, h: 0 });
   }
-  G.settle([...flats, ...down]);
+  // sidings that end beside a bank stand on it, and go down with it from there
+  const minor = (e: G.Edge) => e.cls === 's' || e.cls === 'y', raised = new Map<number, number>(); G.settle([...flats, ...down]);
+  for (const [n, on] of G.starts) { const e = G.edges[on[0] >> 1]; if (on.length > 1 || e.st !== 'g' || !minor(e)) continue; const { p, d } = G.pointAt(e, on[0] & 1 ? e.len : 0), h = Math.max(0, ...G.crossSection(p, d, 4.7).filter((o) => o.e !== e.id && G.edges[o.e].st === 'g').map((o) => G.heightAt(G.edges[o.e], o.s))); if (h > 0.2) raised.set(n, h); }
+  G.settle([...flats, ...down], raised); console.log(`${raised.size} sidings end beside a bank`);
   let again = 0; for (let round = 0; round < 12; round++) {
     const more: G.Flat[] = []; for (const e of G.edges) if (e.st !== 't') for (let k = 0, n = Math.max(1, Math.ceil(e.len / 8)); k <= n; k++) {
       const s = (e.len * k) / n, h = G.heightAt(e, s); if (h < 0.05) continue; const { p, d } = G.pointAt(e, s);
-      for (const o of G.crossSection(p, d, 5.6)) { const f = G.edges[o.e]; if (o.e === e.id || f.st === 't' || f.cls === 'y' || f.cls === 'p') continue; const g = G.heightAt(f, o.s); if (h - g > 0.04 && (h - g < 1.6 || e.st === f.st)) more.push({ e: e.id, s0: s, s1: s, h: g }); }
+      for (const o of G.crossSection(p, d, 5.6)) { const f = G.edges[o.e]; if (o.e === e.id || f.st === 't' || f.cls === 'y' || (f.cls === 'p' && !(minor(e) && e.st === 'g'))) continue; const g = G.heightAt(f, o.s); if (h - g > 0.04 && (h - g < 1.6 || e.st === f.st)) more.push({ e: e.id, s0: s, s1: s, h: g }); }
     }
-    if (!more.length) break; again += more.length; down.push(...more); G.settle([...flats, ...down]);
+    if (!more.length) break; again += more.length; down.push(...more); G.settle([...flats, ...down], raised);
   }
   console.log(`banks: ${Math.round(G.edges.filter((e) => e.st === 'g').reduce((t, e) => t + (Math.max(G.heightAt(e, 0), G.heightAt(e, e.len), G.heightAt(e, e.len / 2)) > 0.3 ? e.len : 0), 0) / 100) / 10} km of track, ${again} places lowered to the track beside them`);
   for (const st of built.values()) st.platforms.forEach((p, i) => { const t = st.tracks.find((x) => x.plats.some((y) => y.i === i)); if (t) p.z = G.heightAt(G.edges[t.e], t.x); });
@@ -441,7 +444,8 @@ const edgeMade = (e: G.Edge) => {
   const w = space(e, decks);
   const ends = line.ends.get(e.id), held = line.hooks.get(e.id) ?? []; // the overhead line: where masts hold it and how far off the middle (both in 0.1 m), and its height at both ends (cm)
   const loose = line.held.get(e.id); // ends of the wire that nothing would hold
-  return { c: e.cls, t: e.st, ...(e.st === 'b' ? { g: G.bridgeKind(e) } : {}), ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)), ...(loose ? { h: loose.map(Number) } : {}) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), ...(cant.has(e.id) ? { i: cant.get(e.id) } : {}), ...(level.on.has(e.id) ? { x: level.on.get(e.id) } : {}), p: pack([...e.cum, ...[...s].filter((x) => !e.cum.some((c) => Math.abs(c - x) < 1))].sort((a, b) => a - b).filter((x, i, all) => !i || x === e.len || (x - all[i - 1] > 0.005 && (e.cum.includes(x) || x - all[i - 1] > 1))).map((x) => [...G.unproj(G.pointAt(e, x).p), G.heightAt(e, x)])) };
+  const last = e.st === 'b' ? (G.starts.get(e.a)!.length === 1 ? 1 : 0) + (G.starts.get(e.b)!.length === 1 ? 2 : 0) : 0;
+  return { c: e.cls, t: e.st, ...(e.st === 'b' ? { g: G.bridgeKind(e) } : {}), ...(last ? { stop: last } : {}), ...(ends ? { k: held.flatMap(([x, o]) => [Math.round(x * 10), o]), n: ends.map((h) => Math.round(h * 100)), ...(loose ? { h: loose.map(Number) } : {}) } : {}), ...(w ? { w } : {}), ...(e.inf ? { inf: 1 } : {}), ...(cant.has(e.id) ? { i: cant.get(e.id) } : {}), ...(level.on.has(e.id) ? { x: level.on.get(e.id) } : {}), p: pack([...e.cum, ...[...s].filter((x) => !e.cum.some((c) => Math.abs(c - x) < 1))].sort((a, b) => a - b).filter((x, i, all) => !i || x === e.len || (x - all[i - 1] > 0.005 && (e.cum.includes(x) || x - all[i - 1] > 1))).map((x) => [...G.unproj(G.pointAt(e, x).p), G.heightAt(e, x)])) };
 };
 
 rmSync(out, { recursive: true, force: true });
