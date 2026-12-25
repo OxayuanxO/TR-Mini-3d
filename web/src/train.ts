@@ -47,7 +47,7 @@ function nowCard(app: App, run: Run) {
     // anything out of the ordinary, in TRA's terms
     const quiet = c.silentText(run), wait = c.unsure(run), still = c.stillFor(run), say = [
       d.phase === 'off' ? (d.cut === 0 ? '依臺鐵車站看板，今天停駛。' : '依臺鐵公告，今天停駛。') : '', // where it is cut short, the notice below has TRA's words
-      !on ? '' : quiet ? `${quiet}，位置為推估。` : c.held(run) ? `前方路線受阻，停車等待，位置為推估${min > 0 ? `，臺鐵回報晚 ${min} 分` : ''}。` : wait ? `臺鐵看板 ${wait} 分鐘沒有更新，先停在這裡等回報。` : still >= 3 ? `臺鐵看板顯示它停在原地 ${still} 分鐘，誤點還在增加。` : '',
+      !on ? '' : quiet ? `${quiet}，位置為推估。` : c.endText(run) ? `${c.endText(run)}，位置為推估。` : c.held(run) ? `前方路線受阻，停車等待，位置為推估${min > 0 ? `，臺鐵回報晚 ${min} 分` : ''}。` : wait ? `臺鐵看板 ${wait} 分鐘沒有更新，先停在這裡等回報。` : still >= 3 ? `臺鐵看板顯示它停在原地 ${still} 分鐘，誤點還在增加。` : '',
     ].filter(Boolean).join(''), plain = on && app.clock.live && !told && !say ? (app.live.kind === 'none' ? 'none' : c.active() ? 'unheard' : '') : '';
     put.why(`${say}|${plain}`, () => [say ? h('span.alarm', {}, say) : null, plain === 'none' ? h('span', {}, '依時刻表推算，沒有誤點資料。', h('button.link', { type: 'button', onclick: () => c.panel() }, '開啟即時資料')) : plain ? '臺鐵看板還沒有這班車的回報，先依時刻表推算。' : null]);
   };

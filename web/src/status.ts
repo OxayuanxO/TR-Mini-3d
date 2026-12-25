@@ -13,7 +13,7 @@ export function stateOf(app: App, run: Run): RunState {
   if (c.cancelled(run)) return { phase: 'off', text: '停駛', tone: 'off' };
   if (c.ended(run)) return { phase: 'done', text: `${name(cut)}起取消，已提前結束`, tone: 'off' };
   const short = cut > 0 ? `${name(cut)}起取消` : from > 0 ? `今天從${name(from)}開始行駛` : '', day = run.date === clock.date ? 0 : run.date === shift(clock.date, -1) ? 86400 : NaN; if (Number.isNaN(day)) return { phase: 'other', text: shortDate(run.date), tone: 'muted' };
-  const sec = clock.sec + day - app.delayOf(run), w = locate(run.train, sec), min = c.lateMinutes(run), stood = c.silent(run) > 0 ? '失去回報' : c.held(run) ? '受阻停車' : c.unsure(run) ? '等待回報' : c.stuckNow(run) ? '停車中' : '', late = min > 0 ? `晚 ${min} 分` : c.reported(run) && !stood ? '準點' : '';
+  const sec = clock.sec + day - app.delayOf(run), w = locate(run.train, sec), min = c.lateMinutes(run), stood = c.silent(run) > 0 ? '失去回報' : c.held(run) ? (c.endText(run) ? '停車中' : '受阻停車') : c.unsure(run) ? '等待回報' : c.stuckNow(run) ? '停車中' : '', late = min > 0 ? `晚 ${min} 分` : c.reported(run) && !stood ? '準點' : '';
   if (!w || c.early(run)) return sec < (from ? calls[from].arr : start) ? { phase: 'before', text: `${hms(calls[from].dep)} 開${short ? `，${short}` : ''}`, tone: short ? 'off' : 'plain' } : { phase: 'done', text: sec > end ? '已抵達終點' : '', tone: 'muted' };
   const where = w.kind === 'stop' ? `停在${name(w.at)}` : `${name(w.from)}與${name(w.from + 1)}之間`;
   return { phase: 'on', text: [where, stood, late, cut > 0 ? short : ''].filter(Boolean).join('，'), tone: cut > 0 ? 'off' : stood || min > 0 ? 'late' : c.reported(run) ? 'ok' : 'plain' };

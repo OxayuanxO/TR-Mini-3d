@@ -111,11 +111,13 @@ export class LiveControl {
   private secOf(r: Run) { return this.app.clock.sec + (r.date === this.app.clock.date ? 0 : 86400); }
   /** Cancelled on the way and not part of a notice's closed stretch, which has its own place to wait: the call it ends before, or -1. */
   private cutShort(r: Run) { const k = this.cutAt(r); return k > 0 && !(this.reported(r) && this.incidents.meet(r)) ? k : -1; }
-  /** Second of its run a train cancelled from call k gets to: its last stop, or a minute out of the station it was last seen leaving. */
+  /** Second of its run a train cancelled from call k gets to: its last stop, or a minute out of the station it was last seen leaving. It does not go on to a stop that may be off as well: 1237 ended at 竹南 while the only mark left was the one at 苗栗. */
   private cutLimit(r: Run, k: number) {
-    const { calls } = r.train, p = lastStop(calls, k), x = this.reported(r) ? this.app.liveState!.trains[r.train.no] : null, pos = x ? calls.findIndex((c) => c.c === x.station) : -1;
+    const { calls } = r.train, x = this.reported(r) ? this.app.liveState!.trains[r.train.no] : null, p = lastStop(calls, (x && this.doubts(r)[0]) || k), pos = x ? calls.findIndex((c) => c.c === x.station) : -1;
     return x?.status === 2 && pos >= p && calls[pos + 1] ? Math.min(calls[pos].dep + 60, calls[pos + 1].arr - 30) : calls[p].dep;
   }
+  /** Why a train that is cancelled further on waits where it is; '' if that is not what holds it. */
+  endText(r: Run): string { const k = this.cutShort(r); return k < 0 || !this.held(r) ? '' : this.doubts(r).length ? '後面的站可能停駛，先停在臺鐵最後回報的地方，等看板更新' : `只開到${this.app.name(r.train.calls[lastStop(r.train.calls, k)].c)}，後面停駛`; }
   /** Cancelled on the way and done: off the map. A train TRA saw less than half an hour ago stays where it was seen. */
   ended(r: Run): boolean {
     const k = this.cutShort(r); if (k < 0) return false;
@@ -236,7 +238,7 @@ export class LiveControl {
     this.noticeFresh = Math.max(NOTICE_FRESH, gap * 1.5 + 120_000);
     if (!this.busyNotice && now >= this.lastNotice + gap && now >= this.retryNotice) {
       this.busyNotice = true; this.lastNotice = now;
-      app.live.notices(gap - 10_000).then((n) => { this.keepMarks(n); this.notices = n; this.noticeError = ''; app.data.forget(); }, (e) => this.failed(e, true)).finally(() => { this.busyNotice = false; this.onchange(); });
+      app.live.notices(gap - 10_000).then((n) => { this.keepMarks(n); if (!this.noticesOn()) this.drawn.clear(); /* the first word on closed lines and cancelled trains: to their places at once, as with the first delays */ this.notices = n; this.noticeError = ''; app.data.forget(); }, (e) => this.failed(e, true)).finally(() => { this.busyNotice = false; this.onchange(); });
     }
   }
   /** The boards take a cancelled train's marks down one by one once it was due there. While the page is open they are kept, so the train does not come back as a lost one. */
