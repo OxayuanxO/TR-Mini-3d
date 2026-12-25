@@ -42,8 +42,8 @@ export interface App {
   showing(): string;
   /** The whole island, seen from above. */
   overview(): void;
-  /** Shows a newcomer around, step by step. */
-  tour(): void;
+  /** Shows a newcomer around, step by step; `more`: the second part, about stations and tracks. */
+  tour(more?: boolean): void;
   /** Brings the whole way of the selected train into view. */
   showCourse(): void;
   /** On a phone: how much of the screen the panel takes. 0 low, 1 half, 2 nearly all. */

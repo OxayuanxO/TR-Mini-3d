@@ -4,6 +4,7 @@
 // far away, and next to nothing to send when they change. The text that runs along the bottom is a picture of its own that only slides.
 import { CanvasTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, RepeatWrapping, RGBAFormat, ShaderMaterial, SRGBColorSpace, type Material } from 'three';
 import file from '../pids/fonts/platform.json' with { type: 'json' };
+import { once } from '../builder.ts';
 import { decode, Matrix, measure, mix, type FontFile, type Pen, type RGB } from '../pids/led.ts';
 import { running, SAY, SORTS, type Board, type Row } from './words.ts';
 
@@ -13,6 +14,7 @@ export interface Now { board: Board; ms: number; still: boolean }
 /** A display: its parts as places on its face (0 to 1 from the left and from the bottom) with the paint for each. */
 export interface Screen { parts: { at: [number, number, number, number]; m: Material; /** Which half of its picture: 0 the upper one, 1 the lower one. */ half?: 0 | 1 }[]; /** Slides the running text; cheap enough for every picture. */ roll?(ms: number): void; tick(now: Now): void; dispose(): void }
 const HAN = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif', LATIN = 'Arimo,Arial,"Helvetica Neue",Helvetica,"Liberation Sans",sans-serif', canvas = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d')! }; };
+const SMALL = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const picture = (c: HTMLCanvasElement) => { const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; t.anisotropy = 8; return t; };
 
 // ---------- lamps ----------
@@ -52,15 +54,18 @@ function print(g: G, t: string, x: number, top: number, high: number, weight: nu
   const font = (s: string) => `${weight} ${s} ${/[^\x00-\x7f]/.test(t) ? HAN : LATIN}`, ink = (s: string) => { g.font = font('200px'); const m = g.measureText(s); return { a: m.actualBoundingBoxAscent / 200, d: m.actualBoundingBoxDescent / 200, l: -m.actualBoundingBoxLeft / 200, r: m.actualBoundingBoxRight / 200 }; }, v = ink(o.ref ?? t), i = ink(t), size = high / (v.a + v.d), w = (i.r - i.l) * size, k = o.w ? o.w / w : Math.min(1, (o.max ?? w) / w);
   g.save(); g.font = font(`${size}px`); g.fillStyle = o.fill ?? '#1a1a1c'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.translate(x - (w * k) / 2, top + v.a * size); g.scale(k, 1); g.fillText(t, -i.l * size, 0); g.restore();
 }
-const LED = { W: 1920, H: 645, x: 386, w: 1467, h: 105, y: [157, 312, 468] };
+const LED = { W: 1920, H: 645, x: 386, w: 1467, h: 105, y: [157, 312, 468], time: [71, 472, 282, 87] };
+/** The time on the older displays: one picture for all of them, or every minute each would have to be painted and sent again. */
+let watch: { g: G; t: CanvasTexture; m: MeshBasicMaterial; shown: string } | null = null;
+function time(clock: string) { if (!watch) { const { c, g } = canvas(155, 48), t = picture(c); watch = { g, t, m: new MeshBasicMaterial({ map: t }), shown: '' }; } if (!clock || watch.shown === clock) return watch.m; watch.shown = clock; const { g } = watch, k = 155 / LED.time[2]; g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#1c0a16'; g.fillRect(0, 0, 282, 88); digits(g, clock, 44.5, 8.5, { w: 43, h: 70, t: 11.5, pitch: 61, mid: 8, skew: 6 }, '#ff1f4b', false); watch.t.needsUpdate = true; return watch.m; }
 export function led(right: boolean): Screen {
-  const scale = 0.55, { c, g } = canvas(LED.W * scale, LED.H * scale), face = picture(c), panel = new MeshBasicMaterial({ map: face }), rows = new Matrix(ACROSS, HIGH * 2), grid = dots(rows), two = lampPaint(grid, HIGH * 2, ACROSS), dp = right ? 1496 : 0, ds = right ? -319 : 0;
+  const scale = SMALL ? 0.4 : 0.55, { c, g } = canvas(LED.W * scale, LED.H * scale), face = once(picture(c)), panel = new MeshBasicMaterial({ map: face }), rows = new Matrix(ACROSS, HIGH * 2), grid = dots(rows), two = lampPaint(grid, HIGH * 2, ACROSS), dp = right ? 1496 : 0, ds = right ? -319 : 0;
   let shown = '', lit = '', text = '', strip = new Matrix(ACROSS, HIGH), tape = dots(strip), run = lampPaint(tape, HIGH, ACROSS), from = -1, turn = 0, stay = false; const f = lamps();
   const print_ = (b: Board) => {
     g.setTransform(scale, 0, 0, scale, 0, 0); g.fillStyle = '#e8e1d3'; g.fillRect(0, 0, LED.W, LED.H); g.fillStyle = '#2b282a'; for (const y of LED.y) g.fillRect(LED.x + ds - 8, y - 8, LED.w + 16, LED.h + 16);
     print(g, b.ref, 191 + dp, 13, 157, 700, { ref: '2A', max: 318, fill: '#141e2c' }); for (const [t, x, ...o] of [[SAY.plat[0], 187, 196, 80, 500], [SAY.plat[1], 187, 291, 66, 700], [SAY.now[0], 188, 374, 47, 500], [SAY.now[1], 185, 431, 24, 700]] as [string, number, number, number, number][]) print(g, t, x + dp, ...o);
     for (const [i, x, e, w] of [[0, 516, 522, 240], [1, 909, 908, 305], [2, 1303, 1304, 269], [3, 1677, 1678, 242]]) { print(g, SAY.heads[i][0], x + ds, 14, 82, 500, { ref: '車次開往時間備註' }); print(g, SAY.heads[i][1], e + ds, 103, 37, 700, { ref: 'T', w }); }
-    g.fillStyle = '#1c0a16'; g.fillRect(71 + dp, 472, 282, 87); digits(g, b.clock, 71 + dp + 36.5 + 8, 480.5, { w: 43, h: 70, t: 11.5, pitch: 61, mid: 8, skew: 6 }, '#ff1f4b', false); face.needsUpdate = true;
+    face.needsUpdate = true;
   };
   const light = (b: Board, beat: number, page: number) => {
     rows.clear(); b.rows.slice(0, 2).forEach((r, i) => {
@@ -73,11 +78,12 @@ export function led(right: boolean): Screen {
     strip = new Matrix(Math.max(ACROSS, w) + 32, HIGH); let x = 0; for (const q of all) { strip.text(f, q.t, x, 0, q.alert ? YELLOW : RED); x += q.w + GAP; } tape.dispose(); tape = dots(strip); run.uniforms.map.value = tape; run.uniforms.n.value = [ACROSS, strip.w];
   };
   return {
-    parts: [{ at: [0, 0, 1, 1], m: panel }, ...LED.y.slice(0, 2).map((y, i) => ({ at: [(LED.x + ds) / LED.W, 1 - (y + LED.h) / LED.H, (LED.x + ds + LED.w) / LED.W, 1 - y / LED.H] as [number, number, number, number], m: two as Material, half: i as 0 | 1 })), { at: [(LED.x + ds) / LED.W, 1 - (LED.y[2] + LED.h) / LED.H, (LED.x + ds + LED.w) / LED.W, 1 - LED.y[2] / LED.H], m: run }],
+    parts: [{ at: [0, 0, 1, 1], m: panel }, ...LED.y.slice(0, 2).map((y, i) => ({ at: [(LED.x + ds) / LED.W, 1 - (y + LED.h) / LED.H, (LED.x + ds + LED.w) / LED.W, 1 - y / LED.H] as [number, number, number, number], m: two as Material, half: i as 0 | 1 })), { at: [(LED.x + ds) / LED.W, 1 - (LED.y[2] + LED.h) / LED.H, (LED.x + ds + LED.w) / LED.W, 1 - LED.y[2] / LED.H], m: run }, { at: [(LED.time[0] + dp) / LED.W, 1 - (LED.time[1] + LED.time[3]) / LED.H, (LED.time[0] + dp + LED.time[2]) / LED.W, 1 - LED.time[1] / LED.H], m: time('') }],
     tick({ board: b, ms, still }) {
-      const a = `${b.ref}|${b.clock}`; if (a !== shown) { shown = a; print_(b); } const beat = still ? 0 : Math.floor(ms / 500) & 1, page = still ? 0 : Math.floor(ms / 4000), key = JSON.stringify(b.rows) + (b.rows.some((r) => r.near) ? beat : '') + (page % 12); if (key !== lit) { lit = key; light(b, beat, page); }
-      const say = JSON.stringify([b.alerts, b.rows.map((r) => [r.no, r.time, r.state, r.late])]); if (say !== text) { text = say; load(b); from = ms; } if (from < 0) from = ms; const gone = Math.floor(((ms - from) / 1000) * PACE); if (!still && gone >= strip.w) { turn++; load(b); from = ms; } run.uniforms.at.value = still ? 0 : gone % strip.w;
+      time(b.clock); if (b.ref !== shown) { c.width = LED.W * scale; c.height = LED.H * scale; shown = b.ref; print_(b); } const beat = still ? 0 : Math.floor(ms / 500) & 1, page = still ? 0 : Math.floor(ms / 4000), key = JSON.stringify(b.rows) + (b.rows.some((r) => r.near) ? beat : '') + (page % 12); if (key !== lit) { lit = key; light(b, beat, page); }
+      const say = JSON.stringify([b.alerts, b.rows.map((r) => [r.no, r.time, r.state, r.late])]); if (say !== text) { text = say; load(b); from = ms; } if (from < 0) from = ms; stay = still; if (!still && ((ms - from) / 1000) * PACE >= strip.w) { turn++; load(b); from = ms; }
     },
+    roll(ms) { run.uniforms.at.value = stay || from < 0 ? 0 : Math.floor(((ms - from) / 1000) * PACE) % strip.w; },
     dispose() { for (const x of [face, panel, grid, two, tape, run]) x.dispose(); },
   };
 }
@@ -106,8 +112,9 @@ export function lcd(right: boolean): Screen {
     parts: [{ at: [0, 0, 1, 1], m: panel }, { at: [0, 0, L.clip / L.W, L.tick[1] / L.H], m: run }],
     tick({ board: b, ms, still }) {
       const zh = still || Math.floor(ms / 8000) % 2 === 0, near = b.rows.some((r) => r.near), beat = still || !near ? 0 : Math.floor(ms / 500) & 1, key = `${zh}${beat}${b.ref}${b.clock}${JSON.stringify(b.rows)}`; if (key !== shown) { shown = key; draw(b, zh, beat); }
-      const say = JSON.stringify([b.alerts, b.rows.map((r) => [r.no, r.time, r.state, r.late])]); if (say !== text) { text = say; load(b); from = ms; } if (from < 0) from = ms; const gone = ((ms - from) / 1000) * 150 * 0.62; if (!still && gone >= wide) { turn++; load(b); from = ms; } tape.offset.x = still ? 0 : (gone % wide) / wide;
+      const say = JSON.stringify([b.alerts, b.rows.map((r) => [r.no, r.time, r.state, r.late])]); if (say !== text) { text = say; load(b); from = ms; } if (from < 0) from = ms; stay = still; if (!still && ((ms - from) / 1000) * 150 * 0.62 >= wide) { turn++; load(b); from = ms; }
     },
+    roll(ms) { tape.offset.x = stay || from < 0 ? 0 : ((((ms - from) / 1000) * 150 * 0.62) % wide) / wide; },
     dispose() { for (const x of [face, panel, tape, run]) x.dispose(); },
   };
 }

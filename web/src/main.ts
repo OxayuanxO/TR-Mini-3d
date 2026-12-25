@@ -4,7 +4,7 @@ import './style.css';
 import { $, h } from './dom.ts';
 import { Clock, dateOf, msOf, shift, shortDate } from './clock.ts';
 import { Data, KINDS, type Run } from './data.ts';
-import { createMap, ISLAND, islandFit } from './map.ts';
+import { createMap, ISLAND, islandFit, put } from './map.ts';
 import { MacroView } from './macro.ts';
 import { place } from './place.ts';
 import { CourseLine } from './course.ts';
@@ -41,7 +41,6 @@ applyTheme();
 import type { Micro } from './micro.ts';
 import { Departures } from './departures.ts';
 import type { App } from './app.ts';
-import type { GeoJSONSource } from 'maplibre-gl';
 
 const ui = $('#ui'), data = new Data(), clock = new Clock(), params = new URLSearchParams(location.hash.slice(1));
 async function boot() {
@@ -102,13 +101,13 @@ async function boot() {
     },
     close() { const f = panelClose; panelClose = panelTick = undefined; panelId = ''; trail = []; app.pick = app.spot = null; pin(app, null); app.route(null); panel.hidden = true; document.body.classList.remove('has-panel'); f?.(); },
     route(legs, fit) {
-      const src = map.getSource('trip') as GeoJSONSource | undefined, lines = (legs ?? []).map(({ run, i, j }) => ({ type: 'Feature' as const, properties: { color: kindInfo.get(run.kind)!.color }, geometry: { type: 'MultiLineString' as const, coordinates: run.train.calls.slice(i, j).map((c, k) => data.net.section.get(`${c.c}>${run.train.calls[i + k + 1].c}`)!.s.p) } }));
-      if (!src) { if (legs) map.once('idle', () => app.route(legs, fit)); return; } src.setData({ type: 'FeatureCollection', features: lines });
+      const lines = (legs ?? []).map(({ run, i, j }) => ({ type: 'Feature' as const, properties: { color: kindInfo.get(run.kind)!.color }, geometry: { type: 'MultiLineString' as const, coordinates: run.train.calls.slice(i, j).map((c, k) => data.net.section.get(`${c.c}>${run.train.calls[i + k + 1].c}`)!.s.p) } }));
+      if (!put(map, 'trip', lines)) { if (legs) map.once('idle', () => app.route(legs, fit)); return; }
       if (fit && lines.length) fitTo(lines.flatMap((f) => f.geometry.coordinates.flat() as [number, number][]));
     },
     ride: (r) => cab.enter(r), riding: () => !!cab.run, leave: () => cab.leave(), showing: () => (panel.hidden ? '' : panelId),
     overview() { flyUntil = performance.now() + 950; const now = map.getPadding(), p = islandFit().padding; map.fitBounds(ISLAND, { padding: { top: p.top - now.top!, bottom: p.bottom - now.bottom!, left: p.left - now.left!, right: p.right - now.right! }, pitch: 0, bearing: 0, duration: 900 }); },
-    tour() { import('./guide.ts').then((m) => m.guide(app, () => trains)).catch((e: Error) => app.toast(`引導載入失敗：${e.message}`)); },
+    tour(more) { import('./guide.ts').then((m) => m.guide(app, () => trains, more)).catch((e: Error) => app.toast(`引導載入失敗：${e.message}`)); },
     showCourse() { course.update(trains); const pts = course.points(); if (pts.length) fitTo(pts); },
     sheet: (level) => sheet.set(level),
     gallery(id) { import('./gallery.ts').then((m) => m.openGallery(app, id)).catch((e: Error) => app.toast(`車輛圖鑑載入失敗：${e.message}`)); },
@@ -125,7 +124,7 @@ async function boot() {
   /** How new the timetable is, and, once it has run out, which day stands in for the one shown. */
   const showData = () => { const from = data.lent.get(clock.date), text = from ? `時刻表只到 ${shortDate(lastKnown)}，借用 ${shortDate(from)} 的班次` : `${offline() ? '離線中，' : ''}時刻表資料 ${data.status.published.slice(0, 10)}`; if (dataText.textContent !== text) { dataText.textContent = text; dataText.className = from || stale ? 'stale' : ''; } };
   const modeText = h('span.mode-live', {}, app.live.label), mode = h('div.mode', {}, h('button', { type: 'button', title: '即時資料設定', onclick: () => control.panel() }, modeText),
-    h('button', { type: 'button', title: '資料來源與標示說明', onclick: () => aboutPanel(app) }, dataText, '，非臺鐵官方'));
+    h('button', { type: 'button', title: '資料來源與標示說明', onclick: () => aboutPanel(app) }, h('span.mode-data', {}, dataText, '，非臺鐵官方')));
   const lastKnown = data.dates.filter((x) => !data.lent.has(x)).at(-1)!;
   const showMode = () => { showData(); const x = control.status(); if (modeText.textContent !== x.text) modeText.textContent = x.text; modeText.classList.toggle('stale', x.warn); };
   control.onchange = showMode;
@@ -206,7 +205,7 @@ async function boot() {
   const frame = (now: number) => {
     if (lost) return; clock.tick(now); control.frame(now); app.micro?.watch(now); if (now - lastSky > 120) { lastSky = now; if (sky.update()) dirty = true; }
     const sig = `${app.selected}|${app.follow}|${[...app.hidden]}|${dark()}|${app.ghost?.date}${app.ghost?.runs.length}|${data.rolling.version}|${diagram.open}|${cab.run?.key}`;
-    if (dirty || sig !== lastSig || app.micro?.stale || app.micro?.busy || now < flyUntil || now < control.fadeUntil || now - lastDraw >= rest(now)) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
+    if (dirty || sig !== lastSig || app.micro?.stale || app.micro?.pressing || now < flyUntil || now < control.fadeUntil || now - lastDraw >= rest(now)) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
     if (diagram.open) diagram.frame(trains);
     if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); if (cab.run || app.follow) here.release(); else here.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
     if (now - lastHash > 1500) { lastHash = now; saveHash(); }
@@ -227,7 +226,7 @@ async function boot() {
       const { deep } = micro; if (deep !== wasDeep) { wasDeep = deep; glassAuto = true; } // a choice by hand holds until the railway goes below the ground or comes up
       glass.hidden = zoom < 14; if (glassAuto && zoom >= 14 && deep !== micro.glass) setGlass(deep);
       macro.draw(trains, app.selected, app.hidden, 1, zoom >= 14 ? new Set(micro.shown.map((x) => x.a.run.key)) : undefined, zoom >= 14 ? [] : ghosts);
-      if (zoom >= 14) { labels!.microLabels(app, micro, macro); if (moved || forced || micro.busy || app.follow) map.triggerRepaint(); }
+      if (zoom >= 14) { labels!.microLabels(app, micro, macro); if (moved || forced || micro.pressing || app.follow) map.triggerRepaint(); }
     } else macro.draw(trains, app.selected, app.hidden, 1, undefined, ghosts);
   };
   /** The camera in the address. While the map follows the blue dot it keeps the view from before, or a shared link would tell where its sender is. */
@@ -259,7 +258,7 @@ async function boot() {
     if (e.key === '/') { e.preventDefault(); header.querySelector('input')!.focus(); } else if (e.key === ' ' && !t.matches('button, summary, a')) { e.preventDefault(); clock.toggle(); }
   });
   Object.assign(window, { __app: app, __macro: macro, __diagram: diagram, __here: here, __cab: cab });
-  void control.init().then(() => { if (params.has('guide')) app.tour(); else if (firstVisit()) welcome(app, control); startPwa(app, control.local); });
+  void control.init().then(() => { if (params.has('guide')) app.tour(params.get('guide') === '2'); else if (firstVisit()) welcome(app, control); startPwa(app, control.local); });
   requestAnimationFrame(frame);
 }
 void boot();

@@ -25,11 +25,15 @@ export class Wires {
   pos: number[] = []; ends: number[] = []; col: number[] = []; rad: number[] = [];
   /** From a to b, `r` metres thick each way. */
   add(a: number[], b: number[], hex: string, r = 0.006) { this.pos.push(a[0], a[1], a[2]); this.ends.push(b[0], b[1], b[2]); const c = tone(hex); this.col.push(c.r, c.g, c.b); this.rad.push(r); }
-  mesh(m: ShaderMaterial): Mesh | null {
-    const n = this.rad.length; if (!n) return null; const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-    g.setAttribute('a', new InstancedBufferAttribute(new Float32Array(this.pos), 3)); g.setAttribute('b', new InstancedBufferAttribute(new Float32Array(this.ends), 3)); g.setAttribute('tone', new InstancedBufferAttribute(new Float32Array(this.col), 3)); g.setAttribute('r', new InstancedBufferAttribute(new Float32Array(this.rad), 1)); g.instanceCount = n;
-    const l = new Mesh(g, m); l.frustumCulled = false; l.renderOrder = 3; return l;
-  }
+  raw(): Strung | null { return this.rad.length ? { a: new Float32Array(this.pos), b: new Float32Array(this.ends), tone: new Float32Array(this.col), r: new Float32Array(this.rad) } : null; }
+  mesh(m: ShaderMaterial): Mesh | null { const r = this.raw(); return r && strung(r, m); }
+}
+/** Wires as plain numbers: both ends of each piece, its colour and thickness. */
+export interface Strung { a: Float32Array; b: Float32Array; tone: Float32Array; r: Float32Array }
+export function strung({ a, b, tone, r }: Strung, m: ShaderMaterial): Mesh {
+  const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.setAttribute('a', new InstancedBufferAttribute(a, 3)); g.setAttribute('b', new InstancedBufferAttribute(b, 3)); g.setAttribute('tone', new InstancedBufferAttribute(tone, 3)); g.setAttribute('r', new InstancedBufferAttribute(r, 1)); g.instanceCount = r.length;
+  const l = new Mesh(g, m); l.frustumCulled = false; l.renderOrder = 3; return l;
 }
 /** `px` is CSS pixels per metre times depth; `ratio` device pixels per CSS pixel; `far` the sizes of a metre at which a wire is drawn at least faintly, and fully. */
 export const wirePaint = () => new ShaderMaterial({

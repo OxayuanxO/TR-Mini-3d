@@ -1,4 +1,4 @@
-import { Map as MapLibre, AttributionControl, NavigationControl, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
+import { Map as MapLibre, AttributionControl, NavigationControl, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Net } from '../../shared/engine.ts';
@@ -49,20 +49,20 @@ export function createMap(net: Net, camera?: { center: [number, number]; zoom: n
     map.addSource('single', { type: 'geojson', data: line(true) });
     const fade = (v: number) => ['interpolate', ['linear'], ['zoom'], 15, v, 16, 0] as never, wide = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 6, a, 14, b] as never;
     // Double track is drawn as two lines, single track as one: the same convention as a working diagram.
-    map.addLayer({ id: 'double', type: 'line', source: 'double', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.rail, 'line-width': wide(2.6, 6), 'line-opacity': fade(0.9) } });
-    map.addLayer({ id: 'double-core', type: 'line', source: 'double', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.paper, 'line-width': wide(0.8, 2.8), 'line-opacity': fade(1) } });
-    map.addLayer({ id: 'single', type: 'line', source: 'single', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.rail, 'line-width': wide(1.2, 2.4), 'line-opacity': fade(0.9) } });
+    map.addLayer({ id: 'double', type: 'line', maxzoom: 16, source: 'double', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.rail, 'line-width': wide(2.6, 6), 'line-opacity': fade(0.9) } });
+    map.addLayer({ id: 'double-core', type: 'line', maxzoom: 16, source: 'double', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.paper, 'line-width': wide(0.8, 2.8), 'line-opacity': fade(1) } });
+    map.addLayer({ id: 'single', type: 'line', maxzoom: 16, source: 'single', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.rail, 'line-width': wide(1.2, 2.4), 'line-opacity': fade(0.9) } });
     // the journey picked in 乘車查詢
     map.addSource('trip', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    map.addLayer({ id: 'trip-edge', type: 'line', source: 'trip', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.paper, 'line-width': wide(8, 18), 'line-opacity': fade(0.95) } }, 'double');
-    map.addLayer({ id: 'trip-line', type: 'line', source: 'trip', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(5, 13), 'line-opacity': fade(0.6) } }, 'double');
+    map.addLayer({ id: 'trip-edge', type: 'line', maxzoom: 16, source: 'trip', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': pal.map.paper, 'line-width': wide(8, 18), 'line-opacity': fade(0.95) } }, 'double');
+    map.addLayer({ id: 'trip-line', type: 'line', maxzoom: 16, source: 'trip', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(5, 13), 'line-opacity': fade(0.6) } }, 'double');
     // the way of the selected train (filled from course.ts): what it has done, what lies ahead, and what is cancelled
     map.addSource('course', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const part = (k: string) => ['==', ['get', 'kind'], k] as never, gone = (v: number) => ['interpolate', ['linear'], ['zoom'], 14.6, v, 15.6, 0] as never, round = { 'line-cap': 'round', 'line-join': 'round' } as const;
-    map.addLayer({ id: 'course-done', type: 'line', source: 'course', filter: part('done'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': wide(2.6, 6), 'line-opacity': gone(0.32) } });
-    map.addLayer({ id: 'course-edge', type: 'line', source: 'course', filter: part('ahead'), layout: round, paint: { 'line-color': pal.map.paper, 'line-width': wide(7, 13), 'line-opacity': gone(1) } });
-    map.addLayer({ id: 'course-ahead', type: 'line', source: 'course', filter: part('ahead'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': wide(4, 8), 'line-opacity': gone(1) } });
-    map.addLayer({ id: 'course-off', type: 'line', source: 'course', filter: part('off'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': pal.off, 'line-width': wide(4, 8), 'line-dasharray': [1.2, 1], 'line-opacity': gone(1) } });
+    map.addLayer({ id: 'course-done', type: 'line', maxzoom: 15.6, source: 'course', filter: part('done'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': wide(2.6, 6), 'line-opacity': gone(0.32) } });
+    map.addLayer({ id: 'course-edge', type: 'line', maxzoom: 15.6, source: 'course', filter: part('ahead'), layout: round, paint: { 'line-color': pal.map.paper, 'line-width': wide(7, 13), 'line-opacity': gone(1) } });
+    map.addLayer({ id: 'course-ahead', type: 'line', maxzoom: 15.6, source: 'course', filter: part('ahead'), layout: round, paint: { 'line-color': ['get', 'color'], 'line-width': wide(4, 8), 'line-opacity': gone(1) } });
+    map.addLayer({ id: 'course-off', type: 'line', maxzoom: 15.6, source: 'course', filter: part('off'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': pal.off, 'line-width': wide(4, 8), 'line-dasharray': [1.2, 1], 'line-opacity': gone(1) } });
     // stretches a current notice closes or disrupts (filled from notices.ts): a wide pale band and a dashed line over the rails
     map.addSource('incident', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'incident-band', type: 'line', source: 'incident', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': wide(9, 22), 'line-opacity': 0.28 } });
@@ -79,9 +79,16 @@ export function createMap(net: Net, camera?: { center: [number, number]; zoom: n
     map.addSource('spot', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'spot-ring', type: 'circle', source: 'spot', paint: { 'circle-radius': 15, 'circle-color': '#f2bd3b', 'circle-opacity': 0.28, 'circle-stroke-color': '#b4122f', 'circle-stroke-width': 2.5 } });
     map.addLayer({ id: 'spot-dot', type: 'circle', source: 'spot', paint: { 'circle-radius': 4, 'circle-color': '#b4122f', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } });
+    for (const id of Object.keys(OWN)) hush(map, id, true);
   });
   return map;
 }
+/** What a source of our own shows. Its layers are switched off while there is nothing in it, or the map would work out tiles for it in every picture. */
+export function put(map: MapLibre, source: string, features: object[]): boolean {
+  const src = map.getSource(source) as GeoJSONSource | undefined; if (!src) return false; src.setData({ type: 'FeatureCollection', features: features as never }); hush(map, source, !features.length); return true;
+}
+const OWN: Record<string, string[]> = { trip: ['trip-edge', 'trip-line'], course: ['course-done', 'course-edge', 'course-ahead', 'course-off'], incident: ['incident-band', 'incident-line'], here: ['here-area', 'here-edge'], spot: ['spot-ring', 'spot-dot'] };
+function hush(map: MapLibre, source: string, off: boolean) { const v = off ? 'none' : 'visible'; for (const id of OWN[source]) if ((map.getLayoutProperty(id, 'visibility') ?? 'visible') !== v) map.setLayoutProperty(id, 'visibility', v); }
 /** Paints the base map for a given darkness, 0 day to 1 night, without reloading tiles; a low sun warms it a little. */
 export function paintGround(map: MapLibre, dark: number, low = 0) {
   const m = ground(dark, low), set = (id: string, k: string, v: unknown) => { if (map.getLayer(id)) map.setPaintProperty(id, k as never, v as never); };

@@ -110,7 +110,7 @@ export class Station {
       for (const q of p.wells) if (here(q.s)) well(b, clear, q.x, z); if (p.lift && here(p.lift.s)) { const { c, u } = p.lift, f: V = [c[0] + u[0] * (LIFT + 0.11), c[1] + u[1] * (LIFT + 0.11)]; lift(b, clear, { c, u, mapped: false }, z, '#cfd5d6', true); hangUp(common(), f, u, z, 2.36, 1.2, 0.4, cutOut('lift')); }
     }
     for (const x of p.hang) if (here(x.s)) this.hung(b, panel, p, x);
-    if (clear.idx.length) { const m = this.mat('glass', () => new MeshBasicMaterial({ color: '#b9d3da', transparent: true, opacity: 0.2, side: DoubleSide, depthWrite: false })); panels.set(m, clear); }
+    if (clear.m) { const m = this.mat('glass', () => new MeshBasicMaterial({ color: '#b9d3da', transparent: true, opacity: 0.2, side: DoubleSide, depthWrite: false })); panels.set(m, clear); }
     const mesh = (x: Builder, m: Material | null) => { const g = x.geometry(); if (!g) return; const o = new Mesh(g, m ?? undefined); if (!m) o.userData.k = 'plat'; else { o.userData.face = true; if (m.transparent) o.renderOrder = 5; } out.push(o); }; mesh(b, null); for (const [m, x] of panels) mesh(x, m); return out;
   }
   private board(b: Builder, panel: (m: Material) => Builder, r: Row, p: Plan, a: Say | undefined, c: Say | undefined, main: boolean) {

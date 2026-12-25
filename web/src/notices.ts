@@ -7,6 +7,7 @@ import type { Alert } from '../../shared/tdx.ts';
 import { hms } from '../../shared/engine.ts';
 import { pal } from './theme.ts';
 import type { Stall } from './livepanel.ts';
+import { put } from './map.ts';
 
 const clock = (ms: number | null | undefined) => { if (typeof ms !== 'number' || !Number.isFinite(ms)) return ''; const d = new Date(ms + 288e5).toISOString(); return `${+d.slice(5, 7)}/${+d.slice(8, 10)} ${d.slice(11, 16)}`; };
 /** The one word that says how bad it is; also used for the bar's colour. */
@@ -70,8 +71,7 @@ export function noticeBar(app: App) {
         closed = now;
       }
       // the closed or disrupted track, drawn over the rails
-      const src = app.map.getSource('incident') as { setData?: (d: unknown) => void } | undefined;
-      if (src?.setData) src.setData(app.control.incidents.features({ blocked: pal.now, other: getComputedStyle(document.documentElement).getPropertyValue('--heavy').trim() || '#a34400' })); else sig = '';
+      if (!put(app.map, 'incident', app.control.incidents.features({ blocked: pal.now, other: getComputedStyle(document.documentElement).getPropertyValue('--heavy').trim() || '#a34400' }).features)) sig = '';
     },
   };
 }

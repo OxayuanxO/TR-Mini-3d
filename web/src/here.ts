@@ -1,6 +1,6 @@
 // The blue dot: where the person looking at the map is. The browser is asked only after the button is pressed, and what it
 // answers stays in this tab: it is not stored, not sent, and not written into the address while the map follows it.
-import type { GeoJSONSource } from 'maplibre-gl';
+import { put } from './map.ts';
 import { h } from './dom.ts';
 import type { App } from './app.ts';
 import { away, facing, metres, ring, swing, zoomFor, type LngLat } from '../../shared/here.ts';
@@ -110,7 +110,7 @@ export class Here {
   private off(p = this.at!) { const { x, y } = this.offset(p); return Math.hypot(x, y); }
   private offset(p: LngLat) { const { map } = this.app, c = map.getCenter(), world = 512 * 2 ** map.getZoom(), y = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI); return { x: ((p[0] - c.lng) / 360) * world, y: (y(p[1]) - y(c.lat)) * world }; }
 
-  private area() { const src = this.app.map.getSource('here') as GeoJSONSource | undefined; src?.setData({ type: 'FeatureCollection', features: this.at && this.fix ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring(this.at, this.fix.m)] } }] : [] }); }
+  private area() { put(this.app.map, 'here', this.at && this.fix ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring(this.at, this.fix.m)] } }] : []); }
   private draw() {
     if (!this.at) return; const { map } = this.app, s = map.project(this.at), box = map.getContainer(), { x, y } = this.offset(this.at), b = (map.getBearing() * Math.PI) / 180, tilt = Math.sin((map.getPitch() * Math.PI) / 180), eye = box.clientHeight / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
     // on a tilted map a place behind the viewer would be drawn mirrored in the sky

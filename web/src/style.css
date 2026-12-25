@@ -343,7 +343,7 @@ button.note { display: block; width: 100%; text-align: left; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { .me-pulse { animation: none; } .locate[data-state=wait] .mid { animation: none; opacity: .6; } }
 
 /* the walk through the site: a light on what it speaks of, and a card whose progress is drawn as a line with stops */
-.guide-spot { position: fixed; top: 0; left: 0; z-index: 28; pointer-events: none; border: 2px solid var(--ok); border-radius: 5px; box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 0 0 200vmax rgba(10, 20, 26, .46); } .guide-spot.round { border-radius: 50%; }
+.guide-spot { position: fixed; top: 0; left: 0; z-index: 28; pointer-events: none; border: 2px solid var(--ok); border-radius: 5px; box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 0 0 200vmax rgba(10, 20, 26, .46); } .guide-spot.clear { box-shadow: 0 0 0 3px rgba(255, 255, 255, .85); } .guide-spot.round { border-radius: 50%; }
 .guide { position: fixed; top: 0; left: 0; z-index: 30; width: min(368px, calc(100vw - 24px)); padding: 14px 16px 12px; background: var(--sheet); color: var(--ink); border: 1px solid var(--ink); border-radius: 4px; }
 .guide h2 { margin: 8px 0 3px; font-size: 19px; line-height: 1.35; } .guide p { margin: 0; } .guide-way { display: flex; align-items: center; gap: 12px; } .guide-way .no { color: var(--muted); font-size: 15px; }
 .guide-line { position: relative; flex: 1; display: flex; justify-content: space-between; align-items: center; height: 14px; } .guide-line::before { content: ""; position: absolute; left: 4px; right: 4px; height: 2px; background: var(--rule); }

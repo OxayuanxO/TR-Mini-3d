@@ -62,6 +62,7 @@ shared/         兩邊都用：engine（列車在哪裡）、dispatch（排股�
 web/src/        網頁
   main.ts app.ts clock.ts data.ts   進入點、共用介面、時鐘、資料
   micro.ts zone.ts way.ts           3D 畫面、一個車站的軌道、列車走的路
+  draft/                            軌道、月台、隧道與電車線的幾何，在背景執行緒計算
   builder.ts track/ station/ tunnel.ts overhead.ts crossing/   用程式產生的模型
   cars/ ride/ pids/                 列車、車內、車內顯示器
   train.ts panels.ts trip.ts spot.ts special.ts compare.ts yields.ts diagram.ts   各個面板
@@ -130,6 +131,12 @@ npm run data && npm run check
 ## 八、容易踩到的地方
 
 - 車站檔案互相重疊，同一條軌道由最先載入的車站畫（`micro.ts` 的 `owned`）。該站卸載後，由還在的車站補畫（patch）。改這裡要跑 `test-rails` 並實際走一趟長距離。
+- 軌道的幾何在背景執行緒算（`web/src/draft/worker.ts`），頁面只把算好的數字掛上畫面，所以行進時不會卡。`draft.ts`、`track/near.ts`、`tunnel.ts`、`overhead.ts` 這些檔案不能用到 `document` 或 `window`。瀏覽器沒有背景執行緒，或執行緒讀不到檔案時，`drafts.ts` 會改在頁面上分段計算，結果相同。閒置 12 秒後執行緒會結束以釋放記憶體，需要時再開，所以每次請求都要帶齊需要的資料。
+- 電車線（`line`）和只有車內看得到的隧道頂（`inner`）是走近才做，12 秒用不到就拿掉。改這裡要實際坐車進出隧道，確認頂和電線一開始就在。
+- 車站佔用的顯示卡記憶體有上限（`micro.ts` 的 `most`，手機 60 MB、電腦 120 MB），超過就從最遠的開始卸載。回到全臺畫面 15 秒後會釋放大部分車站（`sweep`）。
+- `Builder` 的陣列比實際內容長，長度要看 `n`（頂點）和 `m`（三角形索引），不要用 `.length`。
+- 只畫一次的貼圖用 `once()` 標記，送進顯示卡後畫布會縮成一個點；要重畫得先把畫布尺寸設回來。
+- 地圖上自己的圖層（行程、路線、事故、位置）用 `map.ts` 的 `put()` 更新，沒有內容時會自動關閉，省下每一格的計算。
 - `edges` 是自己的軌道，`more` 是鄰站的軌道，只有形狀，沒有隧道牆。
 - 橋面不是一股一片。同高、相鄰的股道在 `web/src/track/deck.ts` 併成同一片，護欄只立在外側；相鄰車站的軌道（`more`）也要算進去，不然接縫會冒出護欄。改這裡要跑 `test-decks`。
 - 隧道口外的山由 `web/src/track/hill.ts` 畫，形狀是示意。400 公尺以下的短隧道是穿山還是平地上的遮罩，重建路網時由 `pipeline/src/terrain.ts` 依 `raw/hills` 的地勢起伏判斷。這個資料夾不在儲存庫裡，沒有時先執行 `node pipeline/src/hills.ts` 下載，否則短隧道都會當成平地上的。
@@ -151,4 +158,4 @@ npm run data && npm run check
 - 1.2% 的正線軌道位置沒有可靠的航照可以校準；軌道高度、隧道深度與電桿位置是示意。
 - 一班車（6555 次，仁德到大湖）照時刻表要跑到時速 162 公里，是時刻表本身的問題。
 
-效能基準（2026-12-25，模擬手機）：首次下載 0.85 MB，4G 下 1.5 秒可操作、2.4 秒地圖完成；全臺 60 fps，臺北站 3D 60 fps，駕駛艙 59 fps，乘客窗 60 fps。改動後明顯變差時，先查 `micro.ts` 每一格做了什麼。
+效能基準（2026-12-25，模擬手機，CPU 放慢 4 倍）：首次下載 0.85 MB，4G 下約 1.5 秒可操作、2.4 秒地圖完成；全臺 60 fps，臺北站 3D、駕駛艙、乘客窗都約 59 fps，坐車 12 至 14 秒掉 6 至 9 格。整個分頁的記憶體：臺北站約 295 MB，連看 20 站後約 645 MB，回到全臺 17 秒後約 260 MB。改動後明顯變差時，先查 `micro.ts` 每一格做了什麼。

@@ -17,6 +17,20 @@ export interface Tongue { rail: Rail; aside: [number, number][]; /** Between whi
 export interface Timber { p: P3; n: [number, number]; len: number; /** Lies higher at its left end, see Mid. */ c?: number }
 export interface Points { t: Turnout; rails: Rail[]; tongues: Tongue[]; /** Tie bars: from, to, across the track; they move with the tongues. */ bars: { a: P3; b: P3; n: [number, number] }[]; plates: Timber[]; timbers: Timber[]; stand: { p: P3; n: [number, number]; side: 1 | -1; hand: boolean } | null; /** Metres past the parting point where plain track takes over. */ end: number; frog: number }
 
+/** A turnout put away: its numbers in one row, a tenth of the room. Working it out again would take longer than all the rest of its square. */
+export interface Packed { t: Turnout; f: Float32Array; stand: Points['stand']; end: number; frog: number }
+export function pack(p: Points): Packed {
+  const f: number[] = [], rail = (r: Rail) => { f.push(r.run ? 1 : 0, r.spots.length); for (const s of r.spots) f.push(...s.p, ...s.d, s.w, s.low ?? 0); }, wood = (l: Timber[]) => { f.push(l.length); for (const t of l) f.push(...t.p, ...t.n, t.len, t.c ?? 0); };
+  f.push(p.rails.length); p.rails.forEach(rail); f.push(p.tongues.length); for (const t of p.tongues) { rail(t.rail); f.push(t.pair); for (const a of t.aside) f.push(...a); } f.push(p.bars.length); for (const b of p.bars) f.push(...b.a, ...b.b, ...b.n); wood(p.plates); wood(p.timbers);
+  return { t: p.t, f: new Float32Array(f), stand: p.stand, end: p.end, frog: p.frog };
+}
+export function unpack({ t, f, stand, end, frog }: Packed): Points {
+  let i = 0; const n = () => f[i++], two = (): [number, number] => [n(), n()], three = (): P3 => [n(), n(), n()], many = <T>(make: () => T): T[] => { const c = n(), out: T[] = []; for (let k = 0; k < c; k++) out.push(make()); return out; };
+  const spot = (): Spot => ({ p: three(), d: two(), w: n(), low: n() }), rail = (): Rail => ({ run: n() === 1, spots: many(spot) }), wood = (): Timber => ({ p: three(), n: two(), len: n(), c: n() });
+  const rails = many(rail), tongues = many((): Tongue => { const r = rail(), pair = n(); return { rail: r, pair, aside: r.spots.map(two) }; }), bars = many(() => ({ a: three(), b: three(), n: two() }));
+  return { t, rails, tongues, bars, plates: many(wood), timbers: many(wood), stand, end, frog };
+}
+
 const edge = (q: Mid, y: number, side: 1 | -1, w = HEAD, low = 0): Spot => ({ p: laid(q, y), d: [q.n[0] * side, q.n[1] * side], w, low });
 /** Both rails of plain track. */
 export const plain = (m: Mid[]): Rail[] => ([1, -1] as const).map((k) => ({ run: true, spots: m.map((q) => edge(q, HALF * k, k)) }));

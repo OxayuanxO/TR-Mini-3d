@@ -27,8 +27,9 @@ const kinks = (m: Mid[]): Mid[] => {
   });
 };
 
+const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768;
 export class Mids {
-  private done = new Map<number, Mid[]>(); private cells: Map<string, [number, number][]> | null = null; private o: Origin; private z: Zone;
+  private done = new Map<number, Mid[]>(); /** By square of the ground: the pieces of track in it, track times 4096 plus the number of the piece. */ private cells: Map<number, number[]> | null = null; private o: Origin; private z: Zone;
   /** By track: how much of its start and end belongs to a turnout. */ cuts = new Map<number, [number, number]>();
   constructor(z: Zone, o: Origin) { this.z = z; this.o = o; }
   of(id: number): Mid[] {
@@ -57,12 +58,14 @@ export class Mids {
   }
   /** Tracks that cross the line to the left and right of a place, nearest first; `y` is metres to its left. */
   beside(q: Mid, range: number, self = -1): { id: number; y: number; z: number; s: number }[] {
-    const C = 25; if (!this.cells) { this.cells = new Map(); for (const id of this.z.edges.keys()) { const m = this.of(id); for (let i = 1; i < m.length; i++) { const a = m[i - 1].p, b = m[i].p, n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 12) || 1, seen = new Set<string>(); for (let k = 0; k <= n; k++) { const key = `${Math.floor((a[0] + ((b[0] - a[0]) * k) / n) / C)},${Math.floor((a[1] + ((b[1] - a[1]) * k) / n) / C)}`; if (!seen.has(key)) { seen.add(key); (this.cells.get(key) ?? this.cells.set(key, []).get(key)!).push([id, i]); } } } } }
+    const C = 25; if (!this.cells) { this.cells = new Map(); for (const id of this.z.edges.keys()) { const m = this.of(id); for (let i = 1; i < m.length; i++) { const a = m[i - 1].p, b = m[i].p, n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 12) || 1, what = id * 4096 + i; for (let k = 0; k <= n; k++) { const key = cell(Math.floor((a[0] + ((b[0] - a[0]) * k) / n) / C), Math.floor((a[1] + ((b[1] - a[1]) * k) / n) / C)), l = this.cells.get(key); if (!l) this.cells.set(key, [what]); else if (!l.includes(what)) l.push(what); } } } }
     const out: { id: number; y: number; z: number; s: number }[] = [], done = new Set<number>(), r = Math.ceil(range / C), cx = Math.floor(q.p[0] / C), cy = Math.floor(q.p[1] / C), ux = q.n[1], uy = -q.n[0];
-    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (const [id, k] of this.cells.get(`${cx + i},${cy + j}`) ?? []) {
-      if (id === self || done.has(id * 4096 + k)) continue; done.add(id * 4096 + k); const m = this.of(id), a = m[k - 1], b = m[k], da = (a.p[0] - q.p[0]) * ux + (a.p[1] - q.p[1]) * uy, db = (b.p[0] - q.p[0]) * ux + (b.p[1] - q.p[1]) * uy; if (da <= 0 === db <= 0) continue;
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (const what of this.cells.get(cell(cx + i, cy + j)) ?? []) {
+      const k = what % 4096, id = (what - k) / 4096; if (id === self || done.has(what)) continue; done.add(what); const m = this.of(id), a = m[k - 1], b = m[k], da = (a.p[0] - q.p[0]) * ux + (a.p[1] - q.p[1]) * uy, db = (b.p[0] - q.p[0]) * ux + (b.p[1] - q.p[1]) * uy; if (da <= 0 === db <= 0) continue;
       const t = da / (da - db), x = a.p[0] + (b.p[0] - a.p[0]) * t - q.p[0], y = a.p[1] + (b.p[1] - a.p[1]) * t - q.p[1], v = x * q.n[0] + y * q.n[1]; if (Math.abs(v) <= range) out.push({ id, y: v, z: a.p[2] + (b.p[2] - a.p[2]) * t, s: a.s + (b.s - a.s) * t });
     }
     return out.sort((a, b) => Math.abs(a.y) - Math.abs(b.y));
   }
+  /** Forgets what can be worked out again in a moment, for a station nobody is near. */
+  rest() { this.cells = null; }
 }

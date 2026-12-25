@@ -46,14 +46,15 @@ export class LiveControl {
     app.data.dim = (run) => this.held(run); app.data.rate = (run) => this.rateOf(run); app.data.solid = (run) => this.solid(run);
     for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(e, () => { this.lastInput = Date.now(); }, { passive: true, capture: true });
   }
+  private dayAt = 0; private day = ''; private dayBefore = '';
   /**
    * Whether live data by train number speaks for this run: today's, or yesterday's if it ran past midnight by the timetable or,
    * running late, the board still reports it (a train due in at 23:56 and fifty minutes late is still out there).
    */
   today(r: Run) {
-    const now = dateOf(Date.now());
-    if (r.date === now) return true;
-    return r.date === shift(now, -1) && (r.train.end > 86400 || this.owns(r));
+    const ms = Date.now(); if (ms - this.dayAt > 500 || ms < this.dayAt) { this.dayAt = ms; this.day = dateOf(ms); this.dayBefore = shift(this.day, -1); } // asked for every train of the day in every picture
+    if (r.date === this.day) return true;
+    return r.date === this.dayBefore && (r.train.end > 86400 || this.owns(r));
   }
   /**
    * Whether the board's record for this number is this run's and not the same number's run of another day: its time at the

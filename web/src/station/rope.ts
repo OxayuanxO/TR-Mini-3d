@@ -64,7 +64,7 @@ export class RopeDoor {
       // in the middle of the span a box with a red lamp and two sensors that look along the edge
       { const m = this.row(this.posts[i - 1] + long / 2), k = this.along ? 1 : -1; block(still, m, -0.65, 0.65, 0.24, 0.55, 2.42, POST.h, C.post); block(still, m, k * 0.14 - 0.27, k * 0.14 + 0.27, 0.55, 0.585, 2.485, 2.525, C.red); for (const x of [0.1, 0.55]) { block(still, m, -k * x - 0.09, -k * x + 0.09, 0.33, 0.5, 2.34, 2.42, C.post); block(still, m, -k * x - 0.06, -k * x + 0.06, 0.37, 0.49, 2.21, 2.34, C.post); block(still, m, -k * x - 0.022, -k * x + 0.022, 0.489, 0.493, 2.235, 2.315, C.eye); } }
     }
-    const put = (b: Builder, k: 'plat' | 'tube' | null, m?: Material) => { for (let i = 1; i < b.uv.length && k; i += 2) b.uv[i] = 5; /* how near a lamp it is, for the paint of tunnels */ const g = b.geometry(); if (!g) return null; const o = new Mesh(g, m); o.frustumCulled = false; if (k) o.userData.k = k; else o.userData.face = true; out.push(o); return o; };
+    const put = (b: Builder, k: 'plat' | 'tube' | null, m?: Material) => { for (let i = 1; i < b.n * 2 && k; i += 2) b.uv[i] = 5; /* how near a lamp it is, for the paint of tunnels */ const g = b.geometry(); if (!g) return null; const o = new Mesh(g, m); o.frustumCulled = false; if (k) o.userData.k = k; else o.userData.face = true; out.push(o); return o; };
     put(still, 'plat'); put(glow, 'tube'); put(front, null, cover);
     for (let g = 0; g < GROUPS; g++) {
       const w = new Wires(), b = new Builder(), y = PLANE(g), z0 = SHUT(g); for (let i = 1; i < n; i++) {

@@ -1,7 +1,7 @@
 // Tunnels as they are built. City tunnels are cut and cover: one wide concrete box around all tracks and platforms, with an open ramp in front.
 // Mountain tunnels are arched. Where the walls stand comes from the station files; heights, columns, lamps and pipes are made up after photographs.
 import { Color, DoubleSide, ShaderMaterial, ShapeUtils, Vector2, Vector3, type Side, type Texture } from 'three';
-import { tone, type Builder } from './builder.ts';
+import type { Builder } from './builder.ts';
 import type { Origin } from './zone.ts';
 import { HOLD, LOW, WIRE } from './overhead.ts';
 import { CEILING, low, opening, PILLAR, UP } from './station/low.ts';
@@ -163,7 +163,7 @@ export function hall(z: Zone, plat: number, o: Origin, sh: Shell) {
   let area = 0; for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; } if (area < 0) ring.reverse(); const turn = 1; // counter-clockwise, so that its sides face outwards
   const at = (c: number[], u: number[], x: number, y: number): [number, number] => [c[0] + u[0] * x - u[1] * y, c[1] + u[1] * x + u[0] * y], holes = here.flights.map((f) => { const [a, b] = opening(f), w = f.w / 2 - 0.03; return { f, a: a - f.run / 2, b: b - f.run / 2, q: [at(f.c, f.u, a - f.run / 2, -w), at(f.c, f.u, a - f.run / 2, w), at(f.c, f.u, b - f.run / 2, w), at(f.c, f.u, b - f.run / 2, -w)] }; });
   sh.ceil.slab(ring.map((q) => [...q]), roof, TOP - CLEAR, C.hall, C.fascia);
-  const under = (out: number[][], cut: number[][][], h: number, hex: string) => { const b = sh.ceil, all = [...out, ...cut.flat()], from = b.pos.length / 3, c = tone(hex); for (const q of all) { b.pos.push(q[0], q[1], h); b.nor.push(0, 0, -1); b.col.push(c.r, c.g, c.b); b.uv.push(0, 0); } const v = (l: number[][]) => l.map((q) => new Vector2(q[0], q[1])); for (const t of ShapeUtils.triangulateShape(v(out), cut.map(v))) b.idx.push(from + t[0], from + t[2], from + t[1]); };
+  const under = (out: number[][], cut: number[][][], h: number, hex: string) => { const b = sh.ceil, all = [...out, ...cut.flat()], from = b.n; for (const q of all) b.corner(q[0], q[1], h, 0, 0, -1, hex); const v = (l: number[][]) => l.map((q) => new Vector2(q[0], q[1])); for (const t of ShapeUtils.triangulateShape(v(out), cut.map(v))) b.tri(from + t[0], from + t[2], from + t[1]); };
   const dark = look.ceiling === 'dark', slats = look.ceiling === 'slats'; under(ring, holes.map((h) => h.q), roof, dark ? '#2f3436' : slats ? '#8b9291' : '#dfe3e2');
   for (const h of holes) { // the shaft a stair goes up through
     const top = deck + UP + 2.5, end = h.b + 2.4, w = h.f.w / 2 - 0.03, q = (x: number, y: number, z: number) => [...at(h.f.c, h.f.u, x, y), z], see = q((h.a + end) / 2, 0, (roof + top) / 2), put = (a: number[], b: number[], c: number[], d: number[], hex: string) => face(sh.ceil, [a, b, c, d], see, hex);

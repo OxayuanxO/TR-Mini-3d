@@ -17,8 +17,8 @@ for (const f of readdirSync(dir)) {
   for (const [id, l] of under) lay(z, id, l, o, sh); z.f.platforms.forEach((p, i) => { if (p.b) { hall(z, i, o, sh); halls++; } });
   // triangles by the squares of the ground they lie over
   const grid = new Map<string, number[][]>(), key = (x: number, y: number) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
-  for (const [part, b] of [['牆', sh.walls], ['頂', sh.lid], ['燈', sh.lamps], ['月台', sh.hall], ['天花板', sh.ceil], ['引道', sh.ramp], ['洞口', sh.gate]] as const) for (let i = 0; i < b.idx.length; i += 3) {
-    const t = [0, 1, 2].flatMap((k) => b.pos.slice(b.idx[i + k] * 3, b.idx[i + k] * 3 + 3)); if (!t.every(Number.isFinite)) assert.fail(`${name}: broken numbers in a tunnel (${part})`); faces++;
+  for (const [part, b] of [['牆', sh.walls], ['頂', sh.lid], ['燈', sh.lamps], ['月台', sh.hall], ['天花板', sh.ceil], ['引道', sh.ramp], ['洞口', sh.gate]] as const) for (let i = 0; i < b.m; i += 3) {
+    const t = b.corners(i); if (!t.every(Number.isFinite)) assert.fail(`${name}: broken numbers in a tunnel (${part})`); faces++;
     const xs = [t[0], t[3], t[6]], ys = [t[1], t[4], t[7]], X0 = Math.floor(Math.min(...xs) / CELL), X1 = Math.floor(Math.max(...xs) / CELL), Y0 = Math.floor(Math.min(...ys) / CELL), Y1 = Math.floor(Math.max(...ys) / CELL); if ((X1 - X0) * (Y1 - Y0) > 400) continue;
     for (let x = X0; x <= X1; x++) for (let y = Y0; y <= Y1; y++) { const k = `${x},${y}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(t); }
   }

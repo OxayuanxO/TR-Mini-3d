@@ -1,5 +1,5 @@
 // 拍車助手: pick a place by the line and see which trains come past next, from which side, and with the sun where.
-import type { GeoJSONSource } from 'maplibre-gl';
+import { put } from './map.ts';
 import { h } from './dom.ts';
 import { basis, type App } from './app.ts';
 import type { Run } from './data.ts';
@@ -38,7 +38,7 @@ export function nameOf(app: App, s: Spot): string {
   if (!s.b) return `${app.name(s.a)}站`; const len = app.data.net.section.get(`${s.a}>${s.b}`)!.s.m, d = (s.f ?? 0) * len, near = d <= len / 2; return `${app.name(s.a)}與${app.name(s.b)}之間，離${app.name(near ? s.a : s.b)} ${(Math.min(d, len - d) / 1000).toFixed(1)} 公里`;
 }
 /** The pin on the map; null takes it away. */
-export function pin(app: App, s: Spot | null) { const src = app.map.getSource('spot') as GeoJSONSource | undefined; src?.setData({ type: 'FeatureCollection', features: s ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: lay(app, s).p } }] : [] }); }
+export function pin(app: App, s: Spot | null) { put(app.map, 'spot', s ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: lay(app, s).p } }] : []); }
 
 export function spotPanel(app: App, start?: string | Spot) {
   const { data } = app, known = (c?: string) => !!c && data.net.stations.has(c);

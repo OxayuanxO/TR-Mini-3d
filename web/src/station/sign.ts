@@ -1,6 +1,7 @@
 // The faces of name boards and platform numbers, painted on canvases. Proportions were measured on photographs of the boards at 臺南 (new design)
 // and at 永康, 羅東 and 基隆 (the older one, still on every branch line).
 import { CanvasTexture, SRGBColorSpace } from 'three';
+import { once } from '../builder.ts';
 import { crest } from '../crest.ts';
 import latin from '@fontsource/noto-sans/files/noto-sans-latin-500-normal.woff2?url';
 import han from '../assets/tra-sign.woff2?url';
@@ -38,8 +39,10 @@ function older(g: G, f: Face) {
     const zh = H * 0.12, en = H * 0.112, w1 = (g.font = `500 ${zh}px ${HAN}`) && g.measureText(q.zh).width, w2 = (g.font = `500 ${en}px ${ARIAL}`) && g.measureText(q.en).width, gap = en * 0.25, k = Math.min(0.95, (W * 0.45) / (w1 + gap + w2)), x0 = side < 0 ? W * 0.05 : W * 0.95 - (w1 + gap + w2) * k; text(g, q.zh, x0, H * 0.862, zh, { font: HAN, stretch: k, color: ink }); text(g, q.en, x0 + (w1 + gap) * k, H * 0.865, en, { font: ARIAL, stretch: k, color: ink });
   }
 }
-const paint = (w: number, h: number, draw: (g: G) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!, t = new CanvasTexture(c); draw(g); t.colorSpace = SRGBColorSpace; t.anisotropy = 8; void ready().then(() => { draw(g); t.needsUpdate = true; }); return t; };
-export const board = (f: Face) => paint(W, H, (g) => (f.old ? older : modern)(g, f));
+/** On the small screen of a phone a board never gets as large as it is painted for a desk. */
+const FINE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 0.625 : 1;
+const paint = (w: number, h: number, draw: (g: G) => void, k = 1) => { const c = document.createElement('canvas'); c.width = w * k; c.height = h * k; const g = c.getContext('2d')!, t = new CanvasTexture(c); g.scale(k, k); draw(g); t.colorSpace = SRGBColorSpace; t.anisotropy = 8; void ready().then(() => { draw(g); t.needsUpdate = true; once(t); }); return t; };
+export const board = (f: Face) => paint(W, H, (g) => (f.old ? older : modern)(g, f), FINE);
 /** A platform number with the way the trains go, as on the pillars of the new design; without `south` just the number, on white. */
 export const number = (ref: string, me: Name, say: { south: boolean; ring: string } | null) => paint(256, 416, (g) => {
   if (!say) { g.fillStyle = '#fafbfa'; g.fillRect(0, 0, 256, 416); text(g, me.zh, 128, 56, 50, { font: HAN, align: 'center', max: 220 }); text(g, me.en, 128, 104, 26, { font: ARIAL, align: 'center', max: 220 }); g.fillStyle = OLD; g.fillRect(0, 138, 256, 14); text(g, ref, 128, 270, 190, { font: ARIAL, align: 'center', max: 214 }); return; }
@@ -79,6 +82,6 @@ export const sheet = () => paint(SHEET_.w, SHEET_.h, (g) => {
   card('help', '#b3242b', '發現異物掉落軌道', 'Something fell on the tracks?', ['請勿自行撿拾', '請通知站務人員'], (x, y) => { g.strokeStyle = '#7d8688'; g.lineWidth = 9; for (const k of [-34, 34]) { g.beginPath(); g.moveTo(x + k, y - 60); g.lineTo(x + k * 1.9, y + 62); g.stroke(); } g.lineWidth = 7; for (const k of [-40, -8, 26, 58]) { g.beginPath(); g.moveTo(x - 52 - k * 0.24, y + k); g.lineTo(x + 52 + k * 0.24, y + k); g.stroke(); } g.strokeStyle = '#c8242b'; g.lineWidth = 12; g.beginPath(); g.arc(x, y, 58, 0, 7); g.moveTo(x - 41, y - 41); g.lineTo(x + 41, y + 41); g.stroke(); });
   { const { x, y, w, h } = area('gate', '#eef1ef'); const q = g.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, '#f7f9f8'); q.addColorStop(1, '#c4cac8'); g.fillStyle = q; g.fillRect(x, y, w, h); g.fillStyle = '#d8dddb'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w * 0.22, y + h * 0.16); g.lineTo(x + w * 0.22, y + h * 0.78); g.lineTo(x, y + h); g.moveTo(x + w, y); g.lineTo(x + w * 0.78, y + h * 0.16); g.lineTo(x + w * 0.78, y + h * 0.78); g.lineTo(x + w, y + h); g.fill(); for (let i = 0; i < 12; i++) { const t = i / 12, a = w * 0.22 * (1 - t), v = y + h * (1 - t * 0.62); g.fillStyle = i % 2 ? '#a9b0ae' : '#cfd5d2'; g.fillRect(x + a, v - h * 0.052, w - 2 * a, h * 0.052); } g.fillStyle = '#fff'; for (const k of [0.36, 0.56]) g.fillRect(x + w * k, y + h * 0.05, w * 0.08, h * 0.04); }
   for (const n of [4, 8, 10, 12]) { const { x, y } = area(`stop${n}` as Sheet, '#f7f8f6'); g.fillStyle = '#1f5fae'; g.fillRect(x, y, 128, 34); text(g, '停車位置', x + 64, y + 17, 23, { font: HAN, align: 'center', color: '#fff' }); text(g, String(n), x + 64, y + 82, 74, { font: ARIAL, align: 'center', color: '#1b1c1e' }); }
-});
+}, FINE);
 /** The name of the station down a pillar. */
 export const upright = (me: Name, ink: string) => paint(160, 640, (g) => { g.fillStyle = '#f8f9f7'; g.fillRect(0, 0, 160, 640); g.fillStyle = ink; g.fillRect(0, 0, 160, 16); g.fillRect(0, 624, 160, 16); const n = [...me.zh], size = Math.min(124, 440 / n.length), gap = Math.min(size * 1.25, 460 / n.length), top = 262 - ((n.length - 1) * gap) / 2; n.forEach((c, i) => text(g, c, 80, top + i * gap, size, { font: HAN, align: 'center', color: ink })); text(g, me.en, 80, 556, 32, { font: ARIAL, align: 'center', max: 142, color: ink }); });

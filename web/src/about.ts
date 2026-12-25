@@ -13,7 +13,7 @@ export function aboutPanel(app: App) {
   app.open('資料說明', h('div.about', {},
     h('p', {}, h('b', {}, '本站非臺鐵官方網站。'), '班次與票價以國營臺灣鐵路公司公告為準，搭車前請再確認。'),
     h('div.row', {}, h('label', {}, '外觀 ', h('select', { onchange: (e: Event) => setTheme((e.target as HTMLSelectElement).value as Choice) }, ...([['auto', '跟隨系統'], ['light', '淺色'], ['dark', '深色']] as const).map(([v, t]) => h('option', { value: v, selected: choice() === v }, t)))),
-      h('button.link', { type: 'button', onclick: () => app.tour() }, '重看新手引導')),
+      h('button.link', { type: 'button', onclick: () => app.tour() }, '新手引導'), h('button.link', { type: 'button', onclick: () => app.tour(true) }, '車站與平交道的引導')),
     appSection(app),
     h('h3', {}, '資料怎麼更新'),
     h('dl', {},

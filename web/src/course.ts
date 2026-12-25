@@ -1,5 +1,5 @@
 // The way a selected train goes: from where it is now to its last stop, on the national map and, close in, on the exact tracks.
-import type { GeoJSONSource } from 'maplibre-gl';
+import { put } from './map.ts';
 import type { App } from './app.ts';
 import type { Active, Run } from './data.ts';
 import { scene } from './theme.ts';
@@ -63,7 +63,7 @@ export class CourseLine {
     if (this.now?.run.key === key) return this.now.run;
     const [day, no] = key.split('/'); return day.includes('#') || !this.app.data.has(day) ? undefined : this.app.data.find(day, no);
   }
-  private send(features: object[]): boolean { const src = this.app.map.getSource('course') as GeoJSONSource | undefined; src?.setData({ type: 'FeatureCollection', features: features as never }); return !!src; }
+  private send(features: object[]): boolean { return put(this.app.map, 'course', features); }
   /** Every point of the way still to go; the whole of it once the train has arrived. */
   points(): P[] { const c = this.now; return c ? way(this.app, c.run, c.at < c.last ? [c.at, c.frac] : [0, 0], [c.run.train.calls.length - 1, 0]).flat() : []; }
 }
