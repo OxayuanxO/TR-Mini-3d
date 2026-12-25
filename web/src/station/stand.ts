@@ -1,7 +1,6 @@
-// How much floor everything on a platform takes. What is drawn elsewhere (pillars of an underground hall, stairs, lifts, legs of footbridges, masts of
-// the overhead line) is listed here with its real size, so that name boards, benches and lamps can be put where nothing else stands.
+// How much floor everything on a platform takes. What is drawn elsewhere (stairs, lifts, legs of footbridges, masts of the overhead line; for the
+// underground see low.ts) is listed here with its real size, so that name boards, benches and lamps can be put where nothing else stands.
 import type { Row, StationFile } from '../zone.ts';
-import { PILLAR, pillars } from './pillars.ts';
 
 type V = [number, number];
 /** A piece of floor: its middle, the way along it, and half its size along and across. */
@@ -42,5 +41,3 @@ function masts(f: StationFile, [dlon, dlat, turn, , , feet]: Row, at: (p: V) => 
   for (let i = 0; i < feet.length; i += 6) { if ((feet[i + 2] & 3) === 2) continue; const y = feet[i] / 100, w = feet[i + 2] & 8 ? 0.7 : 0, x = w ? -0.55 : 0; out.push({ c: [c[0] + n[0] * y + u[0] * x, c[1] + n[1] * y + u[1] * x], u, x: 0.3 + w, y: 0.3 }); }
   return out;
 }
-/** The pillars down the middle of an underground platform. */
-export const below = (ring: number[][], axis: V): Box[] => pillars(ring, axis).map((c) => ({ c, u: axis, ...PILLAR }));

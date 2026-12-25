@@ -1,18 +1,18 @@
 // Tunnels as they are built. City tunnels are cut and cover: one wide concrete box around all tracks and platforms, with an open ramp in front.
 // Mountain tunnels are arched. Where the walls stand comes from the station files; heights, columns, lamps and pipes are made up after photographs.
-import { Color, DoubleSide, ShaderMaterial, Vector3, type Side, type Texture } from 'three';
-import type { Builder } from './builder.ts';
+import { Color, DoubleSide, ShaderMaterial, ShapeUtils, Vector2, Vector3, type Side, type Texture } from 'three';
+import { tone, type Builder } from './builder.ts';
 import type { Origin } from './zone.ts';
 import { HOLD, LOW, WIRE } from './overhead.ts';
-import { PILLAR, pillars } from './station/pillars.ts';
+import { CEILING, low, opening, PILLAR, UP } from './station/low.ts';
 import { at, mx, my, ROOF, type Line, type Limit, type Zone } from './zone.ts';
 
 type P3 = [number, number, number];
 /** Heights in metres above the rails' base: floor, underside of a box, where an arch begins and its crown. */
-const FLOOR = -0.28, TOP = ROOF, SPRING = 2.9, CROWN = 6.7, WALK = 0.85, BENCH = 0.78, PARAPET = 0.95, DECK = 1.15, CLEAR = 4.15;
+const FLOOR = -0.28, TOP = ROOF, SPRING = 2.9, CROWN = 6.7, WALK = 0.85, BENCH = 0.78, PARAPET = 0.95, DECK = 1.15, CLEAR = DECK + CEILING;
 const C = { floor: '#8f928e', slab: '#a9aba6', wall: '#b9bab4', walk: '#c6c6bf', face: '#9a9c97', roof: '#a3a5a0', beam: '#b0b2ad', pillar: '#c3c5c0', pipe: '#a5362c', tray: '#50575a', steel: '#3a4144', glass: '#7d4a38', rock: '#a09c92', vault: '#8f8b82', panel: '#cfd5d4', skirt: '#59636a', fascia: '#dfe3e0', hall: '#b6bcbb', lamp: '#fff6df', cope: '#d3d5cf', outer: '#c2c5bf', head: '#adb0aa' };
 /** What a tunnel is made of: seen from outside and from the cab; only from the cab; shining; the open ramp; and the street beside it, which hides what lies below. */
-export interface Shell { walls: Builder; lid: Builder; lamps: Builder; ramp: Builder; /** Frames around the mouths of hill tunnels, for the cab. */ gate: Builder; street: Builder; /** Hides the rest of a tunnel from a cab that is still outside. */ hill: Builder }
+export interface Shell { walls: Builder; lid: Builder; lamps: Builder; /** Walls and pillars of the platforms, which are brightly lit, and their ceilings, seen only from a train. */ hall: Builder; ceil: Builder; ramp: Builder; /** Frames around the mouths of hill tunnels, for the cab. */ gate: Builder; street: Builder; /** Hides the rest of a tunnel from a cab that is still outside. */ hill: Builder }
 /** A place on a track: `c` is its metre along the whole tunnel, by which everything that repeats is placed and lit. */
 interface Frame { p: P3; n: [number, number]; s: number; c: number }
 type Pt = [y: number, h: number];
@@ -157,23 +157,43 @@ export function lay(z: Zone, id: number, l: Line, o: Origin, sh: Shell, thick?: 
   }
 }
 
-/** An underground platform: ceiling with a light strip along the edges, columns down the middle, and walls where no track runs behind it. */
-export function hall(p: Zone['f']['platforms'][number], axis: [number, number], o: Origin, sh: Shell) {
-  const flat = ([lon, lat]: [number, number]): number[] => { const q = o.local([mx(lon), my(lat), p.z]); return [q[0], q[1]]; }, ring = p.p.map(flat); if (Math.hypot(ring[0][0] - ring.at(-1)![0], ring[0][1] - ring.at(-1)![1]) < 0.01) ring.pop(); const n = ring.length; if (n < 4) return; const z = p.z, roof = z + CLEAR, deck = z + DECK;
+/** An underground platform: a ceiling with a light strip along the edges and openings over the stairs, pillars, and a wall where no track runs behind it. */
+export function hall(z: Zone, plat: number, o: Origin, sh: Shell) {
+  const p = z.f.platforms[plat], flat = ([lon, lat]: [number, number]): [number, number] => { const q = o.local([mx(lon), my(lat), p.z]); return [q[0], q[1]]; }, ring = p.p.map(flat); if (Math.hypot(ring[0][0] - ring.at(-1)![0], ring[0][1] - ring.at(-1)![1]) < 0.01) ring.pop(); const n = ring.length; if (n < 4) return; const base = p.z, roof = base + CLEAR, deck = base + DECK, here = low(z.f, plat, ring, flat), { look } = here;
   let area = 0; for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; } if (area < 0) ring.reverse(); const turn = 1; // counter-clockwise, so that its sides face outwards
-  sh.lid.slab(ring.map((q) => [...q]), roof, TOP - CLEAR, C.hall, C.fascia);
-  { const b = sh.lid, from = b.pos.length; const first = b.idx.length; b.slab(ring.map((q) => [...q]), roof, 0, C.hall, C.hall); for (let i = from; i < b.nor.length; i += 3) b.nor[i + 2] = -1; for (let i = first; i < b.idx.length; i += 3) [b.idx[i], b.idx[i + 1]] = [b.idx[i + 1], b.idx[i]]; } // its underside
+  const at = (c: number[], u: number[], x: number, y: number): [number, number] => [c[0] + u[0] * x - u[1] * y, c[1] + u[1] * x + u[0] * y], holes = here.flights.map((f) => { const [a, b] = opening(f), w = f.w / 2 - 0.03; return { f, a: a - f.run / 2, b: b - f.run / 2, q: [at(f.c, f.u, a - f.run / 2, -w), at(f.c, f.u, a - f.run / 2, w), at(f.c, f.u, b - f.run / 2, w), at(f.c, f.u, b - f.run / 2, -w)] }; });
+  sh.ceil.slab(ring.map((q) => [...q]), roof, TOP - CLEAR, C.hall, C.fascia);
+  const under = (out: number[][], cut: number[][][], h: number, hex: string) => { const b = sh.ceil, all = [...out, ...cut.flat()], from = b.pos.length / 3, c = tone(hex); for (const q of all) { b.pos.push(q[0], q[1], h); b.nor.push(0, 0, -1); b.col.push(c.r, c.g, c.b); b.uv.push(0, 0); } const v = (l: number[][]) => l.map((q) => new Vector2(q[0], q[1])); for (const t of ShapeUtils.triangulateShape(v(out), cut.map(v))) b.idx.push(from + t[0], from + t[2], from + t[1]); };
+  const dark = look.ceiling === 'dark', slats = look.ceiling === 'slats'; under(ring, holes.map((h) => h.q), roof, dark ? '#2f3436' : slats ? '#8b9291' : '#dfe3e2');
+  for (const h of holes) { // the shaft a stair goes up through
+    const top = deck + UP + 2.5, end = h.b + 2.4, w = h.f.w / 2 - 0.03, q = (x: number, y: number, z: number) => [...at(h.f.c, h.f.u, x, y), z], see = q((h.a + end) / 2, 0, (roof + top) / 2), put = (a: number[], b: number[], c: number[], d: number[], hex: string) => face(sh.ceil, [a, b, c, d], see, hex);
+    for (const y of [w, -w]) { put(q(h.a, y, roof), q(h.b, y, roof), q(h.b, y, top), q(h.a, y, top), '#d5d9d8'); put(q(h.b, y, deck + UP), q(end, y, deck + UP), q(end, y, top), q(h.b, y, top), '#d5d9d8'); }
+    put(q(end, -w, deck + UP), q(end, w, deck + UP), q(end, w, top), q(end, -w, top), '#e6e9e7'); put(q(h.a, -w, roof), q(h.a, w, roof), q(h.a, w, top), q(h.a, -w, top), '#c9cdcc'); put(q(h.a, -w, top), q(end, -w, top), q(end, w, top), q(h.a, w, top), '#e9ecea');
+    for (const x of [0.35, 0.7]) { const c = h.a + (end - h.a) * x; face(sh.lamps, [q(c - 0.12, -w * 0.8, top - 0.03), q(c + 0.12, -w * 0.8, top - 0.03), q(c + 0.12, w * 0.8, top - 0.03), q(c - 0.12, w * 0.8, top - 0.03)], see, C.lamp); }
+  }
   for (let i = 0; i < n; i++) {
-    const a = ring[i], b = ring[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.5) continue; const nx = (-(b[1] - a[1]) / l) * turn, ny = ((b[0] - a[0]) / l) * turn, q = (c: number[], d: number) => [c[0] + nx * d, c[1] + ny * d, roof - 0.03];
-    face(sh.lamps, [q(a, 0.75), q(b, 0.75), q(b, 0.93), q(a, 0.93)], [a[0], a[1], z - 20], C.lamp);
+    const a = ring[i], b = ring[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.5) continue; const nx = (-(b[1] - a[1]) / l) * turn, ny = ((b[0] - a[0]) / l) * turn, q = (c: number[], d: number) => [c[0] + nx * d, c[1] + ny * d, roof - 0.06];
+    face(sh.lamps, [q(a, 0.75), q(b, 0.75), q(b, 0.93), q(a, 0.93)], [a[0], a[1], base - 20], C.lamp);
+  }
+  { // slats along the ceiling, or lamps set into it in rows
+    const cuts: { c: [number, number]; m: [number, number]; w: number }[] = []; for (let s = here.deck.lo + 1.5; s <= here.deck.hi - 1.4; s += 4) { const q = here.deck.cut(s); if (q) cuts.push({ c: q.c, m: [-q.u[1], q.u[0]], w: q.w }); }
+    const spot_ = (q: (typeof cuts)[number], y: number, h: number) => [q.c[0] + q.m[0] * y, q.c[1] + q.m[1] * y, h], open = (x: number[]) => holes.some((h) => { const dx = x[0] - h.f.c[0], dy = x[1] - h.f.c[1], s = dx * h.f.u[0] + dy * h.f.u[1], y = Math.abs(-dx * h.f.u[1] + dy * h.f.u[0]); return s > h.a - 0.2 && s < h.b + 0.2 && y < h.f.w / 2 + 0.12; });
+    const strip = (y: number, w: number, h: number, hex: string, to: Builder) => { for (let i = 1; i < cuts.length; i++) { const a = cuts[i - 1], b = cuts[i]; if (Math.min(a.w, b.w) / 2 < Math.abs(y) + 1.1) continue; for (const [k, l] of [[0, 0.25], [0.25, 0.5], [0.5, 0.75], [0.75, 1]] as const) { const e = (t: number, v: number) => { const p0 = spot_(a, v, h), p1 = spot_(b, v, h); return [0, 1, 2].map((j) => p0[j] + (p1[j] - p0[j]) * t); }; if ([e(k, y - w), e(l, y + w), e((k + l) / 2, y)].some(open)) continue; face(to, [e(k, y - w), e(l, y - w), e(l, y + w), e(k, y + w)], [a.c[0], a.c[1], base], hex); } } };
+    const widest = Math.max(0, ...cuts.map((q) => q.w)) / 2 - 1.1; if (slats || dark) for (let y = 0; y < widest; y += slats ? 0.34 : 0.3) for (const v of y ? [y, -y] : [0]) strip(v, slats ? 0.125 : 0.04, roof - 0.05, slats ? '#e4e7e6' : '#6d7577', sh.ceil);
+    if (dark) for (const v of [widest - 0.25, 0.25 - widest]) strip(v, 0.25, roof - 0.055, '#eef0ee', sh.ceil);
+    for (let i = 1; i < cuts.length; i++) for (const y of cuts[i].w > 9 ? [cuts[i].w * 0.27, -cuts[i].w * 0.27] : cuts[i].w > 5 ? [cuts[i].w * 0.24, -cuts[i].w * 0.24] : [0]) { const q = cuts[i], u = [q.m[1], -q.m[0]], c = spot_(q, y, roof - 0.065), e = (x: number, v: number) => [c[0] + u[0] * x + q.m[0] * v, c[1] + u[1] * x + q.m[1] * v, c[2]]; if ([e(-0.7, 0), e(0.7, 0), c].some(open)) continue; face(sh.lamps, [e(-0.62, -0.13), e(0.62, -0.13), e(0.62, 0.13), e(-0.62, 0.13)], [c[0], c[1], base], C.lamp); }
   }
   for (const line of p.b ?? []) for (let i = 1; i < line.length; i++) {
-    const [a, b] = area < 0 ? [flat(line[i]), flat(line[i - 1])] : [flat(line[i - 1]), flat(line[i])], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / l) * turn, ny = ((b[0] - a[0]) / l) * turn, see = [(a[0] + b[0]) / 2 + nx * 4, (a[1] + b[1]) / 2 + ny * 4, deck + 1.5], put = (h0: number, h1: number, hex: string) => face(sh.walls, [[...a, h0], [...b, h0], [...b, h1], [...a, h1]], see, hex);
-    put(deck, deck + 0.22, C.skirt); put(deck + 0.22, roof, C.panel); const back = [(a[0] + b[0]) / 2 - nx * 4, (a[1] + b[1]) / 2 - ny * 4, z + 3]; face(sh.lid, [[...a, z + FLOOR], [...b, z + FLOOR], [...b, roof], [...a, roof]], back, C.wall);
+    const [a, b] = area < 0 ? [flat(line[i]), flat(line[i - 1])] : [flat(line[i - 1]), flat(line[i])], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / l) * turn, ny = ((b[0] - a[0]) / l) * turn, see = [(a[0] + b[0]) / 2 + nx * 4, (a[1] + b[1]) / 2 + ny * 4, deck + 1.5], put = (h0: number, h1: number, hex: string) => face(sh.hall, [[...a, h0], [...b, h0], [...b, h1], [...a, h1]], see, hex);
+    put(deck, deck + 0.22, look.skirt); put(deck + 0.22, deck + 2.5, look.wall); put(deck + 2.5, deck + 2.68, look.band); put(deck + 2.68, roof, look.wall); const back = [(a[0] + b[0]) / 2 - nx * 4, (a[1] + b[1]) / 2 - ny * 4, base + 3]; face(sh.lid, [[...a, base + FLOOR], [...b, base + FLOOR], [...b, roof], [...a, roof]], back, C.wall);
   }
-  for (const [x, y] of pillars(ring, axis)) {
-    const f: Frame = { p: [x, y, z], n: [-axis[1], axis[0]], s: 0, c: 0 };
-    block(sh.walls, f, 0.02 - PILLAR.x, PILLAR.x - 0.02, 0.02 - PILLAR.y, PILLAR.y - 0.02, DECK + 0.1, CLEAR, C.panel, true); block(sh.walls, f, -PILLAR.x, PILLAR.x, -PILLAR.y, PILLAR.y, DECK, DECK + 0.2, C.skirt, true);
+  for (const { c: [x, y], u } of here.pillars) {
+    if (look.round) { // a round one
+      const N = 14, r = PILLAR.y, post = (h0: number, h1: number, k: number, hex: string) => { for (let i = 0; i < N; i++) { const [a, b] = [i, i + 1].map((j) => [x + Math.cos((j * 2 * Math.PI) / N) * k, y + Math.sin((j * 2 * Math.PI) / N) * k]); face(sh.hall, [[...a, base + h0], [...b, base + h0], [...b, base + h1], [...a, base + h1]], [(a[0] + b[0]) / 2 * 2 - x, (a[1] + b[1]) / 2 * 2 - y, base + (h0 + h1) / 2], hex); } };
+      post(DECK, DECK + 0.16, r, look.skirt); post(DECK + 0.16, CLEAR, r - 0.02, look.pillar); continue;
+    }
+    const f: Frame = { p: [x, y, base], n: [-u[1], u[0]], s: 0, c: 0 };
+    block(sh.hall, f, 0.02 - PILLAR.x, PILLAR.x - 0.02, 0.02 - PILLAR.y, PILLAR.y - 0.02, DECK + 0.1, CLEAR, look.pillar, true); block(sh.hall, f, -PILLAR.x, PILLAR.x, -PILLAR.y, PILLAR.y, DECK, DECK + 0.2, look.skirt, true);
   }
 }
 
@@ -184,15 +204,18 @@ export const BEAM = { value: 1 };
 /** Light that falls out of the windows of the train one sits in. */
 export const GLOW = { value: 0 };
 /** Paint for the inside of a tunnel as the driver sees it: pools of light under the lamps, the train's own headlight near by, and darkness further on. */
-export function inTunnel(map: Texture | null, side: Side = DoubleSide, shine = false): ShaderMaterial {
+export function inTunnel(map: Texture | null, side: Side = DoubleSide, shine = false, /** On a platform, under its many lamps. */ lit = false): ShaderMaterial {
   return new ShaderMaterial({
-    side, uniforms: { eye: EYE, beam: BEAM, glow: GLOW, map: { value: map }, warm: { value: new Color('#fff4e2') } }, defines: { ...(map ? { MAP: 1 } : {}), ...(shine ? { SHINE: 1 } : {}) },
+    side, uniforms: { eye: EYE, beam: BEAM, glow: GLOW, map: { value: map }, warm: { value: new Color('#fff4e2') } }, defines: { ...(map ? { MAP: 1 } : {}), ...(shine ? { SHINE: 1 } : {}), ...(lit ? { LIT: 1 } : {}) },
     vertexShader: 'attribute vec3 color; varying vec3 c; varying vec3 w; varying vec3 n; varying vec2 t; void main() { c = color; t = uv; n = normal; vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
     fragmentShader: `uniform vec3 eye; uniform float beam; uniform float glow; uniform vec3 warm; uniform sampler2D map; varying vec3 c; varying vec3 w; varying vec3 n; varying vec2 t;
 void main() {
   float d = distance(w, eye); vec3 k = c;
   #ifdef SHINE
   gl_FragColor = vec4(k * max(0.3, exp(-d / 420.0)), 1.0);
+  #elif defined(LIT)
+  vec3 v = abs(normalize(n)); float bright = n.z > 0.5 ? 0.9 : n.z < -0.5 ? 0.86 : 0.8 + 0.12 * v.x;
+  gl_FragColor = vec4(k * bright * max(0.42, exp(-d / 520.0)), 1.0);
   #else
   #ifdef MAP
   k *= texture2D(map, t).rgb; float m = 0.5;

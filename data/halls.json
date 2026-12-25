@@ -1,0 +1,27 @@
+{
+ "note": "地下站台的樓梯、電扶梯、電梯與外觀。mapped：樓梯的下端與上端、電梯的位置，取自 OpenStreetMap（ODbL）；沒有列出的由程式依月台長寬推估（web/src/station/low.ts）。whole：這座月台的樓梯都在 OpenStreetMap 上，不再推估。look：外觀照哪一種做，observed 是看過該站營運中照片的，其餘沿用同一段地下化工程的車站，屬推估。",
+ "checked": "2026-12-25",
+ "stations": {
+  "0980": { "look": "nangang", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Nangang_Station"] },
+  "0990": { "look": "songshan", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Songshan_Station"],
+   "mapped": { "1": { "steps": [[[121.5784147, 25.0492599], [121.578279, 25.0492606]]] } } },
+  "1000": { "look": "taipei", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Taipei_Main_Station"],
+   "mapped": {
+    "3": { "whole": true, "lifts": [[121.5177121, 25.0477192]], "steps": [[[121.5175054, 25.0477506], [121.5176497, 25.0477252]], [[121.5174578, 25.0477601], [121.5172969, 25.0477886]], [[121.5167419, 25.0478827], [121.5168861, 25.0478566]], [[121.5166364, 25.0478996], [121.5164755, 25.0479281]]] },
+    "4": { "whole": true, "lifts": [[121.5177356, 25.0478627]], "steps": [[[121.5175334, 25.0478928], [121.5176777, 25.0478673]], [[121.5174858, 25.0479022], [121.5173249, 25.0479308]], [[121.5167546, 25.0480248], [121.5168988, 25.0479987]], [[121.5166491, 25.0480417], [121.5164882, 25.0480703]]] } } },
+  "1010": { "look": "taipei" },
+  "1020": { "look": "banqiao", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Banqiao_Station_(New_Taipei)"] },
+  "4220": { "look": "tainan", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:Tainan_Station"] },
+  "4350": { "look": "kaohsiung" },
+  "4360": { "look": "kaohsiung" },
+  "4370": { "look": "kaohsiung", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:TRC_Museum_of_Fine_Arts_Station"] },
+  "4380": { "look": "kaohsiung", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:TRC_Gushan_Station"] },
+  "4390": { "look": "kaohsiung" },
+  "4400": { "look": "kaohsiung" },
+  "4410": { "look": "kaohsiung" },
+  "4420": { "look": "kaohsiung", "mapped": { "2": { "lifts": [[120.3258732, 22.6370797]] } } },
+  "4430": { "look": "kaohsiung", "mapped": { "1": { "lifts": [[120.3425096, 22.6342229]] } } },
+  "4440": { "look": "kaohsiung" },
+  "6200": { "look": "xincheng", "observed": true, "sources": ["https://commons.wikimedia.org/wiki/Category:TRC_Linrong_Shin_Kong_Station"] }
+ }
+}

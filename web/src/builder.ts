@@ -30,12 +30,12 @@ export class Builder {
     this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]); this.nor.push(x, y, z, x, y, z, x, y, z, x, y, z); this.col.push(r, g, h, r, g, h, r, g, h, r, g, h);
     if (uv) this.uv.push(uv[0] ?? 0, uv[1] ?? 0, uv[2] ?? 0, uv[3] ?? 0, uv[4] ?? 0, uv[5] ?? 0, uv[6] ?? 0, uv[7] ?? 0); else this.uv.push(0, 0, 0, 0, 0, 0, 0, 0); this.idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
-  slab(ring: number[][], z: number, h: number, top: string, side: string) {
+  slab(ring: number[][], z: number, h: number, top: string, side: string, /** Openings in the top. */ holes: number[][][] = []) {
     if (ring.length > 2 && Math.hypot(ring[0][0] - ring.at(-1)![0], ring[0][1] - ring.at(-1)![1]) < 0.01) ring = ring.slice(0, -1);
     const n = this.pos.length / 3;
     this.c = tone(top);
-    for (const p of ring) { this.pos.push(p[0], p[1], z + h); this.nor.push(0, 0, 1); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(0, 0); }
-    for (const t of ShapeUtils.triangulateShape(ring.map((p) => new Vector2(p[0], p[1])), [])) this.idx.push(n + t[0], n + t[1], n + t[2]);
+    for (const p of holes.length ? [...ring, ...holes.flat()] : ring) { this.pos.push(p[0], p[1], z + h); this.nor.push(0, 0, 1); this.col.push(this.c.r, this.c.g, this.c.b); this.uv.push(0, 0); }
+    for (const t of ShapeUtils.triangulateShape(ring.map((p) => new Vector2(p[0], p[1])), holes.map((q) => q.map((p) => new Vector2(p[0], p[1]))))) this.idx.push(n + t[0], n + t[1], n + t[2]);
     ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length]; this.quad([a[0], a[1], z], [b[0], b[1], z], [b[0], b[1], z + h], [a[0], a[1], z + h], side); });
   }
   mesh(m: Material): Mesh | null { const g = this.geometry(); return g && new Mesh(g, m); }

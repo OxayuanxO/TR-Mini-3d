@@ -29,9 +29,9 @@ for (const f of readdirSync(dir)) {
     if (!best) continue; pairs++; const far = Math.min(Math.abs(best.c - a.c - ahead), Math.abs(best.c - a.c + ahead)); if (far > ABREAST) { ways.set(name, (ways.get(name) ?? 0) + 4); if (out.length < 8) out.push(`${name} ${a.id}/${best.id} ${far.toFixed(1)} m`); } } }
 
   // faces on each other
-  const sh: Shell = { walls: new Builder(), lid: new Builder(), lamps: new Builder(), ramp: new Builder(), gate: new Builder(), street: new Builder(), hill: new Builder() }; for (const [id, l] of under) if (!seen.has(`e${id}`)) { seen.add(`e${id}`); lay(z, id, l, o, sh); } for (const p of z.f.platforms) if (p.b) hall(p, z.f.axis, o, sh);
+  const sh: Shell = { walls: new Builder(), lid: new Builder(), lamps: new Builder(), hall: new Builder(), ceil: new Builder(), ramp: new Builder(), gate: new Builder(), street: new Builder(), hill: new Builder() }; for (const [id, l] of under) if (!seen.has(`e${id}`)) { seen.add(`e${id}`); lay(z, id, l, o, sh); } z.f.platforms.forEach((p, i) => { if (p.b) hall(z, i, o, sh); });
   interface Face { p: number[]; n: number[]; c: number[]; hue: number[]; a: number } const T: Face[] = [], grid = new Map<string, Face[]>();
-  for (const b of [sh.walls, sh.lid, sh.ramp, sh.gate]) for (let i = 0; i < b.idx.length; i += 3) {
+  for (const b of [sh.walls, sh.lid, sh.hall, sh.ceil, sh.ramp, sh.gate]) for (let i = 0; i < b.idx.length; i += 3) {
     const v = [0, 1, 2].map((j) => b.idx[i + j]), p = v.flatMap((j) => [b.pos[j * 3], b.pos[j * 3 + 1], b.pos[j * 3 + 2]]), a = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], c = [p[6] - p[0], p[7] - p[1], p[8] - p[2]], n = [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]], A = Math.hypot(...n); faces++; if (A < 0.05) continue;
     const t: Face = { p, n: n.map((x) => x / A), c: v.map((j) => b.uv[j * 2 + 1]), hue: [0, 1, 2].map((j) => b.col[v[0] * 3 + j]), a: A / 2 }, X0 = Math.floor(Math.min(p[0], p[3], p[6]) / CELL), X1 = Math.floor(Math.max(p[0], p[3], p[6]) / CELL), Y0 = Math.floor(Math.min(p[1], p[4], p[7]) / CELL), Y1 = Math.floor(Math.max(p[1], p[4], p[7]) / CELL); T.push(t); if ((X1 - X0) * (Y1 - Y0) > 900) continue; for (let x = X0; x <= X1; x++) for (let y = Y0; y <= Y1; y++) { const k = `${x},${y}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(t); }
   }

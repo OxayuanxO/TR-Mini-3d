@@ -6,6 +6,7 @@
 |---|---|---|---|
 | `zh16`、`uni16` | 16 點中文、8×16 細體英數 | [GNU Unifont 16.0.02](https://unifoundry.com/unifont/) | SIL OFL 1.1（與 GPLv2+ 附字型例外雙授權，此處採 OFL） |
 | `vga16` | 8×16 英文 | UNI-VGA，Copyright © 2000 Dmitry Bolkhovityanov，取自 Debian console-setup | MIT 式授權，全文如下 |
+| `platform` | 月台顯示器，16 點中文與 8×16 英數；數字照社頭站的看板照片自繪 | [GNU Unifont 18.0.02](https://unifoundry.com/unifont/)，取自同一作者的 [TR-PIDS-Simulator](https://github.com/OxayuanxO/TR-PIDS-Simulator) | SIL OFL 1.1 |
 | `zh24` | 24 點中文 | [Noto Sans TC](https://fonts.google.com/noto/specimen/Noto+Sans+TC) Medium，Copyright © 2014–2021 Adobe，保留字型名稱「Source」 | SIL OFL 1.1 |
 | `en24` | 12×24 英文 | Liberation Mono Bold，Copyright © 2012 Red Hat, Inc.，保留字型名稱「Liberation」 | SIL OFL 1.1 |
 | `slot`、`slotn`、`sans14`、`sans10`、`car1`、`car2`、`car8` | 比例英文、車廂號 | Liberation Sans，同上 | SIL OFL 1.1 |

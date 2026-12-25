@@ -4,8 +4,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { faces, hasStaff } from '../../web/src/platform.ts';
 import { mx, my, unit, Zone, type P3 } from '../../web/src/zone.ts';
 import { says, Ways, type Say } from '../../web/src/station/boards.ts';
-import { back, COLUMN, on, plans, type Scene } from '../../web/src/station/layout.ts';
-import { above, below, hit } from '../../web/src/station/stand.ts';
+import { back, COLUMN, on, plans, type Scene, inside } from '../../web/src/station/layout.ts';
+import { below, floorOf, PILLAR } from '../../web/src/station/low.ts';
+import { RUN } from '../../web/src/station/wells.ts';
+import { above, hit, LIFT } from '../../web/src/station/stand.ts';
 import { Mids } from '../../web/src/track/mid.ts';
 import { points } from '../../web/src/track/rails.ts';
 import { GAUGE } from '../../web/src/track/turnout.ts';
@@ -23,7 +25,7 @@ assert.equal(ways.bound(code('臺南'), code('保安'), code('仁德')), true); 
 assert(ways.main.has(code('保安')) && ways.main.has(code('花蓮')) && ways.main.has(code('大武')) && !ways.main.has(code('望古')) && !ways.main.has(code('源泉')));
 
 const files = readdirSync(`${root}data/rail/stations`), local = (z: Zone) => { const u = unit(z.f.base[1]), x = mx(z.f.base[0]), y = my(z.f.base[1]); return (p: P3): P3 => [(p[0] - x) / u, -(p[1] - y) / u, p[2]]; };
-let boards = 0, sides = 0, columns = 0, turns = 0, spots = 0, widest = 0; let hall = 0, full = 0; const rub = new Set<string>(), odd: string[] = [], tight: string[] = [];
+let boards = 0, sides = 0, columns = 0, turns = 0, spots = 0, widest = 0; let hall = 0, full = 0, shown = 0, ways_ = 0; const shut: string[] = [], dark: string[] = []; const rub = new Set<string>(), odd: string[] = [], tight: string[] = [];
 for (const f of files) {
   const z = new Zone(load(`rail/stations/${f}`)), at = local(z), edges = faces(z, at), rings = z.f.platforms.map((p) => p.p.map(([a, b]) => at([mx(a), my(b), 0]))), s = scene[z.code], place = ([a, b]: number[]): [number, number] => { const p = at([mx(a), my(b), 0]); return [p[0], p[1]]; };
   // each edge has a board, or two when trains use it both ways; the stations it names are the ones next along the line
@@ -33,10 +35,14 @@ for (const f of files) {
     if (say.length === 2) assert(say[0].dir !== say[1].dir, `${name(z.code)}: two boards for one direction`);
   }
   const sees = (track: number) => { const u = use[z.code]?.[track]; return u?.length ? u.length : says(z.f, track, ways).length; }, stands = above(z.f, s ?? null, place);
-  for (const p of plans(z.f, edges, rings, hasStaff(z.code), s ? { roofs: s.roofs.map((r) => r.map(place)), shelter: s.shelter } : null, stands, (a, b) => (ways.main.has(z.code) ? Math.max(1, sees(a.track), b ? sees(b.track) : 0) : 1))) {
+  for (const p of plans(z.f, edges, rings, hasStaff(z.code), s ? { roofs: s.roofs.map((r) => r.map(place)), shelter: s.shelter, lifts: s.lifts.map(place) } : null, stands, (a, b) => (ways.main.has(z.code) ? Math.max(1, sees(a.track), b ? sees(b.track) : 0) : 1), place)) {
     // nothing stands inside anything else: not in a pillar of an underground hall, a stair, a lift, a leg of a footbridge or a mast, and not in each other
-    const there = p.kind === 'low' ? below(rings[p.plat], z.f.axis) : stands, all = `${name(z.code)} 月台${z.f.platforms[p.plat].ref ?? p.plat}`; if (p.kind === 'low') hall += there.length;
+    const there = p.low ? below(p.low) : stands, all = `${name(z.code)} 月台${z.f.platforms[p.plat].ref ?? p.plat}`; if (p.kind === 'low') hall += there.length;
     p.floor.forEach((q, i) => { if (there.some((b) => hit(q.box, b))) tight.push(`${all} ${q.what} ${q.s.toFixed(0)}`); for (const o of p.floor.slice(0, i)) if (hit(q.box, o.box)) tight.push(`${all} ${q.what} ${q.s.toFixed(0)} in ${o.what}`); });
+    // what hangs overhead is over the platform, clear of what reaches the ceiling and of each other, and high enough to walk under; there is a way out of every platform below the ground or on a viaduct
+    const solid = p.low ? [...p.low.pillars.map((q) => ({ ...q, ...PILLAR })), ...p.low.flights.map(floorOf)] : p.floor.filter((q) => q.what === 'column').map((q) => q.box); p.hang.forEach((q, i) => { assert(q.up >= 2.5 && q.s > 0 && q.s < p.len, `${all}: ${q.what} hangs ${q.up} m up`); if (solid.some((b) => hit(q.box, b)) || p.hang.slice(0, i).some((o) => hit(q.box, o.box))) tight.push(`${all} ${q.what} overhead ${q.s.toFixed(0)}`); if (q.what === 'pids') { shown++; const w = on(p, q.s).w; assert(q.y > 1 && q.y < w - 0.7, `${all}: a display over the track`); } });
+    for (const x of p.low ? [...p.low.flights.map((q) => ({ c: q.c, u: q.u, w: q.w, r: q.run })), ...p.low.lifts.map((q) => ({ c: q.c, u: q.u, w: LIFT * 2, r: LIFT * 2 }))] : p.wells.map((q) => ({ c: q.x.c, u: q.x.u, w: q.x.w, r: RUN }))) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) if (!inside(rings[p.plat], x.c[0] + (x.u[0] * a * x.r - x.u[1] * b * x.w) / 2, x.c[1] + (x.u[1] * a * x.r + x.u[0] * b * x.w) / 2)) tight.push(`${all}: a stair or lift reaches over the edge`);
+    const out = (p.low ? p.low.flights.length + p.low.gates.length : p.wells.length); ways_ += out; if (p.kind !== 'ground' && !out) shut.push(all); if ((p.low || hasStaff(z.code)) && !p.hang.some((q) => q.what === 'pids')) dark.push(all);
     if (p.boards.length < Math.max(1, Math.min(5, Math.round(p.len / 75)))) full++;
     boards += p.boards.length; columns += p.columns.length; assert(p.boards.length > 0); const usual = p.rows.map((r) => r.w).sort((a, b) => a - b)[p.rows.length >> 1];
     for (const r of p.rows) assert(r.w > 0.5 && r.w <= Math.max(24, usual * 3) && r.p.every(Number.isFinite), `${name(z.code)}: a platform ${r.w} m wide`);
@@ -64,7 +70,7 @@ for (const f of files) {
     });
   }
 }
-assert(sides > 600 && boards > 1200); assert(odd.length <= 4, `edges without a board: ${odd}`); assert.deepEqual(tight, [], `things on platforms inside each other`); assert(hall > 500, `${hall} pillars underground`); assert(turns > 2500); assert.equal(rub.size, 0, `rails in the way of the wheels: ${[...rub].slice(0, 5).join('; ')}`); assert(widest < 2.6, `a turnout has no rail for ${widest} m`);
+assert(shown > 500 && dark.length <= 6, `${shown} displays; none at ${dark}`); assert(shut.length <= 6, `no way out of ${shut}`); assert(sides > 600 && boards > 1200); assert(odd.length <= 4, `edges without a board: ${odd}`); assert.deepEqual(tight, [], `things on platforms inside each other`); console.log(`${shown} displays, ${ways_} stairs below the ground and on viaducts; no way out drawn: ${shut.join('、') || '-'}; no display: ${dark.join('、') || '-'}`); assert(hall > 500, `${hall} pillars underground`); assert(turns > 2500); assert.equal(rub.size, 0, `rails in the way of the wheels: ${[...rub].slice(0, 5).join('; ')}`); assert(widest < 2.6, `a turnout has no rail for ${widest} m`);
 
 // what comes from the map stands at its station
 for (const [c, s] of Object.entries(scene)) { if (!net.stations.has(c)) continue; const [lon, lat] = net.stations.get(c)!.p, far = ([a, b]: number[]) => Math.hypot((a - lon) * 101900, (b - lat) * 110800); for (const p of [...s.roofs.flat(), ...s.bridges.flatMap((b) => b.p), ...s.stairs.flatMap((b) => b.p), ...s.lifts, ...s.benches, ...s.trees]) assert(far(p) < 1500, `${name(c)}: something from the map ${far(p).toFixed(0)} m away`); }

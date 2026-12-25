@@ -39,6 +39,7 @@ import { offline, startPwa } from './pwa.ts';
 
 applyTheme();
 import type { Micro } from './micro.ts';
+import { Departures } from './departures.ts';
 import type { App } from './app.ts';
 import type { GeoJSONSource } from 'maplibre-gl';
 
@@ -148,7 +149,7 @@ async function boot() {
     try {
       const [m, l] = await Promise.all([import('./micro.ts'), import('./microlabels.ts')]);
       labels = l; const layer: Micro = new m.Micro(data, data.rolling);
-      map.addLayer(layer as never); map.addLayer(layer.top as never); app.micro = layer; sky.onchange((l) => layer.light(l));
+      map.addLayer(layer as never); map.addLayer(layer.top as never); app.micro = layer; { const due = new Departures(app); layer.feed = (code, track) => due.at(code, track); } sky.onchange((l) => layer.light(l));
     } catch (e) { microLoading = false; app.toast(`3D 畫面載入失敗：${(e as Error).message}`); }
   };
   // the header wraps on narrower screens; what sits below it follows its real height

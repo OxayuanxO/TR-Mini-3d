@@ -133,6 +133,8 @@ npm run data && npm run check
 - `edges` 是自己的軌道，`more` 是鄰站的軌道，只有形狀，沒有隧道牆。
 - 橋面不是一股一片。同高、相鄰的股道在 `web/src/track/deck.ts` 併成同一片，護欄只立在外側；相鄰車站的軌道（`more`）也要算進去，不然接縫會冒出護欄。改這裡要跑 `test-decks`。
 - 隧道口外的山由 `web/src/track/hill.ts` 畫，形狀是示意。400 公尺以下的短隧道是穿山還是平地上的遮罩，重建路網時由 `pipeline/src/terrain.ts` 依 `raw/hills` 的地勢起伏判斷。這個資料夾不在儲存庫裡，沒有時先執行 `node pipeline/src/hills.ts` 下載，否則短隧道都會當成平地上的。
+- 月台上的東西：`station/layout.ts` 決定位置，`station/build.ts` 畫；地下站的樓梯、電梯、柱子由 `station/low.ts` 決定，`tunnel.ts` 的天花板與 `station/deep.ts` 的模型都問它，改一處就好。圖資新增了地下站的樓梯或電梯，填進 `data/halls.json` 的 `mapped`。高架站往下的樓梯在 `station/wells.ts`，月台地板會跟著開洞。
+- 月台顯示器：`station/pids.ts` 畫，`station/words.ts` 是用語，`departures.ts` 找出每個股道接下來的班次。哪一站換成液晶看板了，把站碼加進 `data/platform-boards.json` 的 `lcd`（臺鐵預計 2028 年 2 月前全部換完）。改了用語或有新站名，重跑 `node pipeline/src/build-pids-fonts.ts <TR-PIDS-Simulator>/led-font.js`；缺字時 `test-ride` 會擋下，網頁上則以系統字型代替。
 - 車站面板的南下、北上由 `web/src/ways.ts` 決定，順行在西部是北上、在東部是南下；`web/src/station/boards.ts` 的站名牌用同一套規則，兩邊要一起改；臺東、南迴線與支線沒有慣用的南北說法，面板改用終點站名。
 - 模型送進顯示卡後，記憶體裡的副本會釋放（`handOver`）。之後還要改的幾何要標 `userData.moves`，例如尖軌。
 - 畫質會自己調整：卡頓時先降解析度，再提早換簡單模型。測量效能要等列車與車站都建好。

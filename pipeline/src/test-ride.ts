@@ -10,7 +10,7 @@ import { Kit } from '../../web/src/cars/kit.ts';
 import { STOCK } from '../../web/src/cars/stock.ts';
 import { buildRoom } from '../../web/src/ride/room.ts';
 import { FACES, type Ctx } from '../../web/src/pids/faces.ts';
-import { decode, extra, Matrix, type Font, type FontFile } from '../../web/src/pids/led.ts';
+import { decode, extra, Matrix, measure, mix, type Font, type FontFile } from '../../web/src/pids/led.ts';
 import { phaseOf, tripOf } from '../../web/src/pids/trip.ts';
 import { faceOf, noteOf, shapeOf } from '../../web/src/pids/which.ts';
 import { hhmm, nameOf } from '../../web/src/pids/words.ts';
@@ -36,6 +36,15 @@ assert.ok(noteOf('dr1000').includes('借用') && noteOf('chukuang') && !noteOf('
 const dir = new URL('../../web/src/pids/fonts/', import.meta.url), fonts: Record<string, Font> = {}; for (const f of readdirSync(dir)) if (f.endsWith('.json')) fonts[f.slice(0, -5)] = decode(JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as FontFile);
 for (const f of new Set(Object.values(FACES).flatMap((x) => x.fonts))) assert.ok(fonts[f], `font ${f} is missing`);
 for (const ch of needed()) if (ch > '\u2e7f') for (const f of ['zh16', 'zh24']) assert.ok(fonts[f].glyphs.has(ch), `${f} lacks ${ch}: run build-pids-fonts.ts`);
+
+// ---- the displays on the platforms: every character they can light up, and every text fits its column or is cut into pages that do
+{
+  const { neededOnPlatforms } = await import('./build-pids-fonts.ts'), { running, SAY, SORTS } = await import('../../web/src/station/words.ts'), font_ = fonts.platform, f = mix(null, font_); assert.ok(font_, 'the font of the platform displays is missing'); const lacks = [...neededOnPlatforms(), '\u3000'].filter((c) => !font_.glyphs.has(c)); assert.deepEqual(lacks, [], `the platform font lacks ${lacks.join('')}: run build-pids-fonts.ts`);
+  const { pages, notes } = await import('../../web/src/station/pids.ts'), row = { no: '3748', time: '16:28', to: '新左營', toEn: 'Xinzuoying', end: false, kind: 'local' as const, stops: ['大橋', '永康'], stopsEn: ['Daqiao', 'Yongkang'], via: '山線' as const, cars: 8, state: 'none' as const, late: 0, near: false };
+  for (const s of net.stations.values()) for (const p of pages(s.n.replaceAll('臺', '台'), 56)) assert.ok(measure(f, p) <= 56, `${s.n} is too wide for the display`);
+  for (const [state, late] of [['none', 0], ['ok', 0], ['late', 7], ['late', 128], ['cancel', 0], ['unsure', 0]] as const) { const r = { ...row, state, late }; for (const [t] of notes(r)) assert.ok(measure(f, t) <= 48, `${t} is too wide`); const said_ = running({ ref: '1A', rows: [r], alerts: [], clock: '16:20' }, true, 0).map((x) => x.t).join(); assert.ok(!said_.includes('臺') && said_.includes('3748') && (state !== 'cancel' || said_.includes('停駛')) && (state !== 'none' || !/準點|晚/.test(said_)), said_); }
+  assert.ok(notes({ ...row, via: '' }).length === 0 && SAY.heads.length === 4 && Object.keys(SORTS).length === 8);
+}
 
 // ---- what they say
 const days = loadDays(), day = days.findLast((d) => d.date <= '20261220') ?? days.at(-1)!, runs = trainsOf(day.versions.at(-1)!).map((train): Run => ({ key: `${day.date}/${train.no}`, date: day.date, train, kind: 'local' })), name = (c: string) => ({ zh: net.stations.get(c)!.n, en: net.stations.get(c)!.en });
