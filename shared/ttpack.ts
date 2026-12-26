@@ -1,7 +1,7 @@
 // The timetable file as it is sent to the browser. Most days repeat the same trains, remarks and passing times, so each different list is kept
 // once and days point to it; times are kept as steps from the one before. About a sixth of the size of the plain form, with nothing left out.
-import type { Pattern } from './engine.ts';
-import type { Plan } from './dispatch.ts';
+import type { Pattern } from './model/engine.ts';
+import type { Plan } from './model/dispatch.ts';
 
 export interface Version {
   seen: string;

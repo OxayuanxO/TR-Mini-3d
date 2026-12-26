@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import * as G from './track-graph.ts';
 import { loadDays } from './archive.ts';
 import { net, trainsOf, yards } from './plan.ts';
-import { candidates } from '../../shared/yard.ts';
+import { candidates } from '../../shared/model/yard.ts';
 import type { V } from './track-graph.ts';
 
 const nm = (c: string) => net.stations.get(c)!.n,

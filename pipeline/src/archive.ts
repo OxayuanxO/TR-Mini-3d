@@ -2,7 +2,7 @@
 // a service date gets a new version only when its content differs from the last one seen.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { site } from '../../shared/engine.ts';
+import { site } from '../../shared/model/engine.ts';
 import type { NewStation } from '../../shared/grow.ts';
 
 /** [hash, train no, car class, line, lineDir, flags, stops], stops = flat [station, arr, dep, ...] in half-minutes from 00:00 of the service day. */

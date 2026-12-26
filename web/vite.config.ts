@@ -94,7 +94,7 @@ const app = (marks: Record<string, string>): Plugin => ({
         existsSync(new URL(f, pub)),
       ),
       html = page?.type === 'asset' ? String(page.source) : '',
-      worker = readFileSync(new URL('./src/sw.ts', import.meta.url), 'utf8');
+      worker = readFileSync(new URL('./src/core/sw.ts', import.meta.url), 'utf8');
     const build = hash(
       html,
       worker,

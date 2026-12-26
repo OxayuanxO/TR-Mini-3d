@@ -4,8 +4,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadDays } from './archive.ts';
 import { net, savePlans, settleAll, solve, stock } from './plan.ts';
-import { Rolling } from '../../web/src/rolling.ts';
-import { STOCK } from '../../web/src/cars/stock.ts';
+import { Rolling } from '../../web/src/core/rolling.ts';
+import { STOCK } from '../../web/src/scene/cars/stock.ts';
 
 const root = new URL('../../', import.meta.url).pathname,
   read = (p: string) => JSON.parse(readFileSync(root + p, 'utf8'));

@@ -2,9 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { loadDays } from './archive.ts';
 import { net, planOf, trainsOf } from './plan.ts';
-import { applyPlan } from '../../shared/dispatch.ts';
-import { events } from '../../shared/events.ts';
-import { hms } from '../../shared/engine.ts';
+import { applyPlan } from '../../shared/model/dispatch.ts';
+import { events } from '../../shared/model/events.ts';
+import { hms } from '../../shared/model/engine.ts';
 const date = process.argv[2] ?? '20261214',
   v = loadDays()
     .find((d) => d.date === date)!

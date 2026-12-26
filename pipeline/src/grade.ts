@@ -3,8 +3,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadPatterns } from './archive.ts';
 import { fitUse, type Tables } from './use.ts';
-import type { Network } from '../../shared/engine.ts';
-import type { Yard } from '../../shared/yard.ts';
+import type { Network } from '../../shared/model/engine.ts';
+import type { Yard } from '../../shared/model/yard.ts';
 const root = new URL('../../', import.meta.url).pathname,
   read = (f: string) => JSON.parse(readFileSync(root + f, 'utf8'));
 interface Row {

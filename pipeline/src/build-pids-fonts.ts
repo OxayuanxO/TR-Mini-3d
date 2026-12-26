@@ -2,11 +2,11 @@
 // The displays on the platforms have a font of their own, from TR-PIDS-Simulator.
 // Usage: node pipeline/src/build-pids-fonts.ts <TR-PIDS-Onboard-Simulator>/data/fonts, or <TR-PIDS-Simulator>/led-font.js
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import { FACES } from '../../web/src/pids/faces.ts';
-import type { FontFile } from '../../web/src/pids/led.ts';
+import { FACES } from '../../web/src/scene/pids/faces.ts';
+import type { FontFile } from '../../web/src/scene/pids/led.ts';
 
 const root = new URL('../../', import.meta.url),
-  out = new URL('web/src/pids/fonts/', root),
+  out = new URL('web/src/scene/pids/fonts/', root),
   read = (p: string) => readFileSync(new URL(p, root), 'utf8');
 /** Every character that may be written on a display. */
 export const needed = (): Set<string> => {
@@ -18,8 +18,8 @@ export const needed = (): Set<string> => {
     [
       ...names.join(''),
       ...ascii,
-      ...read('web/src/pids/faces.ts').replace(/\/\/.*$/gm, ''),
-      ...read('web/src/pids/words.ts').replace(/\/\/.*$/gm, ''),
+      ...read('web/src/scene/pids/faces.ts').replace(/\/\/.*$/gm, ''),
+      ...read('web/src/scene/pids/words.ts').replace(/\/\/.*$/gm, ''),
     ].filter((c) => c >= ' '),
   );
 };
@@ -30,7 +30,7 @@ export const neededOnPlatforms = (): Set<string> =>
       ...(JSON.parse(read('data/rail/network.json')) as { stations: { n: string }[] }).stations
         .map((s) => s.n.replaceAll('臺', '台'))
         .join(''),
-      ...read('web/src/station/words.ts').replace(/\/\/.*$/gm, ''),
+      ...read('web/src/scene/station/words.ts').replace(/\/\/.*$/gm, ''),
       ...'一二三四五六七八九十上下左右大小中外東西南北往受阻恢復正常電車線斷裂故障單雙線不通接駁公路客運請改搭誤點延誤影響列車區間旅客留意廣播因天候地震豪雨颱風落石邊坡工程事故人身平交道號誌異常搶修中目前暫停行駛至時分起日月年',
       ...Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)),
     ].filter((c) => c >= ' '),

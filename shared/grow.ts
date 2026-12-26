@@ -1,6 +1,6 @@
 // Stations TRA has opened since the tracks were mapped. The timetable names them, TRA's open data say where they are, and that is enough
 // to put them on the national map: the section they lie on is cut in two. Nothing is made up about their tracks or platforms.
-import type { Network, Section } from './engine.ts';
+import type { Network, Section } from './model/engine.ts';
 
 /** `lines`: kilometre of the station on each line, from TRA's mileage table. */
 export interface NewStation {

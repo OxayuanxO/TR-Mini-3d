@@ -2,9 +2,9 @@
 // is asked, and only of the data, which change by themselves every day. Whatever fails here keeps the old site, which goes on working.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { Net, locate, makeTrain, type Network, type Pattern } from '../../shared/engine.ts';
-import { applyPlan } from '../../shared/dispatch.ts';
-import { assign, type Yard } from '../../shared/yard.ts';
+import { Net, locate, makeTrain, type Network, type Pattern } from '../../shared/model/engine.ts';
+import { applyPlan } from '../../shared/model/dispatch.ts';
+import { assign, type Yard } from '../../shared/model/yard.ts';
 import { unpack } from '../../shared/ttpack.ts';
 
 const root = new URL('../../', import.meta.url).pathname,

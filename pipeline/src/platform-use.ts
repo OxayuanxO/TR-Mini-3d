@@ -1,7 +1,7 @@
 // What the platforms of each station are used for, as published: the platform tables of the stations' articles in the Chinese Wikipedia, read in a few batches.
 // Only the facts are kept (number, side, where its trains go, whether they wait, start or end there). use.ts then finds the track each line of a table speaks of.
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { Network } from '../../shared/engine.ts';
+import type { Network } from '../../shared/model/engine.ts';
 import type { Table, Tables } from './use.ts';
 const root = new URL('../../', import.meta.url).pathname,
   read = (f: string) => JSON.parse(readFileSync(root + f, 'utf8')),

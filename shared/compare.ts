@@ -1,5 +1,5 @@
 // Differences between two timetables, and what is out of the ordinary on one day.
-import type { Pattern } from './engine.ts';
+import type { Pattern } from './model/engine.ts';
 export interface Version {
   trains: number[];
   notes: Record<string, string>;

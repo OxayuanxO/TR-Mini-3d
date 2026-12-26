@@ -1,5 +1,5 @@
 // From one station to another with up to three changes. Works in rounds: where can one train take me, then two, then three…
-import type { Train } from './engine.ts';
+import type { Train } from './model/engine.ts';
 /** A train and the seconds to add so that its times count from the day asked for. */
 export interface Timed {
   t: Train;

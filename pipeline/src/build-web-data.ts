@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { loadDays, loadPatterns, type DayVersion } from './archive.ts';
 import { net, overrides, planOf, savePlans, settleAll, solve, solved, stock, trainOf, unsettled } from './plan.ts';
-import { tracksText } from '../../shared/yard.ts';
+import { tracksText } from '../../shared/model/yard.ts';
 import { pack } from '../../shared/ttpack.ts';
 import type { CardRates } from '../../shared/fare.ts';
 const root = new URL('../../', import.meta.url).pathname,

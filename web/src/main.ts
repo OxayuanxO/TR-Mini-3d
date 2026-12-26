@@ -1,49 +1,49 @@
 import '@fontsource/barlow-semi-condensed/latin-500.css';
 import '@fontsource/barlow-semi-condensed/latin-600.css';
-import './style.css';
-import { $, h } from './dom.ts';
-import { Clock, dateOf, msOf, shift, shortDate } from './clock.ts';
-import { Data, KINDS, type Run } from './data.ts';
-import { createMap, ISLAND, islandFit, put } from './map.ts';
-import { MacroView } from './macro.ts';
-import { place } from './place.ts';
-import { CourseLine } from './course.ts';
-import { TimeBar } from './timebar.ts';
-import { legend, searchBox, stationPanel } from './panels.ts';
-import { lateKey, lateMark } from './late.ts';
-import { crossingPanel, titleOf } from './crossing/panel.ts';
+import './ui/style.css';
+import { $, h } from './core/dom.ts';
+import { Clock, dateOf, msOf, shift, shortDate } from './core/clock.ts';
+import { Data, KINDS, type Run } from './core/data.ts';
+import { createMap, ISLAND, islandFit, put } from './map/map.ts';
+import { MacroView } from './map/macro.ts';
+import { place } from './map/place.ts';
+import { CourseLine } from './map/course.ts';
+import { TimeBar } from './ui/timebar.ts';
+import { legend, searchBox, stationPanel } from './ui/panels.ts';
+import { lateKey, lateMark } from './live/late.ts';
+import { crossingPanel, titleOf } from './scene/crossing/panel.ts';
 import type { Crossing } from '../../shared/crossing.ts';
-import { trainPanel } from './train.ts';
-import { HoverTip } from './hover.ts';
-import { makeSheet } from './sheet.ts';
-import { kindInfo } from './data.ts';
-import { NoLive } from './live.ts';
-import { install as installCorrections } from './correct.ts';
-import { LiveControl } from './livepanel.ts';
-import { Diagram } from './diagram.ts';
-import { install as installYields, yieldPanel } from './yields.ts';
-import { compareHash, comparePanel } from './compare.ts';
-import { markOf, specialPanel } from './special.ts';
-import { tripHash, tripPanel } from './trip.ts';
-import { backGesture } from './back.ts';
-import { pin, spotHash, spotPanel } from './spot.ts';
-import { aboutPanel } from './about.ts';
-import { noticeBar } from './notices.ts';
-import { firstVisit, welcome } from './welcome.ts';
-import { applyTheme, dark, scene as colours } from './theme.ts';
-import { Relief } from './relief.ts';
-import { Sky } from './sky.ts';
-import { Cab } from './cab.ts';
-import { lookMenu } from './look.ts';
-import { Here, svg } from './here.ts';
-import { offline, startPwa } from './pwa.ts';
+import { trainPanel } from './ui/train.ts';
+import { HoverTip } from './ui/hover.ts';
+import { makeSheet } from './ui/sheet.ts';
+import { kindInfo } from './core/data.ts';
+import { NoLive } from './live/live.ts';
+import { install as installCorrections } from './ui/correct.ts';
+import { LiveControl } from './live/livepanel.ts';
+import { Diagram } from './ui/diagram.ts';
+import { install as installYields, yieldPanel } from './ui/yields.ts';
+import { compareHash, comparePanel } from './ui/compare.ts';
+import { markOf, specialPanel } from './ui/special.ts';
+import { tripHash, tripPanel } from './ui/trip.ts';
+import { backGesture } from './core/back.ts';
+import { pin, spotHash, spotPanel } from './ui/spot.ts';
+import { aboutPanel } from './ui/about.ts';
+import { noticeBar } from './live/notices.ts';
+import { firstVisit, welcome } from './ui/welcome.ts';
+import { applyTheme, dark, scene as colours } from './core/theme.ts';
+import { Relief } from './map/relief.ts';
+import { Sky } from './map/sky.ts';
+import { Cab } from './ui/cab.ts';
+import { lookMenu } from './ui/look.ts';
+import { Here, svg } from './map/here.ts';
+import { offline, startPwa } from './core/pwa.ts';
 
 applyTheme();
-import type { Micro } from './micro.ts';
-import { Departures } from './departures.ts';
-import type { App } from './app.ts';
-import { handheld, onPower, pause, power, sharpness, STILL } from './power.ts';
-import type { Edge } from './station/panel.ts';
+import type { Micro } from './scene/micro.ts';
+import { Departures } from './core/departures.ts';
+import type { App } from './core/app.ts';
+import { handheld, onPower, pause, power, sharpness, STILL } from './core/power.ts';
+import type { Edge } from './scene/station/panel.ts';
 
 const ui = $('#ui'),
   data = new Data(),
@@ -270,7 +270,7 @@ async function boot() {
       side = e;
       app.follow = false;
       app.selected = null;
-      void import('./station/panel.ts').then((m) => {
+      void import('./scene/station/panel.ts').then((m) => {
         if (side !== e) return;
         m.platformPanel(app, e, (x) => {
           side = x;
@@ -373,7 +373,7 @@ async function boot() {
         return !hit.train && !hit.station;
       }) ?? null,
     tour(more) {
-      import('./guide.ts')
+      import('./ui/guide.ts')
         .then((m) => m.guide(app, () => trains, more))
         .catch((e: Error) => app.toast(`引導載入失敗：${e.message}`));
     },
@@ -387,7 +387,7 @@ async function boot() {
     },
     sheet: (level) => sheet.set(level),
     gallery(id) {
-      import('./gallery.ts')
+      import('./ui/gallery.ts')
         .then((m) => m.openGallery(app, id))
         .catch((e: Error) => app.toast(`車輛圖鑑載入失敗：${e.message}`));
     },
@@ -536,7 +536,7 @@ async function boot() {
   let glassAuto = true,
     wasDeep = false,
     microLoading = false,
-    labels: typeof import('./microlabels.ts') | null = null;
+    labels: typeof import('./scene/microlabels.ts') | null = null;
   const setGlass = (on: boolean) => {
     if (!app.micro) return;
     app.micro.glass = on;
@@ -553,7 +553,7 @@ async function boot() {
     if (microLoading || map.getZoom() < 13 || !map.getSource('spot')) return;
     microLoading = true;
     try {
-      const [m, l] = await Promise.all([import('./micro.ts'), import('./microlabels.ts')]);
+      const [m, l] = await Promise.all([import('./scene/micro.ts'), import('./scene/microlabels.ts')]);
       labels = l;
       const layer: Micro = new m.Micro(data, data.rolling);
       map.addLayer(layer as never);

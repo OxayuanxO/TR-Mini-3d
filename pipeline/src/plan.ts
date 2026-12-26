@@ -5,10 +5,10 @@ import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { loadPatterns, newStations, type DayVersion } from './archive.ts';
 import { grow } from '../../shared/grow.ts';
-import { Net, makeTrain, type Train } from '../../shared/engine.ts';
-import { applyPlan, settle, type Plan } from '../../shared/dispatch.ts';
-import { applyOverride, assign, type Assigned, type Override, type Yard } from '../../shared/yard.ts';
-import { listed, turns, type Turns } from '../../shared/turns.ts';
+import { Net, makeTrain, type Train } from '../../shared/model/engine.ts';
+import { applyPlan, settle, type Plan } from '../../shared/model/dispatch.ts';
+import { applyOverride, assign, type Assigned, type Override, type Yard } from '../../shared/model/yard.ts';
+import { listed, turns, type Turns } from '../../shared/model/turns.ts';
 const root = new URL('../../', import.meta.url).pathname,
   file = `${root}data/plans.json`,
   read = (f: string) => readFileSync(root + f, 'utf8');
@@ -22,9 +22,9 @@ const basis = createHash('sha1')
       read('data/rail/yard.json') +
       JSON.stringify(overridesRaw()) +
       (newStations().length ? JSON.stringify(newStations()) : '') +
-      read('shared/dispatch.ts') +
-      read('shared/yard.ts') +
-      read('shared/engine.ts'),
+      read('shared/model/dispatch.ts') +
+      read('shared/model/yard.ts') +
+      read('shared/model/engine.ts'),
   )
   .digest('hex')
   .slice(0, 12);

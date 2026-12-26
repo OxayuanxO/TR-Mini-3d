@@ -1,7 +1,7 @@
 // Finds the track each line of a published platform table speaks of. The order of the platforms across the station, the numbers the map knows and the way the
 // trains of the timetable go through leave one fitting answer nearly everywhere; where they do not, the table is left alone.
-import { Net, makeTrain, type Network, type Pattern } from '../../shared/engine.ts';
-import { candidates, type Use, type Yard } from '../../shared/yard.ts';
+import { Net, makeTrain, type Network, type Pattern } from '../../shared/model/engine.ts';
+import { candidates, type Use, type Yard } from '../../shared/model/yard.ts';
 /** Platform, where its trains go, and what else is said: w = trains wait there, p = they run through too, e = they end, s = they start, l = locals only, x = expresses only. */
 export type Table = [string, string[], string][];
 export type Tables = Record<string, { page: string; tables: Table[] }>;

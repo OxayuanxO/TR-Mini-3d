@@ -1,5 +1,5 @@
 // When trains come past a place: a station, or a point between two neighbouring ones.
-import { motion, timeAt, type Train } from './engine.ts';
+import { motion, timeAt, type Train } from './model/engine.ts';
 /** `b` and `f` name a point on the way from a to its neighbour b, 0 to 1; without them the place is station a. */
 export interface Spot {
   a: string;
