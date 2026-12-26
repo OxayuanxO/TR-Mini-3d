@@ -1,0 +1,110 @@
+# Every push: all checks side by side. If they pass, main goes to the site and any other branch to the preview.
+name: 檢查
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+jobs:
+  build:
+    name: 建置
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:data
+      - run: npm run check:build
+      - run: npm run check:secrets
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: web/dist
+          include-hidden-files: true
+          retention-days: 7
+  checks:
+    name: 型別、模型與 3D
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run data
+      - run: npm run check
+  service:
+    name: 後端服務
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: web/dist
+      - run: npm run smoke:api
+  browser:
+    name: 瀏覽器 ${{ matrix.groups }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # about as long as each other
+        groups: [desktop closed, places guides, phone parity, trouble extras, models offline, measure levels]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: web/dist
+      - run: npm run smoke -- ${{ matrix.groups }}
+        env:
+          OUT: shots
+          JOBS: 1
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-${{ strategy.job-index }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 7
+  preview:
+    name: 預覽站
+    needs: [build, checks, service, browser]
+    if: github.event_name != 'pull_request' && github.ref_name != 'main'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      where: preview
+    secrets: inherit
+  production:
+    name: 正式站
+    needs: [build, checks, service, browser]
+    if: github.event_name != 'pull_request' && github.ref_name == 'main'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      where: production
+    secrets: inherit

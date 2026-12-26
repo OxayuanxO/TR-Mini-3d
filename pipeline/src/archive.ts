@@ -109,7 +109,9 @@ export function run(): { days: number; newPatterns: number; newVersions: number 
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date(list.fetched));
   let newVersions = 0,
     failed = 0;
-  const problems: string[] = [];
+  const problems: string[] = [],
+    sizes: number[] = [],
+    served = new Set<string>();
   for (const { date, updated } of list.days) {
     const raw = JSON.parse(readFileSync(`${root}raw/timetable/${date}.json`, 'utf8').replace(/^﻿/, ''))
       .TrainInfos as Raw[];
@@ -133,6 +135,7 @@ export function run(): { days: number; newPatterns: number; newVersions: number 
           i = patterns.push(p) - 1;
           index.set(p[0], i);
         }
+        for (let k = 0; k < p[6].length; k += 3) served.add(String(p[6][k]));
         if (t.Note && t.Note !== DEFAULT_NOTE) notes[i] = t.Note;
         return [i];
       })
@@ -142,6 +145,7 @@ export function run(): { days: number; newPatterns: number; newVersions: number 
       failed++;
       continue;
     }
+    sizes.push(trains.length);
     const file = `${dir}days/${date}.json`,
       day: DayFile = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { date, versions: [] };
     const last = day.versions.at(-1);
@@ -163,6 +167,9 @@ export function run(): { days: number; newPatterns: number; newVersions: number 
         from: list.days.at(-1)!.date,
         to: list.days[0].date,
         patterns: patterns.length,
+        // to notice when the next download is suddenly much smaller or larger (check-data.ts)
+        usual: sizes.sort((a, b) => a - b)[sizes.length >> 1],
+        stations: served.size,
       },
       null,
       1,

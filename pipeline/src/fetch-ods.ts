@@ -9,8 +9,9 @@ const get = async (path: string) => (await openData(path)).toString('utf8').repl
 
 mkdirSync(`${raw}timetable`, { recursive: true });
 for (const [name, id] of Object.entries({ stations, mileage })) {
-  const text = await get(`/${id}`);
-  if (!Array.isArray(JSON.parse(text))) throw new Error(`${name}: unexpected format`);
+  const text = await get(`/${id}`),
+    rows = JSON.parse(text);
+  if (!Array.isArray(rows) || rows.length < 200) throw new Error(`${name}: unexpected format`);
   writeFileSync(`${raw}${name}.json`, text);
 }
 const list = await get('/railway_schedule/JSON/list');

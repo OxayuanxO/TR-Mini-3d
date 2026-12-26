@@ -18,12 +18,18 @@ export const URLS = {
   hills: 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/',
 } as const;
 
+/** Where the site was until v2: settings may be brought along from there (web/src/core/moved.ts). */
+export const OLD_SITE = 'https://oxayuanxo.github.io';
+
 /** Files of the open data site: they keep these names for good. */
 export const OPEN_FILES = {
   stations: '0518b833e8964d53bfea3f7691aea0ee',
   mileage: 'f0906cb8dcee4dfd9eb5f8a9a2bd0f5a',
   fares: 'b9acae0f5fbf4e689e6aaff2109241b0',
 } as const;
+
+/** What may go out at most. Cloudflare's free plan takes 20,000 files of 25 MiB each; the rest is room for years to come. */
+export const LIMITS = { files: 15_000, file: 20 * 2 ** 20 } as const;
 
 /** Zoom levels of the map at which the picture changes. */
 export const ZOOM = {

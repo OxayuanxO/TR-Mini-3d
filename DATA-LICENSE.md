@@ -24,4 +24,4 @@
 
 建置後的 `web/dist/data/` 是上述資料的整理結果，授權相同。轉用時請保留來源標示；修改後公開 ODbL 或 CC BY-SA 的資料，也要用相同授權釋出。
 
-第三方套件、字型與圖磚依各自的授權。`web/src/assets/tra-sign.woff2` 是 Noto Sans CJK TC 的子集，依 [SIL Open Font License 1.1](web/src/assets/OFL.txt) 釋出。電腦版放大時較細的地形，由瀏覽器向 AWS 開放資料的 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 下載，不含在儲存庫裡。本專案不是臺鐵官方產品，授權不包含臺鐵或其他單位的名稱與商標。
+第三方套件、字型與圖磚依各自的授權。`web/src/scene/assets/tra-sign.woff2` 是 Noto Sans CJK TC 的子集，依 [SIL Open Font License 1.1](web/src/scene/assets/OFL.txt) 釋出。電腦版放大時較細的地形，由瀏覽器向 AWS 開放資料的 [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 下載，不含在儲存庫裡。本專案不是臺鐵官方產品，授權不包含臺鐵或其他單位的名稱與商標。

@@ -3,9 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { defineConfig, type Plugin } from 'vite';
 import { URLS } from '../shared/config.ts';
-// GitHub Pages serves the site under /<repository>/; everywhere else it lives at the root.
-const repo = process.env.GITHUB_REPOSITORY?.split('/')[1],
-  base = process.env.BASE_PATH ?? (process.env.GITHUB_ACTIONS && repo ? `/${repo}/` : '/');
+/** The site lives at the root of its address; BASE_PATH is for a copy served from a folder. */
+const base = process.env.BASE_PATH ?? '/';
 // The built page may only talk to itself, the map tiles and TDX, so a visitor's key cannot be sent anywhere else.
 const policy = [
   "default-src 'self'",
