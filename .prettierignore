@@ -1,0 +1,10 @@
+data/
+raw/
+local/
+dist/
+docs/
+web/public/
+*.md
+*.json
+*.html
+*.yml

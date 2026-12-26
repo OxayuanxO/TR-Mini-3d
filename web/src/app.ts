@@ -12,7 +12,11 @@ import type { Crossing } from '../../shared/crossing.ts';
 import type { Edge } from './station/panel.ts';
 
 export interface App {
-  data: Data; clock: Clock; map: MapLibre; live: LiveSource; liveState: LiveState | null;
+  data: Data;
+  clock: Clock;
+  map: MapLibre;
+  live: LiveSource;
+  liveState: LiveState | null;
   micro: Micro | null;
   /** What the displays on the platforms show; there with the 3D view. */
   due: Departures | null;
@@ -24,7 +28,9 @@ export interface App {
   relief: Relief;
   /** Old timetable drawn half transparent beside the current one; only valid while the clock shows `date`. */
   ghost: { date: string; runs: Run[] } | null;
-  selected: string | null; follow: boolean; hidden: Set<Kind>;
+  selected: string | null;
+  follow: boolean;
+  hidden: Set<Kind>;
   /** `near` follows the train from close by, at its front. */
   selectRun(r: Run | null, opts?: { fly?: boolean; near?: boolean; panel?: boolean }): void;
   selectStation(code: string, opts?: { fly?: boolean }): void;
@@ -34,7 +40,11 @@ export interface App {
   selectPlatform(e: Edge, /** Keeps this place out from under the panel. */ at?: [number, number]): void;
   /** A point of the screen where a tap opens a platform of this station; null when none is in the picture. */
   platformSpot(code: string): { x: number; y: number } | null;
-  open(title: string | (Node | string)[], body: HTMLElement, opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void }): void;
+  open(
+    title: string | (Node | string)[],
+    body: HTMLElement,
+    opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void },
+  ): void;
   close(): void;
   /** While a station is being chosen in a form, a tap on the map answers it. */
   pick: ((code: string) => void) | null;
@@ -47,7 +57,8 @@ export interface App {
   /** Rides in the cab of a train. */
   ride(r: Run): void;
   /** Whether one is riding inside a train, and getting off again. */
-  riding(): boolean; leave(): void;
+  riding(): boolean;
+  leave(): void;
   /** Id of the panel on show, '' without one. */
   showing(): string;
   /** The whole island, seen from above. */
@@ -70,6 +81,7 @@ export interface App {
 const BASIS = { official: '官方', estimate: '推估', manual: '手動校正' };
 export const basis = (kind: 'official' | 'estimate' | 'manual') => {
   const el = document.createElement('span');
-  el.className = `basis ${kind}`; el.textContent = BASIS[kind];
+  el.className = `basis ${kind}`;
+  el.textContent = BASIS[kind];
   return el;
 };

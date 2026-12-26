@@ -3,8 +3,13 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=24" },
-  "workspaces": ["pipeline", "web"],
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "pipeline",
+    "web"
+  ],
   "scripts": {
     "start": "node server/index.ts",
     "update": "node pipeline/src/fetch-ods.ts && node pipeline/src/archive.ts",
@@ -23,6 +28,11 @@
     "smoke": "node tools/smoke.mjs",
     "check:data": "node pipeline/src/check-data.ts",
     "check:secrets": "node pipeline/src/check-secrets.ts",
-    "typecheck": "tsc --noEmit -p pipeline && tsc --noEmit -p web && tsc --noEmit -p server"
+    "typecheck": "tsc --noEmit -p pipeline && tsc --noEmit -p web && tsc --noEmit -p server",
+    "format": "prettier --write \"**/*.{ts,mjs,css,js}\" --log-level warn",
+    "check:format": "prettier --check \"**/*.{ts,mjs,css,js}\" --log-level warn"
+  },
+  "devDependencies": {
+    "prettier": "3.10.3"
   }
 }

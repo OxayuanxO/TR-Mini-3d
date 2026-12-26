@@ -1,8 +1,13 @@
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown>;
 /** Tiny element builder: h('button.small', { onclick, title }, 'text'). Text is always inserted as text, never as HTML. */
-export function h<K extends keyof HTMLElementTagNameMap>(spec: K | `${K}.${string}`, props: Props = {}, ...kids: (Child | Child[])[]): HTMLElementTagNameMap[K] {
-  const [tag, ...cls] = spec.split('.'), el = document.createElement(tag) as HTMLElementTagNameMap[K];
+export function h<K extends keyof HTMLElementTagNameMap>(
+  spec: K | `${K}.${string}`,
+  props: Props = {},
+  ...kids: (Child | Child[])[]
+): HTMLElementTagNameMap[K] {
+  const [tag, ...cls] = spec.split('.'),
+    el = document.createElement(tag) as HTMLElementTagNameMap[K];
   if (cls.length) el.className = cls.join(' ');
   for (const [k, v] of Object.entries(props)) {
     if (v === undefined || v === null || v === false) continue;

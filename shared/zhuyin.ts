@@ -196,49 +196,111 @@ const TABLE = `ㄅㄚ 八|巴疤芭捌吧
 ㄎㄡˇ 口
 ㄅㄣˇ 本`;
 
-const LETTER = /[ㄅ-ㄩ]/, TONE = /[ˊˇˋ˙]/;
+const LETTER = /[ㄅ-ㄩ]/,
+  TONE = /[ˊˇˋ˙]/;
 /** Every reading of a character, the usual one for station names first. */
 const readings = new Map<string, string[]>();
-const add = (c: string, z: string) => { const l = readings.get(c); if (!l) readings.set(c, [z]); else if (!l.includes(z)) l.push(z); };
-const rows = TABLE.split('\n').map((l) => { const [z, chars] = l.split(' '); return [z, ...chars.split('|')] as [string, string, string?]; });
+const add = (c: string, z: string) => {
+  const l = readings.get(c);
+  if (!l) readings.set(c, [z]);
+  else if (!l.includes(z)) l.push(z);
+};
+const rows = TABLE.split('\n').map((l) => {
+  const [z, chars] = l.split(' ');
+  return [z, ...chars.split('|')] as [string, string, string?];
+});
 /** 硐 and 崁 are read two ways; the one TRA romanises comes first. */
-for (const [c, z] of [['硐', 'ㄊㄨㄥˊ'], ['崁', 'ㄎㄢˇ']] as const) add(c, z);
+for (const [c, z] of [
+  ['硐', 'ㄊㄨㄥˊ'],
+  ['崁', 'ㄎㄢˇ'],
+] as const)
+  add(c, z);
 for (const [z, own] of rows) for (const c of own) add(c, z);
 for (const [z, , like] of rows) for (const c of like ?? '') add(c, z);
 export const readingsOf = (c: string): string[] => readings.get(c) ?? [];
 /** The usual reading of a name, a syllable per character; null when a character is not in the table. */
-export function zhuyin(name: string): string[] | null { const l = [...name].map((c) => readings.get(c)?.[0]); return l.every((x) => x) ? (l as string[]) : null; }
+export function zhuyin(name: string): string[] | null {
+  const l = [...name].map((c) => readings.get(c)?.[0]);
+  return l.every((x) => x) ? (l as string[]) : null;
+}
 
 /** `from` and `to`: which characters of the name were matched; `whole`: nothing is left over; `loose`: only by a homophone. */
-export interface Heard { from: number; to: number; whole: boolean; loose: boolean }
+export interface Heard {
+  from: number;
+  to: number;
+  whole: boolean;
+  loose: boolean;
+}
 /** Whether what is typed so far may become this name. Each syllable may be given in full, by its first letters, or as a character. */
 export function heard(typed: string, name: string): Heard | null {
-  const q = [...typed.replace(/[\s'ˉ]/g, '')], n = [...name.replace(/台/g, '臺')]; if (!q.length) return null;
+  const q = [...typed.replace(/[\s'ˉ]/g, '')],
+    n = [...name.replace(/台/g, '臺')];
+  if (!q.length) return null;
   const tail = ['ㄓㄢˋ', 'ㄔㄜ', 'ㄏㄨㄛˇ']; // 站, 車站 and 火車站 may follow a whole name
   const step = (i: number, k: number, from: number, loose: boolean, cut: boolean): Heard | null => {
     if (i === q.length) return { from, to: Math.min(k, n.length), whole: from === 0 && k >= n.length && !cut, loose };
-    const c = q[i]; if (k >= n.length) return from || cut ? null : ending(i) ? { from, to: n.length, whole: true, loose } : null;
-    if (!LETTER.test(c)) { if (c === n[k] || (c === '台' && n[k] === '臺')) return step(i + 1, k + 1, from, loose, cut); return readingsOf(c).some((z) => readingsOf(n[k]).includes(z)) ? step(i + 1, k + 1, from, true, cut) : null; }
+    const c = q[i];
+    if (k >= n.length) return from || cut ? null : ending(i) ? { from, to: n.length, whole: true, loose } : null;
+    if (!LETTER.test(c)) {
+      if (c === n[k] || (c === '台' && n[k] === '臺')) return step(i + 1, k + 1, from, loose, cut);
+      return readingsOf(c).some((z) => readingsOf(n[k]).includes(z)) ? step(i + 1, k + 1, from, true, cut) : null;
+    }
     let best: Heard | null = null;
     for (const z of readingsOf(n[k])) {
-      const letters = z.replace(TONE, ''), tone = z.slice(letters.length); let m = 0; while (m < letters.length && q[i + m] === letters[m]) m++;
-      for (let u = m; u > 0; u--) { // the longest first, then shorter, as in ㄊㄅ
-        const full = u === letters.length, told = full && TONE.test(q[i + u] ?? ''); if (told && q[i + u] !== tone) continue; if (!full && TONE.test(q[i + u] ?? '')) continue;
-        const r = step(i + u + (told ? 1 : 0), k + 1, from, loose, cut || !full); if (r && (!best || Number(r.whole) > Number(best.whole))) best = r; if (r?.whole) return r;
+      const letters = z.replace(TONE, ''),
+        tone = z.slice(letters.length);
+      let m = 0;
+      while (m < letters.length && q[i + m] === letters[m]) m++;
+      for (let u = m; u > 0; u--) {
+        // the longest first, then shorter, as in ㄊㄅ
+        const full = u === letters.length,
+          told = full && TONE.test(q[i + u] ?? '');
+        if (told && q[i + u] !== tone) continue;
+        if (!full && TONE.test(q[i + u] ?? '')) continue;
+        const r = step(i + u + (told ? 1 : 0), k + 1, from, loose, cut || !full);
+        if (r && (!best || Number(r.whole) > Number(best.whole))) best = r;
+        if (r?.whole) return r;
       }
     }
     return best;
   };
-  const ending = (i: number) => { const rest = q.slice(i).join(''); return [tail[0], tail[1] + tail[0], tail[2] + tail[1] + tail[0], '站', '車站', '火車站', `車${tail[0]}`, `火車${tail[0]}`].some((t) => t.startsWith(rest)); };
-  for (let k = 0; k < n.length; k++) { const r = step(0, k, k, false, false); if (r) return r; }
+  const ending = (i: number) => {
+    const rest = q.slice(i).join('');
+    return [
+      tail[0],
+      tail[1] + tail[0],
+      tail[2] + tail[1] + tail[0],
+      '站',
+      '車站',
+      '火車站',
+      `車${tail[0]}`,
+      `火車${tail[0]}`,
+    ].some((t) => t.startsWith(rest));
+  };
+  for (let k = 0; k < n.length; k++) {
+    const r = step(0, k, k, false, false);
+    if (r) return r;
+  }
   return null;
 }
 export const hasZhuyin = (s: string) => /[ㄅ-ㄩ]/.test(s);
 
 /** The standard keyboard (大千): what comes out when someone types Zhuyin without having switched the input method on. */
-const KEYS: Record<string, string> = Object.fromEntries([...'1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/-'].map((k, i) => [k, 'ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ'[i]]).concat([['3', 'ˇ'], ['4', 'ˋ'], ['6', 'ˊ'], ['7', '˙'], [' ', '']]));
+const KEYS: Record<string, string> = Object.fromEntries(
+  [...'1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/-']
+    .map((k, i) => [k, 'ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ'[i]])
+    .concat([
+      ['3', 'ˇ'],
+      ['4', 'ˋ'],
+      ['6', 'ˊ'],
+      ['7', '˙'],
+      [' ', ''],
+    ]),
+);
 /** Zhuyin for keys pressed in English mode, or null when it cannot be meant that way. A train number is never read like this. */
 export function fromKeys(s: string): string | null {
-  const t = s.toLowerCase(); if (t.trim().length < 2 || /^[\d\s]+$/.test(t) || ![...t].every((k) => k in KEYS)) return null; const z = [...t].map((k) => KEYS[k]).join('');
+  const t = s.toLowerCase();
+  if (t.trim().length < 2 || /^[\d\s]+$/.test(t) || ![...t].every((k) => k in KEYS)) return null;
+  const z = [...t].map((k) => KEYS[k]).join('');
   return /^(?:[ㄅ-ㄙ]?[ㄧㄨㄩ]?[ㄚ-ㄦ]?[ˊˇˋ˙]?)+$/.test(z) && LETTER.test(z[0]) ? z : null;
 }

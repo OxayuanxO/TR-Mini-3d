@@ -1,7 +1,8 @@
 // Where TRA's train board reports trains. It has no eyes on many small stations and on most branch lines: a train is simply not heard
 // of there, which says nothing about how it is doing. Measured from this project's own log of the board on 2026-12-16, 17 and 20
 // (2,700 reports); the page adds any station it sees a report from.
-export const REPORTING = new Set(`
+export const REPORTING = new Set(
+  `
   0900 0930 0950 0960 0980 0990 1000 1010 1020 1040 1050 1060 1070 1080 1090 1100 1110 1120 1130 1150 1160 1170 1180 1190
   1210 1230 1250 2110 2120 2130 2150 2160 2170 2180 2190 2200 2210 2220 2230 2240 2250 2260 3160 3180 3190 3220 3230 3250
   3280 3300 3340 3350 3360 3370 3390 3410 3420 3430 3450 3470 3480 4050 4060 4080 4100 4110 4120 4140 4150 4170 4190 4200
@@ -9,4 +10,7 @@ export const REPORTING = new Set(`
   5190 5200 5210 5220 5230 5240 6000 6010 6020 6030 6050 6060 6070 6080 6090 6100 6110 6120 6130 6140 6160 6170 6180 6190
   6220 6240 6250 7000 7010 7020 7030 7040 7050 7060 7070 7080 7090 7100 7110 7120 7130 7150 7160 7180 7190 7200 7210 7230
   7250 7270 7290 7300 7310 7330 7350 7360 7380
-`.trim().split(/\s+/));
+`
+    .trim()
+    .split(/\s+/),
+);
