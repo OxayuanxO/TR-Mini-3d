@@ -134,6 +134,9 @@ export class Diagram {
     this.open = on;
     this.el.hidden = !on;
     document.body.classList.toggle('has-dock', on);
+    // little map is left on a phone on its side: the origins of the map fold into their sign, as they do when the map is moved
+    if (on && innerHeight <= 500)
+      document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     this.dirty = true;
     this.following = true;
     if (on) {

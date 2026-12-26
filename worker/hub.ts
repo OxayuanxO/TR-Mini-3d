@@ -4,7 +4,7 @@ import type { Places } from './mode.ts';
 import { Desk } from './desk.ts';
 import type { Secrets, Shelf } from './keys.ts';
 
-/** For tests only: sends every question to a program on this computer instead of the real sources. */
+/** For tests only: UPSTREAM sends every question to a program on this computer instead of the real sources, and ASIDE moves the clock by so many ms. */
 const local = (host: string | undefined) => (host && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(host) ? host : '');
 
 export class LiveHub extends DurableObject<Env> {
@@ -13,7 +13,9 @@ export class LiveHub extends DurableObject<Env> {
     super(ctx, env);
     const { sql } = ctx.storage,
       memory = new Map<string, unknown>(),
-      test = local((env as Env & { UPSTREAM?: string }).UPSTREAM);
+      { UPSTREAM, ASIDE } = env as Env & { UPSTREAM?: string; ASIDE?: string },
+      test = local(UPSTREAM),
+      aside = test ? Number(ASIDE) || 0 : 0;
     sql.exec('CREATE TABLE IF NOT EXISTS kept (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     const shelf: Shelf = {
       get<T>(k: string) {
@@ -34,7 +36,7 @@ export class LiveHub extends DurableObject<Env> {
     };
     this.desk = new Desk(
       {
-        now: () => Date.now(),
+        now: () => Date.now() + aside,
         fetch: (url, init) => fetch(test ? `${test}/${url.replace(/^https?:\/\//, '')}` : url, init),
         log: (event) => console.log(JSON.stringify(event)),
       },

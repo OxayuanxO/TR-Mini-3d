@@ -1,5 +1,5 @@
 // Uses the built site as a visitor would, on a desktop and on a phone: every page, search, the 3D view, the views from inside a train, all vehicle models, sharing, working offline, trouble on the line, and how much room the interface takes.
-// npm run build, then: npm run smoke [-- desktop|places|models|guides|phone|offline|trouble|closed|extras|measure|parity ...]    OUT=folder keeps pictures. LIVE=address tests a published site instead.
+// npm run build, then: npm run smoke [-- desktop|places|models|guides|phone|offline|trouble|closed|extras|measure|parity|levels ...]    OUT=folder keeps pictures. LIVE=address tests a published site instead.
 import { availableParallelism } from 'node:os';
 import { browse, serve } from './browser.mjs';
 import { site } from './smoke/shared.mjs';
@@ -12,8 +12,9 @@ import { trouble } from './smoke/trouble.mjs';
 import { closed } from './smoke/closed.mjs';
 import { measure } from './smoke/measure.mjs';
 import { parity } from './smoke/parity.mjs';
+import { levels } from './smoke/levels.mjs';
 
-const groups = { desktop, places, models, guides, phone, offline, trouble, closed, extras, measure, parity };
+const groups = { desktop, places, models, guides, phone, offline, trouble, closed, extras, measure, parity, levels };
 const wanted = process.argv.slice(2),
   host = process.env.LIVE ? { url: process.env.LIVE, close() {} } : await serve(site, process.env.BASE_PATH ?? '/'),
   t0 = Date.now(),

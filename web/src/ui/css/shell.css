@@ -198,7 +198,11 @@
 /* where the map comes from */
 .maplibregl-ctrl-attrib {
   font-size: var(--t12);
+  background: var(--sheet);
   max-width: calc(100vw - var(--rail) - 24px);
+}
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show) {
+  background: none;
 }
 .has-panel .maplibregl-ctrl-attrib {
   max-width: calc(100vw - var(--rail) - var(--col) - 24px);
@@ -207,7 +211,6 @@
   background-repeat: no-repeat;
 }
 :root[data-theme='dark'] .maplibregl-ctrl-attrib {
-  background: var(--sheet);
   color: var(--ink);
 }
 :root[data-theme='dark'] .maplibregl-ctrl-attrib a {
@@ -224,6 +227,15 @@
 }
 
 @media (min-width: 561px) and (max-height: 500px) {
+  /* little map is left above the diagram: beside the buttons, not under them */
+  .has-dock .maplibregl-ctrl-bottom-right {
+    right: calc(var(--tap) + var(--gap) * 2);
+    max-width: calc(100vw - var(--rail) - var(--tap) - 40px);
+  }
+  /* two fingers do the same */
+  .has-dock .keys .step-key {
+    display: none;
+  }
   /* no room below the keys: their windows stand beside the column and scroll */
   .keys .pop {
     position: fixed;

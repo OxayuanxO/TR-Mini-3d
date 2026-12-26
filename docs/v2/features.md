@@ -130,3 +130,69 @@ v2 完成後逐列核對。「v2 位置」是新介面裡的入口；「怎麼�
 | I6 | 官方、推估、手動校正三種標示 | 相同 |
 | I7 | 24 項檢查、瀏覽器操作測試、金鑰檢查 | 全部保留並加上模型測試 |
 | I8 | 本機執行 `npm start`、本機誤點紀錄、匯出慣用月台 | `npm start` 改為啟動 `wrangler dev`；紀錄與匯出改成 `tools/` 裡的指令 |
+
+## v2 核對結果（2026-12-27）
+
+84 項都已移到新版，沒有刪掉的功能。第三欄是用什麼確認的：「瀏覽器」是 `npm run smoke` 的組名，「檢查」是 `npm run check` 裡的檔案，兩者以後每次推送都會重跑；「截圖」是這次人工看過，之後不會自動重看。
+
+| 編號 | 結果 | 用什麼確認 |
+|---|---|---|
+| A1、A4、A5、A6、A12 | 保留 | 瀏覽器 levels |
+| A2、A7 到 A11 | 保留，程式只搬位置 | 截圖；分層門檻集中在 `shared/config.ts` |
+| A3 | 保留 | 瀏覽器 desktop（改點比較）、parity（從網址開啟）；標示看截圖 |
+| A13 | 保留 | 瀏覽器 phone（每秒張數、沒有車時少畫） |
+| A14 | 保留 | 瀏覽器 desktop（深淺色）、places（夜間） |
+| B1 | 保留 | 瀏覽器 models（42 組都畫得出來）；檢查 stock |
+| B2 | 保留 | 檢查 lamps |
+| B3 | 保留 | 檢查 rails、curves |
+| B4 | 保留 | 檢查 network、auto、ride |
+| B5 | 保留 | 檢查 decks |
+| B6 | 保留 | 檢查 tunnel、seams |
+| B7 | 保留 | 檢查 crossings |
+| B8 | 保留 | 檢查 stations |
+| B9、B10 | 保留 | 瀏覽器 places（臺北、高雄、臺南的顯示器與時刻表一致）；檢查 platform |
+| B11 | 保留 | 瀏覽器 levels |
+| B12 | 保留 | 截圖 |
+| C1 | 保留 | 瀏覽器 parity、places（點 3D 列車） |
+| C2 | 保留，加上月台 | 瀏覽器 desktop、measure |
+| C3 | 移到「停靠站」 | 瀏覽器 desktop、phone |
+| C4 | 改為選車後自動顯示 | 瀏覽器 parity、places（停靠站突出） |
+| C5 | 合成一顆按鈕 | 瀏覽器 parity、phone |
+| C6 | 保留 | 瀏覽器 places（三種車型進出駕駛艙與乘客窗）、phone |
+| C7、C8、C9 | 分到「車輛與編組」「運轉」 | 瀏覽器 parity、desktop |
+| C10 | 保留 | 瀏覽器 desktop（今日特殊車）；圖標看截圖 |
+| C11 | 保留 | 瀏覽器 desktop（返回車站）、phone（返回手勢） |
+| D1、D2 | 移到「車站」 | 瀏覽器 desktop |
+| D3 | 保留 | 瀏覽器 levels（四顆按鈕） |
+| D4 | 移到車站頁底部 | 瀏覽器 parity、extras（校正、套用、還原） |
+| D5、D6 | 保留 | 瀏覽器 places |
+| E1 | 保留 | 瀏覽器 parity（英文、注音、站名）、desktop |
+| E2、E3 | 移到「乘車查詢」 | 瀏覽器 desktop（五種出發方式、票價、電子票證） |
+| E4 | 保留 | 瀏覽器 parity、desktop |
+| E5 到 E10 | 集中到「鐵道迷」 | 瀏覽器 desktop、phone、models、parity |
+| F1、F2 | 手機收合，電腦常駐 | 瀏覽器 desktop、phone |
+| F3 | 移到右側圖示 | 瀏覽器 desktop、parity |
+| F4 | 移到右側圖示 | 瀏覽器 desktop、levels（重新整理後仍記得） |
+| F5 | 保留 | 瀏覽器 extras |
+| F6 | 保留 | 瀏覽器 trouble |
+| F7、F8 | 保留 | 瀏覽器 parity、offline（用網址開啟） |
+| G1 | 改由網站提供，不需要金鑰 | 瀏覽器 trouble、closed；`npm run smoke:api` |
+| G2 | 來源增加，同一件只列一則 | 瀏覽器 trouble；檢查 merge、notices |
+| G3 | 保留 | 瀏覽器 closed（封閉、復駛、斷線、重新整理） |
+| G4 | 保留 | 瀏覽器 trouble；檢查 notices |
+| G5 | 保留 | 瀏覽器 levels（全程停駛）；檢查 notices、merge、doing（部分停駛、半路取消） |
+| G6 | 換成新模型 | 檢查 notices（看板倒退、漏報）、fleet、move |
+| G7 | 保留 | 檢查 notices、doing |
+| G8 | 移到進階區 | 瀏覽器 parity |
+| G9 | 改由網站控管 | 檢查 desk、points；`npm run smoke:api` |
+| H1、H2 | 保留 | 瀏覽器 offline、extras |
+| H3 | 依新版面改寫 | 瀏覽器 guides（每一步都指得到東西） |
+| H4、H5 | 移到「資料狀態」 | 瀏覽器 extras、parity |
+| H6 | 保留；換網址後要重設 | 瀏覽器 levels、extras |
+| I1 到 I8 | 保留，流程改寫 | 自動化流程與 `npm run check` |
+
+**與 v1 不同的地方**
+
+- 「看整條路線」不再有按鈕，選了列車就會顯示。
+- 誤點不需要自己的金鑰。自備金鑰仍可用，在「資料狀態」最下面的進階區。
+- 新增釘選班次與車站、最近的車站。

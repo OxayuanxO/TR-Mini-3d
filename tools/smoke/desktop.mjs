@@ -258,11 +258,11 @@ export async function desktop(p, ok) {
   );
   await p.key('Escape');
   ok('Esc 關閉面板', await p.until(() => document.querySelector('.panel').hidden, 2000));
-  await sleep(200); /* the row grows once the page beside it is gone */
-  await p.press('300 倍速', '.timebar');
+  // the row grows once the page beside it is gone
+  await p.until(() => !!document.querySelector('.timebar [title="300 倍速"]')?.getClientRects().length, 4000);
+  ok('按得到 300 倍速', await p.press('300 倍速', '.timebar'));
   const t0 = await p.ev(() => window.__app.clock.ms);
-  await sleep(700);
-  ok('加速播放', (await p.ev(() => window.__app.clock.ms)) - t0 > 60_000);
+  ok('加速播放', await p.until((t) => window.__app.clock.ms - t > 60_000, 3000, t0)); // 0.2 s at 300 times, more on a busy machine
   await p.ev(() => document.querySelector('.play').click());
   const t1 = await p.ev(() => window.__app.clock.ms);
   await sleep(300);

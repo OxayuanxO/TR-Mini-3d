@@ -3,7 +3,8 @@
 import { createServer } from 'node:http';
 import { boardAt, NO_LINES, NO_NEWS, onTime, saved } from '../tests/worker/lib/fake.ts';
 
-const port = Number(process.argv[2] ?? 9900);
+const port = Number(process.argv[2] ?? 9900),
+  now = () => Date.now() + (Number(process.env.ASIDE) || 0);
 /** Source → "saved", "none" (nothing the matter), "silent", or an HTTP status. */
 let how: Record<string, string | number> = {};
 const hits: Record<string, number> = {};
@@ -19,7 +20,7 @@ createServer(async (q, r) => {
   const none = (k: string) => how[k] === 'none';
   const table: [RegExp, string, () => string][] = [
     [/openid-connect\/token/, 'token', () => JSON.stringify({ access_token: 'made-up', expires_in: 86400 })],
-    [/TrainLiveBoard/, 'board', () => (none('board') ? onTime(Date.now()) : boardAt(Date.now()))],
+    [/TrainLiveBoard/, 'board', () => (none('board') ? onTime(now()) : boardAt(now()))],
     [/StationLiveBoard/, 'cancels', () => (none('cancels') ? '{"StationLiveBoards":[]}' : saved.cancels)],
     [/THSR/, 'highSpeed', () => '[{"Title":"全線正常營運","Status":"","Description":""}]'],
     [/TRA\/Alert/, 'alerts', () => (none('alerts') ? '{"UpdateTime":"x","Alerts":[]}' : saved.alert128)],
