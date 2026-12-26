@@ -1,4 +1,5 @@
 // The national view: train icons, train numbers and station names drawn on one canvas, with shared overlap avoidance.
+import { ZOOM } from '../../../shared/config.ts';
 import { scene } from '../core/theme.ts';
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { Net } from '../../../shared/model/engine.ts';
@@ -246,7 +247,7 @@ export class MacroView {
     const r = Math.max(1.3, Math.min(5, (z - 5.5) * 0.75));
     // With a train's way on show, the stations it stops at stand out: those it only passes are specks on the line, and what is not on its way steps back.
     const { course } = this,
-      alone = !!course && z < 13;
+      alone = !!course && z < ZOOM.load;
     ctx.fillStyle = scene.dot;
     ctx.strokeStyle = scene.dotRing;
     ctx.lineWidth = Math.min(1.8, r * 0.5);

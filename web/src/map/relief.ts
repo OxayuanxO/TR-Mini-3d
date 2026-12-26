@@ -1,5 +1,6 @@
 // The third dimension of the base map: hills when seen from afar, houses when close. The railway is drawn on flat ground, so the hills sink back
 // into the plane before the tracks appear.
+import { ZOOM } from '../../../shared/config.ts';
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { App } from '../core/app.ts';
 import type { Active } from '../core/data.ts';
@@ -51,7 +52,7 @@ export class Relief {
       zoom = map.getZoom();
     if (!map.getLayer('building-3d')) return;
     this.hills(cab ? 99 : zoom);
-    const show = cab ? !deep : this.on && !glass && zoom > 14.6 && !!this.app.micro,
+    const show = cab ? !deep : this.on && !glass && zoom > ZOOM.houses && !!this.app.micro,
       look = show ? (cab ? 'cab' : 'map') : 'off';
     if (look !== this.look) {
       const was = this.look;

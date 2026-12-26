@@ -1,4 +1,5 @@
 // The close-up view: tracks, switches, platforms and full-length trains as a three.js layer inside the map.
+import { ZOOM } from '../../../shared/config.ts';
 import type { Light } from '../map/sky.ts';
 import { flatten, flatTracks } from './flat.ts';
 import {
@@ -86,7 +87,7 @@ interface Consist {
   units: Car_[];
   len: number;
 }
-export const MICRO_ZOOM = 14;
+export const MICRO_ZOOM = ZOOM.near;
 const inRing = (r: number[][], x: number, y: number) => {
   let hit = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++)
@@ -112,8 +113,6 @@ export interface Shown {
 
 /** Walls below the ground are seen from the track side only, so the near one never hides the trains. */
 const INNER = FrontSide;
-/** From this zoom on, rails, sleepers and turnouts are drawn in full. */
-const NEAR = 17.6;
 const ballast = () => {
   const c = document.createElement('canvas');
   c.width = 64;
@@ -727,7 +726,7 @@ export class Micro implements CustomLayerInterface {
   ) {
     const done = () => this.signs.end(this.centreW * this.scale, this.map.getPixelRatio(), cab);
     this.signs.begin();
-    if (zoom < 15.4) return done();
+    if (zoom < ZOOM.station) return done();
     const red = new Map<Face, Drawn>(),
       green = new Map<Face, { d: Drawn; end: 0 | 1 }>(),
       lit = !running || this.calm.matches || performance.now() % 1000 < 560;
@@ -1611,7 +1610,7 @@ export class Micro implements CustomLayerInterface {
       }
       {
         // the overhead line: what is near enough to be more than a speck
-        const on = cab || (zoom > 15.9 && !this.glass),
+        const on = cab || (zoom > ZOOM.detail && !this.glass),
           eye = d.o.local(sight ? sight.eye : [mx(c.lng), my(c.lat), 0]),
           far = (cab ? 1250 : 650 + 900 * 2 ** (16 - zoom)) / Math.sqrt(this.thrift);
         const off = gap(eye, d.span),
@@ -1633,7 +1632,7 @@ export class Micro implements CustomLayerInterface {
           lat > b.getSouth() - 0.005 &&
           lat < b.getNorth() + 0.005;
       for (const m of d.posts) m.visible = here;
-      const close = cab || zoom > NEAR;
+      const close = cab || zoom > ZOOM.close;
       {
         // rails in detail: around the cab, or what the window shows
         const eye = d.o.local(sight ? sight.eye : [mx(c.lng), my(c.lat), 0]),
@@ -1644,7 +1643,7 @@ export class Micro implements CustomLayerInterface {
         if (
           d.station?.keep(
             eye,
-            zoom < 16.8 && !cab ? -1 : (cab ? 320 : Math.min(320, reach * 1.1)) / Math.sqrt(this.thrift),
+            zoom < ZOOM.rails && !cab ? -1 : (cab ? 320 : Math.min(320, reach * 1.1)) / Math.sqrt(this.thrift),
             d.group,
             d.under,
           )
@@ -1707,7 +1706,7 @@ export class Micro implements CustomLayerInterface {
       // woods and single trees around the eye
       const size = this.map.getCanvas(),
         reach = cab ? 420 : Math.min(620, (Math.hypot(size.clientWidth, size.clientHeight) / 2 / this.scale) * 1.25),
-        show = !this.glass && (cab ? gloom < 1 : zoom > 16.5 && !this.deep);
+        show = !this.glass && (cab ? gloom < 1 : zoom > ZOOM.fine && !this.deep);
       if (
         (this.trees ??= new Trees(this.scene, this.map)).update(
           sight ? [sight.eye[0], sight.eye[1]] : [mx(c.lng), my(c.lat)],
@@ -1715,7 +1714,7 @@ export class Micro implements CustomLayerInterface {
           this.drawn,
           origin,
           this.thrift,
-          cab ? 1 : Math.min(1, (zoom - 16.5) / 0.5),
+          cab ? 1 : Math.min(1, (zoom - ZOOM.fine) / 0.5),
         )
       )
         this.stale = true;

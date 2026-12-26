@@ -1,3 +1,4 @@
+import { URLS } from './config.ts';
 /** Which elevation tiles come with the site (pipeline/src/hills.ts): zoom level to x and y of the first tile, x and y of the last. The rest is loaded from the open tile set. */
 export const HILLS: Record<number, [number, number, number, number]> = {
   5: [25, 12, 27, 14],
@@ -7,7 +8,7 @@ export const HILLS: Record<number, [number, number, number, number]> = {
   9: [425, 218, 430, 224],
   10: [851, 437, 860, 449],
 };
-export const HILLS_FROM = 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/';
+export const HILLS_FROM = URLS.hills;
 /** Where to fetch an elevation tile: a path within the site, or null for one that does not come with it. */
 export function hillsAt(url: string): string | null {
   const m = url.startsWith(HILLS_FROM) && /^(\d+)\/(\d+)\/(\d+)\.png$/.exec(url.slice(HILLS_FROM.length));

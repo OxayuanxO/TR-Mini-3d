@@ -1,4 +1,4 @@
-// Official daily timetable (ods.railway.gov.tw) helpers: overnight-safe seconds and line-based pass-time estimates.
+// Official daily timetable helpers: overnight-safe seconds and line-based pass-time estimates.
 import { readFileSync } from 'node:fs';
 
 export interface RawStop {

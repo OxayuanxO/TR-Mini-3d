@@ -1,17 +1,17 @@
 // Splits the official fare table (one 171 MB file) into one small file per origin: { destination: [km, 自強級, 莒光, 區間級, 普快, km, …] } for 順行 then 逆行.
 // `--fresh` fetches the table again: the daily job does so once a week. Nothing is written unless the whole table makes sense.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { OPEN_FILES } from '../../shared/config.ts';
 import { fitRates } from '../../shared/fare.ts';
+import { openData } from './open-data.ts';
 const root = new URL('../../', import.meta.url).pathname,
   raw = `${root}raw/fare.json`,
-  out = `${root}data/fares/`,
-  URL_ = 'https://ods.railway.gov.tw/tra-ods-web/ods/download/dataResource/b9acae0f5fbf4e689e6aaff2109241b0';
+  out = `${root}data/fares/`;
 if (!existsSync(raw) || process.argv.includes('--fresh')) {
   console.log('下載票價表（約 171 MB）');
-  const r = await fetch(URL_, { signal: AbortSignal.timeout(600_000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const table = await openData(`/${OPEN_FILES.fares}`, 600_000);
   mkdirSync(`${root}raw`, { recursive: true });
-  writeFileSync(raw, Buffer.from(await r.arrayBuffer()));
+  writeFileSync(raw, table);
 }
 interface Row {
   startStaCode: string;

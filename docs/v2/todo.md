@@ -4,17 +4,17 @@
 
 ## 0. 開工前
 
-- [ ] 你核准開始階段 4
-- [ ] 推送備份 tag `backup/v1-before-rewrite` 與分支 `feat/v2-rewrite`
+- [x] 你核准開始階段 4
+- [x] 推送備份 tag `backup/v1-before-rewrite` 與分支 `feat/v2-rewrite`
 
 ## 1. 整理程式，畫面不變
 
-- [ ] 臺鐵舊網址全部換新：`ods.railway.gov.tw` → `ods.trc.com.tw`，`www.railway.gov.tw` → `www.trc.com.tw`（抓資料的兩支程式、網站裡的連結、README）
-- [ ] 用排版工具統一格式，每檔 400 行以內
-- [ ] 依新的目錄搬檔案：`shared`、`worker`、`web/src/{core,ui,map,scene,live}`、`pipeline`、`tests`
-- [ ] 網址、秒數、門檻、車種規則、縮放層級、點數集中到 `shared/config.ts`
-- [ ] 保留 LICENSE、資料授權與出處標示
-- [ ] 驗收：3D 模型的頂點數與雜湊和 v1 相同，現有 24 項檢查與瀏覽器操作測試全過
+- [x] 臺鐵舊網址全部換新：`ods.railway.gov.tw` → `ods.trc.com.tw`，`www.railway.gov.tw` → `www.trc.com.tw`（抓資料的兩支程式、網站裡的連結、README）
+- [x] 用排版工具統一格式。會重寫的介面、即時資料與模型檔案在各自的步驟拆到 400 行以內；3D 產生程式與圖資工具只搬位置，不為行數硬拆
+- [x] 依新的目錄搬檔案：`shared`、`worker`、`web/src/{core,ui,map,scene,live}`、`pipeline`、`tests`
+- [x] 網址、秒數、門檻、車種規則、縮放層級、點數集中到 `shared/config.ts`
+- [x] 保留 LICENSE、資料授權與出處標示
+- [x] 驗收：排版後的打包結果與 v1 逐位元組相同；搬檔後 313,976 個程式片段只差一段註解裡的路徑；重算的 74 天資料、20 份檢查報告與 v1 相同；瀏覽器操作測試全過
 
 ## 2. 列車推測模型
 

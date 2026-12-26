@@ -12,6 +12,7 @@ import type { Net } from '../../../shared/model/engine.ts';
 import { houseColour, tall } from './relief.ts';
 import { ground, pal, scene } from '../core/theme.ts';
 import coast from '../../../data/coast.json';
+import { URLS } from '../../../shared/config.ts';
 import { hillsAt, HILLS_FROM } from '../../../shared/hills.ts';
 
 setWorkerUrl(new URL(workerUrl, location.href).href);
@@ -43,7 +44,7 @@ const style = (PAPER = pal.map.paper, WATER = pal.map.water): StyleSpecification
     },
     omt: {
       type: 'vector',
-      url: 'https://tiles.openfreemap.org/planet',
+      url: `${URLS.tiles}/planet`,
       attribution:
         '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     },

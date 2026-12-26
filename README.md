@@ -151,7 +151,7 @@ npm start
 - 車門形式與正線核對：中文維基百科各車型與車站條目（2026-12-20 查閱）
 - EMU3000 與區間車的編組運用、各型車配屬：[臺灣鐵道維基館](https://taiwanrailwiki.miraheze.org/)（CC BY-SA 4.0），EMU3000 為 2026-12-15 的版本，區間車為 2026-12-29 起的版本
 - 各站月台用途：[中文維基百科](https://zh.wikipedia.org/)各車站條目（CC BY-SA 4.0，2026-12-24 查閱），只取編號、方向與用途
-- 日文與韓文站名：[臺鐵訂票網站](https://www.railway.gov.tw/)；縣市與鄉鎮：臺鐵開放資料的車站地址
+- 日文與韓文站名：[臺鐵訂票網站](https://www.trc.com.tw/)；縣市與鄉鎮：臺鐵開放資料的車站地址
 - 圖磚：OpenFreeMap
 - 地形：[Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（AWS 開放資料），臺灣一帶為美國地質調查所（USGS）的 SRTM、GMTED2010 與 NOAA ETOPO1；拉遠時用的圖磚縮小後隨網站提供
 - 月台顯示器的版面、用語與點陣字：同一作者的 [TR-PIDS-Simulator](https://github.com/OxayuanxO/TR-PIDS-Simulator)，字型為 GNU Unifont（SIL Open Font License 1.1）

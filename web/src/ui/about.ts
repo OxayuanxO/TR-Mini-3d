@@ -1,4 +1,5 @@
 // Where the data comes from and how far it can be trusted.
+import { URLS } from '../../../shared/config.ts';
 import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
 import { loadRules } from './ticket.ts';
@@ -184,7 +185,7 @@ export function aboutPanel(app: App) {
         row(
           '電子票證票價',
           link(
-            'https://www.railway.gov.tw/tra-tip-web/tip/tip00C/tipC21/view?proCode=8ae4cac3756b7b41017572e76e08178d&subCode=8ae4cac290f06c930190f390e6930537',
+            `${URLS.railway}/tip/tip00C/tipC21/view?proCode=8ae4cac3756b7b41017572e76e08178d&subCode=8ae4cac290f06c930190f390e6930537`,
             '臺鐵多卡通電子票證乘車營運規定',
           ),
           '，依規定的費率計算；自強號與其他車種混搭時是推估，標「約」。',
@@ -252,7 +253,7 @@ export function aboutPanel(app: App) {
         row(
           '站名牌的文字',
           '日文、韓文站名取自',
-          link('https://www.railway.gov.tw/', '臺鐵訂票網站'),
+          link('https://www.trc.com.tw/', '臺鐵訂票網站'),
           '，縣市與鄉鎮取自臺鐵開放資料的車站地址。字型是 Noto Sans（SIL Open Font License）。',
         ),
         row(

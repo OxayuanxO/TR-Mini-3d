@@ -1,3 +1,4 @@
+import { ZOOM } from '../../shared/config.ts';
 import '@fontsource/barlow-semi-condensed/latin-500.css';
 import '@fontsource/barlow-semi-condensed/latin-600.css';
 import './ui/style.css';
@@ -550,7 +551,7 @@ async function boot() {
   };
   /** The 3D code is only fetched once someone zooms in. */
   const loadMicro = async () => {
-    if (microLoading || map.getZoom() < 13 || !map.getSource('spot')) return;
+    if (microLoading || map.getZoom() < ZOOM.load || !map.getSource('spot')) return;
     microLoading = true;
     try {
       const [m, l] = await Promise.all([import('./scene/micro.ts'), import('./scene/microlabels.ts')]);
@@ -598,7 +599,7 @@ async function boot() {
   const under = (x: number, y: number, finger: boolean): ReturnType<MacroView['hit']> => {
     const plate = macro.plate(x, y, finger);
     if (plate) return { train: plate };
-    const models = app.micro && map.getZoom() >= 14 ? app.micro : null,
+    const models = app.micro && map.getZoom() >= ZOOM.near ? app.micro : null,
       body = models && !macro.nameAt(x, y) ? models.pick(x, y) : null;
     if (body) return { train: body };
     const hit = macro.hit(x, y, finger);
@@ -733,7 +734,7 @@ async function boot() {
     if (clock.ms === lastSim && !cab.run) return 1000;
     const zoom = map.getZoom();
     if (micro?.lively || micro?.busy) stirred = now;
-    if (micro && zoom >= 14 && now - Math.max(stirred, hand) > 1200) return STILL;
+    if (micro && zoom >= ZOOM.near && now - Math.max(stirred, hand) > 1200) return STILL;
     if (along) {
       const ms = now - hand < 400 ? 10 : halved ? 30 : pause(true); // looking around with a finger stays smooth
       capped = ms >= 30 && now - hand > 1500 && now > flyUntil && !micro?.busy;
@@ -926,17 +927,17 @@ async function boot() {
         wasDeep = deep;
         glassAuto = true;
       } // a choice by hand holds until the railway goes below the ground or comes up
-      glass.hidden = zoom < 14;
-      if (glassAuto && zoom >= 14 && deep !== micro.glass) setGlass(deep);
+      glass.hidden = zoom < ZOOM.near;
+      if (glassAuto && zoom >= ZOOM.near && deep !== micro.glass) setGlass(deep);
       macro.draw(
         trains,
         app.selected,
         app.hidden,
         1,
-        zoom >= 14 ? new Set(micro.shown.map((x) => x.a.run.key)) : undefined,
-        zoom >= 14 ? [] : ghosts,
+        zoom >= ZOOM.near ? new Set(micro.shown.map((x) => x.a.run.key)) : undefined,
+        zoom >= ZOOM.near ? [] : ghosts,
       );
-      if (zoom >= 14) {
+      if (zoom >= ZOOM.near) {
         labels!.microLabels(app, micro, macro);
         if (moved || forced || micro.pressing || app.follow) map.triggerRepaint();
       }

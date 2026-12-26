@@ -1,6 +1,7 @@
 // Hill shading for the views from afar, packed small enough to come with the site: the open elevation tiles weigh 120 kB each, and twenty of them were
 // three quarters of all that a first visit had to load. Each tile has at most 256 heights, a few metres apart, written as
 // PNG with a palette of the same terrarium colours, so the map reads them like the originals. The sea floor counts as sea. Run once: node pipeline/src/hills.ts
+import { URLS } from '../../shared/config.ts';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { HILLS } from '../../shared/hills.ts';
@@ -72,7 +73,7 @@ await Promise.all(
       const [z, x, y] = t,
         name = `${raw}${z}-${x}-${y}.png`;
       if (!existsSync(name)) {
-        const r = await fetch(`https://elevation-tiles-prod.s3.amazonaws.com/terrarium/${z}/${x}/${y}.png`, {
+        const r = await fetch(`${URLS.hills}${z}/${x}/${y}.png`, {
           headers: { 'user-agent': 'railway-data-build/1.0' },
           signal: AbortSignal.timeout(60_000),
         });
