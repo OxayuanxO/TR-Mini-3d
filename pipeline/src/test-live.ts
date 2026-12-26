@@ -129,6 +129,9 @@ const got = await new Tdx('a', 'b', store()).board(false); globalThis.fetch = re
   const [wire] = item('今(12/5)日上午新市=永康間東正線電車線脫落3處，經全力搶修，預估於明日04時30分搶通，恢復雙線行車', '一、發生時間：115年12月5日08時15分。\n二、發生地點：新市=永康間。\n三、最新搶修及運轉情形：\n(一) 經本公司電力單位動員全力搶修，新市=永康間西正線於11時30分搶通，即時起該區間恢復「單線雙向行車」。\n(四) 明日(12/6)(3122)次區間車屏東站表定05時00分開車，因應列車編組及車輛調度運用，屏東=嘉義間停駛。', '05T23:56');
   assert.equal(wire.impact, 'single', 'hoped to be back by morning is not back'); assert.deepEqual([wire.closed, wire.since, wire.expect], ['east', at('05T08:15'), at('06T04:30')]);
   assert.equal(item('115年度營運人員甄試筆試試題及答案公告', '本公司115年度營運人員甄試筆試試題及參考答案，公告如附件。', '26T10:00').length, 0, 'other news is none of our business');
+  // the same evening: news about a breakdown the notices already had. It is about 中壢=內壢, so the page folds it into theirs
+  const [engine] = item('今（26）日128次自強號17：56於中壢=內壢間機車動力異常說明', '今（26）日128次(新PP)17：40(晚3分)到中壢站，17：56開車後，於中壢=內壢間機車因動力限制，經處理無效請求救援，已由樹調開出救援機車，目前中壢=內壢間以東線單線雙向行車。', '26T18:52');
+  assert.deepEqual([engine.impact, engine.closed, engine.cause, engine.since, engine.cancelled], ['single', 'west', [{ no: '128', what: '故障' }], at('26T17:56'), []]);
   assert.equal(parseNews({ Newses: [{ NewsID: 'n', Title: '今日 132次自強號出軌', Description: '', PublishTime: '2026-12-24T16:00:00+08:00' }] }, at('26T16:00')).length, 0, 'yesterday and before');
   for (const quiet of [null, {}, { Newses: null }, { Newses: [{}] }]) assert.deepEqual(parseNews(quiet), []);
 }
