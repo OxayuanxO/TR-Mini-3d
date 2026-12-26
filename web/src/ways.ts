@@ -21,6 +21,8 @@ export class Ways {
     const { calls, dir } = run.train, c = calls[i].c, s = (i + 1 < calls.length ? this.step.get(`${c}>${calls[i + 1].c}`) : undefined) ?? (i ? this.step.get(`${calls[i - 1].c}>${c}`) : undefined);
     if (!s || s.part === 'join') return dir === 1 ? 'cw' : 'ccw'; if (s.part === 'branch') return this.ringed(c) ? 'branch' : s.on ? 'out' : 'in'; return (s.part === 'east') === s.on ? 'cw' : 'ccw';
   }
+  /** Whether going from one station to the next is 順行, the way of the even numbers and of 西正線; null off the ring. */
+  clockwise(a: string, b: string): boolean | null { const s = this.step.get(`${a}>${b}`); return !s || s.part === 'branch' || s.part === 'join' ? null : (s.part === 'east') === s.on; }
   private ringed(c: string) { const p = this.parts.get(c); return !!p && [...p].some((x) => x !== 'branch'); }
   /** The ways of a station on one day, the one that leads south or away from the main line first. */
   at(code: string, runs: Run[], name: (c: string) => string): Way[] {

@@ -63,6 +63,6 @@ export class BrowserLive implements LiveSource {
     return shared('board', maxAge, (e) => !platforms || !!(e as Shared['board'])!.platforms, async () => { const b = keepNewer(read<Shared>(SHARED, {}).board?.v, await this.tdx.board(platforms)); /* what another tab, or this page before it was loaded again, already knew */ return { ...b, platforms: platforms ? b.platforms : {}, usage: this.tdx.usage(), budget: FREE_POINTS, got: Date.now(), pace: this.tdx.pace() }; }, platforms)
       .then((s) => ({ ...s, usage: this.tdx.usage(), pace: this.tdx.pace() }));
   }
-  notices(maxAge: number) { return shared('notices', maxAge, () => true, async () => ({ ...(await this.tdx.alerts()), got: Date.now() })); }
+  notices(maxAge: number) { return shared('notices', maxAge, (e) => (e.v as Notices).list.every((a) => a.cause) /* not what a tab with an older version left */, async () => ({ ...(await this.tdx.alerts()), got: Date.now() })); }
 }
 export const usageText = (s: LiveState) => `本月約用 ${points(s.usage).toFixed(2)}／${s.budget} 點，今天 ${s.usage.dayCalls ?? 0} 次（估算）`;

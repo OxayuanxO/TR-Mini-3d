@@ -56,6 +56,7 @@ export class Data {
   skip: ((r: Run) => boolean) | null = null;
   /** Trains whose drawn position is only a guess right now (held back from a closed line). */
   dim: ((r: Run) => boolean) | null = null;
+  /** Where trains run on the other direction's track, and which trains do not (see Zones.turned). */ turned: (() => Set<string>) | null = null; keeps: ((c: Run['train']['calls']) => boolean) | null = null;
   /** How fast a train is drawn against its timetable, and how solid. */
   rate: ((r: Run) => number) | null = null; solid: ((r: Run) => number) | null = null;
   private liveTracks: Map<string, Assigned> | null = null;

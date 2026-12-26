@@ -67,6 +67,7 @@ web/src/        網頁
   cars/ ride/ pids/                 列車、車內、車內顯示器
   train.ts panels.ts trip.ts spot.ts special.ts compare.ts yields.ts diagram.ts   各個面板
   livepanel.ts live.ts notices.ts incident.ts   即時資料與事故
+  late.ts                                       誤點標示、按鈕與清單
   guide.ts welcome.ts               新手引導、首次使用的詢問
   pwa.ts sw.ts                      安裝、離線、換新版
 server/         在自己電腦執行時的伺服器（讀 .env 的 TDX 金鑰）
@@ -87,7 +88,7 @@ tools/checks.sh              # 同樣的檢查，6 個一起跑，約 1 分鐘�
 npm run build && npm run smoke   # 真的打開瀏覽器操作一遍，約 1 分鐘，需要 Chrome
 ```
 
-- `npm run smoke` 會在電腦與手機尺寸各操作一次：搜尋、所有面板、3D、平交道、車內視角、42 組車輛模型、新手引導、分享連結、離線、過期的時刻表。`OUT=資料夾` 會留下截圖，**改過畫面一定要看截圖**，檢查程式看不出「醜」。
+- `npm run smoke` 會在電腦與手機尺寸各操作一次：搜尋、所有面板、3D、平交道、車內視角、42 組車輛模型、新手引導、分享連結、離線、過期的時刻表，以及用假資料演一次突發事件（沒有公告、只有最新消息、恢復平常）。`OUT=資料夾` 會留下截圖，**改過畫面一定要看截圖**，檢查程式看不出「醜」。
 - 推送到 `main` 就會跑全部檢查並部署，約 6 分鐘。機器人每天會提交存檔，推送前先 `git pull --rebase`。
 - `npm run data` 會改動 `data/plans.json` 與 `data/archive`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
 - 部署後測線上的網站：`LIVE=https://oxayuanxo.github.io/TR-Mini-3d/ npm run smoke`。
@@ -153,6 +154,9 @@ npm run data && npm run check
 - 即時看板會倒退：2026-12-25 20:31 那次回應把 477、2253 次退回半小時前的紀錄，下一次又恢復；也有同一班車兩筆、或漏掉一兩班的情形。`shared/tdx.ts` 的 `keepNewer` 只留最新的一筆，別拿掉。
 - 列車動態看板從不回報「抵達終點站」（2026-12-16 到 25 的 9,901 筆裡一筆都沒有，而且全部是「離開」）。`nextReport` 因此不算終點站，否則最後一段的正常列車會被當成失聯。
 - 停著的列車，看板每分鐘更新一次、誤點跟著增加；超過三分鐘沒更新就是已經開走，不能再說它停在原地。
+- 臺鐵有兩個公告來源，TDX 分別是 `TRA/Alert` 與 `v3/Rail/TRA/News`。大事故常常只有後者，而且慢一小時、不會撤下。讀法在 `parseNews`，算數多久在 `livepanel.ts` 的 `newsNow`。消息只用來說明狀況，不會讓列車從地圖上消失。
+- 沒有任何公告的大誤點由 `shared/jam.ts` 判斷，門檻用 163 次平日看板量過，不會誤報；調整前先用 `local/delays` 的紀錄重算。
+- 東正線走逆行（單數車次），西正線走順行（雙數），東部也一樣。單線行車時 `zone.ts` 的 `turned` 把另一方向的路徑倒過來用。
 - 公告文字的判讀在 `shared/tdx.ts`（`impactOf`、`sinceOf`、`expectOf`、`readNotice`）。同一則公告會越寫越長，以最後說的狀態為準，「預計恢復」不算恢復。遇到看錯的公告，把原文加進 `pipeline/src/test-live.ts` 再改。前端不能用正規表示式的 look-behind，舊版 Safari 會整頁打不開。
 - 看板的 `Platform` 欄位一直是空的，所以停靠月台沒有官方答案可以核對。推估和各站公開的月台用途表約 98% 一致。
 

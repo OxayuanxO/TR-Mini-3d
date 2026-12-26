@@ -11,7 +11,7 @@ const NEAR = 15.5, FLY = 1100, LOST = 5000, ABROAD = 300_000;
 interface Moved { here?: boolean; originalEvent?: Event; 0?: unknown }
 type Compass = DeviceOrientationEvent & { webkitCompassHeading?: number; webkitCompassAccuracy?: number };
 const NS = 'http://www.w3.org/2000/svg';
-const svg = (cls: string, box: string, inner: string) => { const e = document.createElementNS(NS, 'svg'); e.setAttribute('viewBox', box); e.setAttribute('class', cls); e.setAttribute('aria-hidden', 'true'); e.innerHTML = inner; return e as unknown as Node; };
+export const svg = (cls: string, box: string, inner: string) => { const e = document.createElementNS(NS, 'svg'); e.setAttribute('viewBox', box); e.setAttribute('class', cls); e.setAttribute('aria-hidden', 'true'); e.innerHTML = inner; return e as unknown as Node; };
 
 export class Here {
   /** The map keeps the dot in the middle. */

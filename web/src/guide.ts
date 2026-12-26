@@ -41,10 +41,10 @@ export function guide(app: App, trains: () => Active[], more = false) {
     { title: '坐進車內', at: () => (app.riding() ? null : button('車內視角')()), enter: () => { if (!app.riding()) { show(); document.querySelector('.train .actions')?.scrollIntoView({ block: 'nearest' }); } }, text: () => (app.riding() ? '拖曳畫面可以轉頭。下面能換駕駛艙或乘客窗，坐在窗邊時還可以換看另一側。按「離開車內」回到地圖。' : '從駕駛艙往前看，或坐在乘客窗邊看風景，車裡的顯示器會報下一站。現在就可以按進去試試。') },
     { title: '時間可以拉到任何一刻', at: of('.timebar'), enter: far, text: () => '拖動時間軸看早上的尖峰或昨晚的末班車，也能改日期、加快播放。按「現在」就回到此刻。' },
     { title: '找車、找站、查怎麼搭', at: of('.top'), enter: () => { app.close(); }, text: () => '輸入車次、站名或「臺北到花蓮」，還沒選字的注音也找得到。旁邊是乘車查詢、今日特殊車和拍車助手，車輛圖鑑裡有每種車的 3D 模型。' },
-    { title: '想看實際誤點', at: of('.mode-live'), enter: () => { app.close(); }, text: () => (app.live.kind === 'none' ? '現在照時刻表跑。按這裡填入自己的免費 TDX 金鑰，列車就會照臺鐵回報的誤點移動，也會收到停駛與事故公告。' : '即時資料已經開啟，列車照臺鐵回報的誤點移動。按這裡可以看用量或關閉。') },
+    { title: '想看實際誤點', at: of('.mode-live'), enter: () => { app.close(); }, text: () => (app.live.kind === 'none' ? '現在照時刻表跑。按這裡填入自己的免費 TDX 金鑰，列車就會照臺鐵回報的誤點移動，也會收到停駛與事故公告。' : '即時資料已經開啟，列車照臺鐵回報的誤點移動，晚十分鐘以上的會在車次旁標「+分鐘」。右上角的時鐘列出全部誤點的車。按這裡可以看用量或關閉。') },
   ], second: Stop[] = [
     { title: '只看你要搭的方向', at: of('.panel .ways'), enter: () => { app.selectStation(CITY, { fly: false }); app.sheet(1); }, text: () => '點地圖上的站名會開這個看板。這排可以只看南下或北上，下面能只留對號列車或區間車。選好的方向換到別站也會留著。' },
-    { title: '地下車站也看得到', clear: true, at: of('.glass'), enter: () => { app.close(); app.fly({ center: app.data.net.stations.get(CITY)!.p, zoom: 17.3, pitch: 58, bearing: 30 }); }, text: () => '臺北站在地下。放大後地面會自動變透明，月台、樓梯、站名牌和會報下一班車的顯示器都在裡面。按「地面透視」可以把地面蓋回去。' },
+    { title: '地下車站也看得到', clear: true, at: of('.glass'), enter: () => { app.close(); app.fly({ center: app.data.net.stations.get(CITY)!.p, zoom: 17.3, pitch: 58, bearing: 30 }); }, text: () => '臺北站在地下。放大後地面會自動變透明，月台、樓梯、站名牌和會報下一班車的顯示器都在裡面。按這個圖標可以把地面蓋回去。' },
     { title: '月台顯示器寫了什麼', clear: true, round: () => !board(), enter: () => { app.close(); app.fly({ center: app.data.net.stations.get(CITY)!.p, zoom: 18.7, pitch: 50, bearing: 5 }); },
       at: () => { if (board()) return of('.panel')(); const p = plat(); return p && { left: p.x - 30, top: p.y - 30, right: p.x + 30, bottom: p.y + 30 }; },
       text: () => (board() ? '這就是那個月台現在的顯示器，跑馬燈也會動。上面換到月台的另一側，下面是接下來停靠的車，點一班就能去看那班車。' : '點一下月台，或月台旁邊的軌道，就能看那裡的列車資訊顯示器現在寫什麼。') },

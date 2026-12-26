@@ -10,6 +10,7 @@ import { place } from './place.ts';
 import { CourseLine } from './course.ts';
 import { TimeBar } from './timebar.ts';
 import { legend, searchBox, stationPanel } from './panels.ts';
+import { lateKey, lateMark } from './late.ts';
 import { crossingPanel, titleOf } from './crossing/panel.ts';
 import type { Crossing } from '../../shared/crossing.ts';
 import { trainPanel } from './train.ts';
@@ -34,7 +35,7 @@ import { Relief } from './relief.ts';
 import { Sky } from './sky.ts';
 import { Cab } from './cab.ts';
 import { lookMenu } from './look.ts';
-import { Here } from './here.ts';
+import { Here, svg } from './here.ts';
 import { offline, startPwa } from './pwa.ts';
 
 applyTheme();
@@ -124,7 +125,7 @@ async function boot() {
   app.control = control; const sky = (app.sky = new Sky(app)), relief = (app.relief = new Relief(app, map)), cab = new Cab(app), here = new Here(app, padding); $('#overlay').after(here.el);
   installCorrections(); installYields(app, diagram);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  const bar = new TimeBar(clock, data); bar.daylight = () => sky.today(); const leg = legend(app, KINDS, () => specialPanel(app, diagram, 'tour')); macro.mark = (r) => markOf(app, r);
+  const bar = new TimeBar(clock, data); bar.daylight = () => sky.today(); const lateOn = lateMark(app), late = lateKey(app, () => trains, lateOn, (on) => { macro.focus = on; dirty = true; }), leg = legend(app, KINDS, () => specialPanel(app, diagram, 'tour')); macro.mark = (r) => markOf(app, r); macro.late = lateOn.of;
   const stale = dateOf(Date.now()) > shift(dateOf(Date.parse(data.status.lastFetch)), 1);
   const dataText = h('span', {});
   /** How new the timetable is, and, once it has run out, which day stands in for the one shown. */
@@ -140,7 +141,7 @@ async function boot() {
   const tool = (spec: 'button' | 'button.rest', text: string, f: () => void) => h(spec, { type: 'button', onclick: () => { nav.classList.remove('open'); moreBtn.setAttribute('aria-expanded', 'false'); f(); } }, text);
   const moreBtn = h('button.more-tools', { type: 'button', 'aria-expanded': 'false', onclick: () => moreBtn.setAttribute('aria-expanded', String(nav.classList.toggle('open'))) }, '更多');
   const nav: HTMLElement = h('nav.tools', { 'aria-label': '時刻表工具' }, tool('button', '乘車查詢', () => tripPanel(app)), diagramBtn, tool('button', '今日特殊車', () => specialPanel(app, diagram)), tool('button', '拍車助手', () => spotPanel(app)), tool('button.rest', '車輛圖鑑', () => app.gallery()), moreBtn, tool('button.rest', '待避與交會', () => yieldPanel(app, diagram)), tool('button.rest', '改點比較', () => comparePanel(app, diagram)));
-  const glass = h('button.glass', { type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { glassAuto = false; setGlass(!app.micro!.glass); } }, '地面透視');
+  const glass = h('button.glass', { type: 'button', hidden: true, 'aria-pressed': 'false', 'aria-label': '地面透視', title: '地面透視：看地下的月台與隧道', onclick: () => { glassAuto = false; setGlass(!app.micro!.glass); } }, svg('', '0 0 24 24', '<path d="M12 3.6 3.6 8.4 12 13.2l8.4-4.8z" stroke-dasharray="2.6 3.4"/><path d="M3.6 14.6 12 19.4l8.4-4.8"/>'));
   let glassAuto = true, wasDeep = false, microLoading = false, labels: typeof import('./microlabels.ts') | null = null;
   const setGlass = (on: boolean) => {
     if (!app.micro) return;
@@ -160,7 +161,7 @@ async function boot() {
   // the header wraps on narrower screens; what sits below it follows its real height
   const header = h('header.top', {}, h('h1', {}, '台鐵 Mini 3D'), searchBox(app), nav, lookMenu(app));
   new ResizeObserver(() => document.body.style.setProperty('--head', `${Math.round(header.getBoundingClientRect().bottom)}px`)).observe(header);
-  ui.append(here.button, glass, header, notices.el, mode, leg.el, diagram.el, panel, cab.el, bar.el, toastEl);
+  ui.append(h('div.map-keys', {}, here.button, late.el, glass), header, notices.el, mode, leg.el, diagram.el, panel, cab.el, bar.el, toastEl);
   if (!data.has(clock.date)) { clock.set(msOf(data.dates.at(-1)!, 8 * 3600)); app.toast(`今天的時刻表還沒有資料，先顯示 ${shortDate(data.dates.at(-1)!)}`); }
 
   map.on('dragstart', () => { app.follow = false; });
@@ -224,7 +225,7 @@ async function boot() {
     const sig = `${app.selected}|${app.follow}|${[...app.hidden]}|${dark()}|${app.ghost?.date}${app.ghost?.runs.length}|${data.rolling.version}|${diagram.open}|${cab.run?.key}`;
     gap = rest(now); if (dirty || sig !== lastSig || (!capped && (app.micro?.stale || app.micro?.pressing)) || now < flyUntil || now < control.fadeUntil || now - lastDraw >= gap) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
     if (diagram.open) diagram.frame(trains);
-    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); if (cab.run || app.follow) here.release(); else here.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); }
+    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); if (cab.run || app.follow) here.release(); else here.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); late.update(); }
     if (now - lastHash > 1500) { lastHash = now; saveHash(); }
     next();
   };

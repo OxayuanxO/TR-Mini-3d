@@ -1,5 +1,6 @@
 // One station's rail data in a form the 3D view can walk along: edges, half routes (station to hand-over point) and whole legs.
 import { getJson } from './http.ts';
+import type { Call } from '../../shared/engine.ts';
 import { cantAt } from '../../shared/cant.ts';
 import { unpack } from '../../shared/pack.ts';
 import { bend, turnouts, type Turnout } from './track/turnout.ts';
@@ -142,10 +143,11 @@ export class Zone {
     for (let k = from; k <= to; k++) { let i = k, j = k; while (i > 0 && ran[k] - ran[i] < 1) i--; while (j < ran.length - 1 && ran[j] - ran[k] < 1) j++; const dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1], l = Math.hypot(dx, dy) || 1, off = bend(turn, reach, ran[k] - at_) * this.u; move.push([(dy / l) * off, (-dx / l) * off]); }
     move.forEach(([x, y], i) => { const p = pts[from + i]; pts[from + i] = [p[0] + x, p[1] + y, p[2]]; });
   }
-  half(way: 'in' | 'out', nb: string, track: number): Half | null {
-    const key = `${way}${nb}/${track}`, hit = this.halves.get(key);
+  /** `turned`: over the track of the other direction, which is that direction's route run backwards, over the crossovers its trains would use. */
+  half(way: 'in' | 'out', nb: string, track: number, turned = false): Half | null {
+    const key = `${way}${nb}/${track}${turned ? '!' : ''}`, hit = this.halves.get(key);
     if (hit !== undefined) return hit;
-    const r = this.f[way][nb]?.[track];
+    const own = this.f[turned ? (way === 'in' ? 'out' : 'in') : way][nb]?.[track], r = own && turned ? ([own[0] ^ 1, own[1].map((s) => s ^ 1).reverse(), own[3], own[2], ...own.slice(4)] as unknown as typeof own) : own;
     if (!r) { this.halves.set(key, null); return null; }
     const { pts, sw, cx, roof, cant } = this.walk(r[1], r[2], r[3]);
     // What lies past the stop point, for the half of the train that stands beyond it.
@@ -176,12 +178,21 @@ export class Zones {
     }
   }
   private legs = new Map<string, Leg | null>();
-  leg(a: string, b: string, ka: number, kb: number, alt: boolean): Leg | null {
+  /** Pairs of neighbouring stations ("from>to") whose track is out of use: trains run on the other one (單線雙向行車). */ turned: Set<string> = new Set(); /** Trains that do not, by their calls: the one that broke down. */ keeps: ((c: Call[]) => boolean) | null = null;
+  private kept = new WeakMap<Call[], { i: number; t: boolean }>();
+  private wrong(c: Call[], i: number) { return this.turned.size > 0 && this.turned.has(`${c[i].c}>${c[i + 1].c}`) && !this.keeps?.(c); }
+  /** A train that stands where the others go round it. */
+  stuck(c: Call[], i: number) { return this.turned.size > 0 && this.turned.has(`${c[i].c}>${c[i + 1].c}`) && !!this.keeps?.(c); }
+  /** A train between two stations stays on the track it set out on, whatever is announced meanwhile. */
+  setOut(c: Call[], i: number) { if (this.kept.get(c)?.i !== i) this.kept.set(c, { i, t: this.wrong(c, i) }); }
+  /** Whether a train runs on the other direction's track from call `i` to the next. */
+  turns(c: Call[], i: number): boolean { const k = this.kept.get(c); return k?.i === i ? k.t : this.wrong(c, i); }
+  leg(a: string, b: string, ka: number, kb: number, alt: boolean, turned = false): Leg | null {
     const A = this.all.get(a), B = this.all.get(b);
     if (!A || !B || ka < 0 || kb < 0) return null;
-    const key = `${a}${ka}>${b}${kb}${alt ? '~' : ''}`, hit = this.legs.get(key);
+    const key = `${a}${ka}>${b}${kb}${alt ? '~' : ''}${turned ? '!' : ''}`, hit = this.legs.get(key);
     if (hit !== undefined) return hit;
-    const p = A.half('out', b + (alt ? '~' : ''), ka), q = B.half('in', a + (alt ? '~' : ''), kb), leg = p && q ? { a: p, b: q, len: p.len + q.len } : null;
+    const p = A.half('out', b + (alt ? '~' : ''), ka, turned), q = B.half('in', a + (alt ? '~' : ''), kb, turned), leg = p && q ? { a: p, b: q, len: p.len + q.len } : turned ? this.leg(a, b, ka, kb, alt) /* no way across to that platform */ : null;
     this.legs.set(key, leg);
     return leg;
   }

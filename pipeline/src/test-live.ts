@@ -2,9 +2,10 @@
 import { createServer } from 'node:http';
 import { strict as assert } from 'node:assert';
 import { cutFrom, doubtful, lastStop, startFrom } from '../../shared/cancel.ts';
-import { impactOf, keepNewer, monthNow, pace, parseAlerts, parseCancels, points, readNotice, sinceOf, Tdx, usual, type Board, type Store } from '../../shared/tdx.ts';
+import { jams } from '../../shared/jam.ts';
+import { causeOf, closedTrack, impactOf, keepNewer, monthNow, pace, parseAlerts, parseCancels, parseNews, points, readNotice, sinceOf, Tdx, usual, type Board, type Store } from '../../shared/tdx.ts';
 let token = 0, reject = false, hits = 0, lastUrl = '';
-const srv = createServer((q, r) => { const j = (c: number, o: unknown) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); }; let b = ''; q.on('data', (d) => (b += d)).on('end', () => { if (q.url!.endsWith('/token')) { const ok = new URLSearchParams(b).get('client_secret') === 'good'; if (ok) token++; return j(ok ? 200 : 401, { access_token: `t${token}`, expires_in: 86400 }); } hits++; lastUrl = q.url!; if (q.url!.includes('Alert')) return j(200, { UpdateTime: '2026-12-16T10:00:00+08:00', UpdateInterval: 120, Alerts: [{ AlertID: 'a1', Title: '颱風停駛', Description: '第 105 次停駛。', Status: 2, Level: 1, Scope: null }] }); if (reject) { reject = false; return j(401, {}); } j(200, q.url!.includes('TrainLiveBoard') ? { SrcUpdateTime: '2026-12-12T15:00:00+08:00', UpdateTime: '2026-12-12T15:00:30+08:00', UpdateInterval: 60, TrainLiveBoards: [{ TrainNo: '1', StationID: '1000', TrainStationStatus: 1, DelayTime: 3 }, { TrainNo: '149', StationID: '4150', TrainStationStatus: 2, DelayTime: 0, UpdateTime: '2026-12-16T23:02:20+08:00' }] } : { StationLiveBoards: [{ TrainNo: '1', StationID: '1000', Platform: ' 4 ' }, { TrainNo: '2', StationID: '1000', Platform: '' }] }); }); });
+const srv = createServer((q, r) => { const j = (c: number, o: unknown) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); }; let b = ''; q.on('data', (d) => (b += d)).on('end', () => { if (q.url!.endsWith('/token')) { const ok = new URLSearchParams(b).get('client_secret') === 'good'; if (ok) token++; return j(ok ? 200 : 401, { access_token: `t${token}`, expires_in: 86400 }); } hits++; lastUrl = q.url!; if (q.url!.includes('Alert')) return j(200, { UpdateTime: '2026-12-16T10:00:00+08:00', UpdateInterval: 120, Alerts: [{ AlertID: 'a1', Title: '颱風停駛', Description: '第 105 次停駛。', Status: 2, Level: 1, Scope: null }] }); if (q.url!.includes('TRA/News')) return j(200, { Newses: [] }); if (reject) { reject = false; return j(401, {}); } j(200, q.url!.includes('TrainLiveBoard') ? { SrcUpdateTime: '2026-12-12T15:00:00+08:00', UpdateTime: '2026-12-12T15:00:30+08:00', UpdateInterval: 60, TrainLiveBoards: [{ TrainNo: '1', StationID: '1000', TrainStationStatus: 1, DelayTime: 3 }, { TrainNo: '149', StationID: '4150', TrainStationStatus: 2, DelayTime: 0, UpdateTime: '2026-12-16T23:02:20+08:00' }] } : { StationLiveBoards: [{ TrainNo: '1', StationID: '1000', Platform: ' 4 ' }, { TrainNo: '2', StationID: '1000', Platform: '' }] }); }); });
 await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
 const host = `http://127.0.0.1:${(srv.address() as { port: number }).port}`, store = (): Store => { let v = {}; return { get: () => v, set: (x) => { v = x; } }; };
 const s = store(), t = new Tdx('a', 'good', s, 3, host), b = await t.board(true);
@@ -118,6 +119,28 @@ const got = await new Tdx('a', 'b', store()).board(false); globalThis.fetch = re
   assert.equal(cutFrom(calls, [], left(99), 700), -1); assert.equal(cutFrom(calls, ['花蓮'], left(99), 700), -1, 'a station it does not serve');
   assert.equal(lastStop(calls, 4), 3); assert.equal(lastStop(calls, 3), 1, 'passed stations are no stops'); assert.equal(lastStop(calls, 1), 0);
 }
+// TRA's news. On 2026-12-26 a train came off the rails at 柳營 at 15:08; the notices never had it, the news did from 16:00 on. All texts as published.
+{
+  const at = (t: string) => Date.parse(`2026-12-${t}:00+08:00`), item = (Title: string, Description: string, day: string, extra = {}) => parseNews({ Newses: [{ NewsID: 'n', Title, Description, PublishTime: `2026-12-${day}:00+08:00`, UpdateTime: `2026-12-${day}:00+08:00`, NewsURL: 'https://www.railway.gov.tw/', ...extra }] }, at(day) + 60e3);
+  const [off] = item('今（26）日 132次自強號柳營站內西線行車事故說明', '今（26）日15：08  132次(3000型自強號)於柳營站內西線(K322+700處)第9車(EM3275)轉向架出軌，目前以東線單線雙向行車，本次事故無旅客受傷，並引導車上旅客改乘3202次；本公司已通知機工電單位及路警至現場處理及進行搶修，並即時起成立公司一級應變小組。', '26T16:00');
+  assert.deepEqual([off.impact, off.closed, off.since, off.news], ['single', 'west', at('26T15:08'), true]); assert.deepEqual(off.cause, [{ no: '132', what: '出軌' }]); assert.deepEqual([off.cancelled, off.partial], [[], []], 'news never takes a train off the map');
+  const [hit] = item('今（16）日23:03 於隆田=善化間東正線(K334+350) 拔林站，一民眾侵入路線遭149次撞及，目前隆田=善化間東、西正線暫時不通。', '今（16）日23:03 於隆田=善化間東正線(K334+350) 拔林站，一民眾侵入路線遭149次撞及，目前隆田=善化間東、西正線暫時不通。已通知路警及119處理，即時起本公司成立二級應變小組，預計17日 00:30排除。', '16T23:57');
+  assert.deepEqual([hit.impact, hit.since, hit.expect], ['blocked', at('16T23:03'), at('17T00:30')]);
+  const [wire] = item('今(12/5)日上午新市=永康間東正線電車線脫落3處，經全力搶修，預估於明日04時30分搶通，恢復雙線行車', '一、發生時間：115年12月5日08時15分。\n二、發生地點：新市=永康間。\n三、最新搶修及運轉情形：\n(一) 經本公司電力單位動員全力搶修，新市=永康間西正線於11時30分搶通，即時起該區間恢復「單線雙向行車」。\n(四) 明日(12/6)(3122)次區間車屏東站表定05時00分開車，因應列車編組及車輛調度運用，屏東=嘉義間停駛。', '05T23:56');
+  assert.equal(wire.impact, 'single', 'hoped to be back by morning is not back'); assert.deepEqual([wire.closed, wire.since, wire.expect], ['east', at('05T08:15'), at('06T04:30')]);
+  assert.equal(item('115年度營運人員甄試筆試試題及答案公告', '本公司115年度營運人員甄試筆試試題及參考答案，公告如附件。', '26T10:00').length, 0, 'other news is none of our business');
+  assert.equal(parseNews({ Newses: [{ NewsID: 'n', Title: '今日 132次自強號出軌', Description: '', PublishTime: '2026-12-24T16:00:00+08:00' }] }, at('26T16:00')).length, 0, 'yesterday and before');
+  for (const quiet of [null, {}, { Newses: null }, { Newses: [{}] }]) assert.deepEqual(parseNews(quiet), []);
+}
+// which track is out of use, and which train is the trouble
+for (const [t, want] of [['受中壢=內壢間西正線128次車輛故障影響，臺鐵自18:17起中壢=內壢間以東正線單線雙向行車', 'west'], ['自19:40起苗栗=銅鑼間以西正線單線雙向行車', 'east'], ['西正線封鎖搶修中', 'west'], ['列車延誤約20分', '']] as const) assert.equal(closedTrack(t), want, t);
+assert.deepEqual(causeOf('受中壢=內壢間西正線128次車輛故障影響，列車均有延誤情形'), [{ no: '128', what: '故障' }]); assert.deepEqual(causeOf('電車線故障，1234次延誤20分'), [], 'a train that is late because of it'); assert.deepEqual(causeOf('1234次受號誌故障影響'), []);
+// many trains very late in one place, whether or not anyone has said so: 2026-12-26 at 18:51, and what must not count
+{
+  const g = (...x: [number, number, number?][]) => x.map(([k, delay, line = 0]) => ({ k, delay, line })), south = g([0, 72], [2, 50], [5, 69], [5, 52], [6, 92], [6, 68], [8, 32], [9, 41]);
+  assert.deepEqual(jams(south).map((j) => j.length), [8]); assert.equal(jams(g([1, 16], [2, 18], [2, 22], [3, 19])).length, 0, 'an evening when all run a little late'); assert.equal(jams(g([1, 95], [9, 40], [20, 35], [31, 33])).length, 0, 'late here and there'); assert.equal(jams(g([1, 40], [2, 40], [3, 40, 1], [4, 40, 1])).length, 0, 'two lines');
+  const three = g([5, 28], [6, 25], [6, 18]); assert.equal(jams(three).length, 0); assert.equal(jams(three, () => true).length, 1, 'said before: until it is really over'); assert.equal(jams(three.slice(1), () => true).length, 0);
+}
 assert.deepEqual(parseCancels({ StationLiveBoards: [] }), {}); assert.deepEqual(parseCancels(null), {});
 
 // Pacing: spending in step with the calendar keeps the chosen interval; running ahead slows it.
@@ -130,6 +153,6 @@ const mem = new Map<string, string>();
 const { BrowserLive } = await import('../../web/src/live.ts');
 const tab1 = new BrowserLive({ id: 'a', secret: 'good' }, host), tab2 = new BrowserLive({ id: 'a', secret: 'good' }, host);
 const h0 = hits; await tab1.board(60_000, false); await tab2.board(60_000, false); assert.equal(hits - h0, 1, 'one call for two tabs');
-await tab2.notices(240_000); await tab1.notices(240_000); assert.equal(hits - h0, 3, 'notices (with cancellations) shared too');
-assert.equal(JSON.parse(mem.get('tra-tdx-state')!).usage.dayCalls, 3, 'day counter');
+await tab2.notices(240_000); await tab1.notices(240_000); assert.equal(hits - h0, 4, 'notices (with cancellations and news) shared too');
+assert.equal(JSON.parse(mem.get('tra-tdx-state')!).usage.dayCalls, 4, 'day counter');
 srv.close(); console.log('live rules: ok');

@@ -34,7 +34,7 @@ export function microLabels(app: App, micro: Micro, view: MacroView) {
     const on = s.a.run.key === app.selected, pts = [s.mid, s.head, s.tail].map((p) => micro.screen([p[0], p[1], p[2] + 4.5]));
     for (const p of pts) if (p) view.drawn.push({ a: s.a, x: p.x, y: p.y });
     const for_ = z >= 15.7 ? ` 往${app.name(s.a.run.train.calls.at(-1)!.c)}` : '', m = view.mark(s.a.run), gold = m && m.kind !== 'extra', theme = gold && on, text = `${gold ? '★ ' : ''}${theme ? `${m.name} ` : ''}${s.a.run.train.no}${for_}${m?.kind === 'extra' && on ? '（加班）' : ''}`, size = z >= 16 ? 15 : 13;
-    for (const [i, p] of pts.entries()) { if (!p) continue; if (view.label(text, p.x, p.y - 13, { font: `600 ${size}px ${NUM}`, size, color: theme ? INK : scene.onKind, plate: theme ? GOLD : scene.kinds[s.a.run.kind], ring: on ? scene.ink : theme ? INK : undefined, dash: !!theme && !m.sure && !on, force: on && i === 0, a: s.a })) break; }
+    for (const [i, p] of pts.entries()) { if (!p) continue; if (view.label(text, p.x, p.y - 13, { font: `600 ${size}px ${NUM}`, size, color: theme ? INK : scene.onKind, plate: theme ? GOLD : scene.kinds[s.a.run.kind], ring: on ? scene.ink : theme ? INK : undefined, dash: !!theme && !m.sure && !on, force: on && i === 0, a: s.a, late: view.late(s.a.run) })) break; }
   }
   for (const g of micro.ghosts) { const p = micro.screen([g.mid[0], g.mid[1], g.mid[2] + 4.5]); if (p) view.label(`舊 ${g.a.run.train.no}`, p.x, p.y - 12, { font: `600 12.5px ${NUM}`, size: 12.5, color: scene.label, plate: scene.plateDim, ring: scene.edge, dash: true }); }
   if (z < 15.2) return;

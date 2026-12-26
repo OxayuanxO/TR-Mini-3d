@@ -389,7 +389,7 @@ export class Micro implements CustomLayerInterface {
     const live = zoom >= MICRO_ZOOM - 0.2;
     this.scene.visible = live; this.lively = false;
     if (!live) return;
-    this.placed = performance.now(); this.ensure();
+    this.placed = performance.now(); this.ensure(); if (this.data.turned) { this.zones.turned = this.data.turned(); this.zones.keeps = this.data.keeps; }
     const c = this.map.getCenter(); this.origin = new Origin(c.lng, c.lat);
     if (this.main) { const e = this.main.elements; this.centreW = e[3] * this.origin.x + e[7] * this.origin.y + e[15]; this.scale = (512 * 2 ** zoom) / (40075016.686 * Math.cos((c.lat * Math.PI) / 180)); }
     this.fleet.begin(); this.lamps.begin(); if (this.lit.size > 600) this.lit.clear(); const back = this.hull, T0: P3 = [0, 0, 0], T1: P3 = [0, 0, 0];
@@ -500,8 +500,8 @@ export class Micro implements CustomLayerInterface {
       const { calls } = c.run.train, k = tracksOf(c.run), mpp = 1 / this.scale, wide = this.cabin ? 0.1 : Math.max(0.34, Math.min(7, 2.2 * mpp)); this.wayPaint.userData.wide.value = this.wayGrey.userData.wide.value = wide;
       for (let i = c.at; i < calls.length - 1; i++) {
         if (!this.zones.get(calls[i].c) || !this.zones.get(calls[i + 1].c)) continue;
-        const l = this.zones.leg(calls[i].c, calls[i + 1].c, k[i], k[i + 1], !!calls[i + 1].alt); if (!l) continue;
-        const key = `${i}/${k[i]}/${k[i + 1]}/${i >= c.last}`; let w = this.ways.get(key); seen.add(key);
+        const l = this.leg(c.run, i, k); if (!l) continue;
+        const key = `${i}/${k[i]}/${k[i + 1]}/${i >= c.last}/${this.zones.turns(calls, i)}`; let w = this.ways.get(key); seen.add(key);
         if (!w) {
           const n = Math.max(1, Math.ceil(l.len / 12)), step = l.len / n, p: P3 = [0, 0, 0], q: P3 = [0, 0, 0], at_ = (s: number, o: P3) => (s <= l.a.len ? at(l.a, s, o) : at(l.b, s - l.a.len, o)), first = at_(0, [0, 0, 0]), o = new Origin(first[0] * 360 - 180, (Math.atan(Math.exp((0.5 - first[1]) * 2 * Math.PI)) * 360) / Math.PI - 90), pos: number[] = [], side: number[] = [], idx: number[] = [];
           for (let j = 0; j <= n; j++) {

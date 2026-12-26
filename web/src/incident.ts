@@ -4,14 +4,16 @@ import type { App } from './app.ts';
 import { dateOf, msOf, shift } from './clock.ts';
 import type { Run } from './data.ts';
 import type { Alert } from '../../shared/tdx.ts';
+import { Ways } from './ways.ts';
 
 /** A stretch of line a current notice is about. */
 export interface Stretch { alert: Alert; stations: string[]; set: Set<string>; since: number; blocked: boolean }
 /** How a train meets a stretch: the first and last of its calls inside it, and when it is due there (seconds of its own day). */
 export interface Meet { s: Stretch; i0: number; i1: number; due: number }
 
+export const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 export class Incidents {
-  private app: App; private key = ''; private list: Stretch[] = []; private memo = new Map<string, Meet | null>();
+  private app: App; private list: Stretch[] = []; private memo = new Map<string, Meet | null>();
   constructor(app: App) { this.app = app; }
   /** Stations along a network line from a to b, both included. */
   path(a: string, b: string): string[] {
@@ -35,19 +37,61 @@ export class Incidents {
     }
     return out;
   }
+  /** The stretches either side of one station, on each line through it: a train that broke down or came off the rails inside a station is in the way of all that pass it. */
+  private around(c: string): string[][] { return this.app.data.net.data.lines.flatMap((l) => { const i = l.stops.findIndex(([x]) => x === c); return i < 0 ? [] : [l.stops.slice(Math.max(0, i - 1), i + 2).map(([x]) => x)]; }).filter((p) => p.length > 1); }
+  /** "132次自強號柳營站內…", "內壢站發生…": the first station named, not where trains turn back or start. */
+  private fromStation(text: string): string[][] {
+    for (const m of text.matchAll(/([一-鿿]{2,10}?)站(?!折返|始發|改乘|接駁|間)/g)) for (let k = 0; k < m[1].length; k++) { const n = m[1].slice(k).replace(/台/g, '臺'), st = [...this.app.data.net.stations.values()].find((s) => s.n === n); if (st) return this.around(st.c); }
+    return [];
+  }
+  private places = new Map<string, string[][]>();
+  /** The stretches a notice is about, whatever it says of them. A piece of news has it in the title; its text may name every place a train was sent to. */
+  where(a: Alert): string[][] {
+    const key = `${a.id}|${a.updated}`, hit = this.places.get(key); if (hit) return hit;
+    const read = (t: string) => { const p = this.fromText(t).filter((x) => x.length > 1); return p.length ? p : this.fromStation(t); }, title = a.news ? read(a.title) : [];
+    const out = a.sections.length ? a.sections.map((s) => this.path(s.a, s.b)) : a.stations.length >= 2 ? [a.stations] : a.stations.length ? this.around(a.stations[0]) : title.length ? title : read(`${a.title}。${a.text}`);
+    if (this.places.size > 200) this.places.clear(); this.places.set(key, out); return out;
+  }
+  /** Those stations and the ones up to `n` stations further along. */
+  wide(at: Iterable<string>, n: number): Set<string> {
+    const near = new Set(at), out = new Set(near); for (const l of this.app.data.net.data.lines) { const on = l.stops.flatMap(([c], i) => (near.has(c) ? [i] : [])); if (on.length) for (const [c] of l.stops.slice(Math.max(0, on[0] - n), on.at(-1)! + n + 1)) out.add(c); }
+    return out;
+  }
+  /**
+   * Whether trouble that TRA has told of accounts for this train being late: it waits close before the place, is on the stretch, or came through since it began.
+   * One that is due there hours from now is late for another reason.
+   */
+  explains(r: Run, list: Alert[]): boolean {
+    const seen = this.seen(r), { calls } = r.train; if (seen < 0) return false; const late = (this.live(r)?.delay ?? 0) * 60;
+    return list.some((a) => this.where(a).some((p) => {
+      const set = new Set(p), i0 = calls.findIndex((c) => set.has(c.c)), i1 = calls.findLastIndex((c) => set.has(c.c)); if (i0 < 0 || i1 === i0 || seen < i0 - (a.impact === 'blocked' ? 15 : 8)) return false;
+      return seen <= i1 || msOf(r.date, calls[i1].arr + late) >= Math.min(...[a.since, a.start, a.published].filter((x) => x !== null), Date.now()) - 600e3;
+    }));
+  }
+  /** Between which neighbouring stations trains of both directions share one track ("a|b", in the order of their codes), and which way round ("a>b") they are on the track that is usually the other direction's. */
+  private lone = new Set<string>(); private turned_ = new Set<string>(); private ways: Ways | null = null;
+  turned(): Set<string> { this.stretches(); return this.turned_; }
+  /** The trains that are the trouble themselves: they stay where they stand. */
+  broken(no: string): Alert | null { return this.app.control.current().find((a) => a.impact !== 'restored' && a.cause.some((c) => c.no === no)) ?? null; }
+  /** The call from which a train, `t` seconds along its run, is on or about to enter a stretch with one track for both directions; -1 if it is not. */
+  shared(r: Run, t: number): number {
+    this.stretches(); if (!this.lone.size) return -1; const { calls } = r.train, i = calls.findLastIndex((c) => c.dep <= t); if (i < 0 || i >= calls.length - 1 || t >= calls[i + 1].arr) return -1;
+    return this.lone.has(pair(calls[i].c, calls[i + 1].c)) && !this.broken(r.train.no) ? i : -1;
+  }
+  private src: Alert[] | null = null;
   /** Current stretches, worked out again only when the notices change. */
   stretches(): Stretch[] {
-    const c = this.app.control, key = c.noticesOn() ? `${c.notices!.got}` : '';
-    if (key === this.key) return this.list;
-    this.key = key; this.memo.clear();
-    this.list = c.current().flatMap((a) => {
-      if (a.impact === 'restored' || (a.start !== null && a.start > Date.now())) return [];
-      const words = `${a.title}。${a.text}`;
-      const parts = a.sections.length ? a.sections.map((s) => this.path(s.a, s.b)) : a.stations.length >= 2 ? [a.stations] : this.fromText(words);
+    const now = this.app.control.current(); if (now === this.src) return this.list;
+    this.src = now; this.memo.clear(); this.lone.clear(); this.turned_ = new Set();
+    this.list = now.flatMap((a) => {
+      if (a.impact === 'restored' || (a.news && !a.impact) || (a.start !== null && a.start > Date.now())) return [];
+      const words = `${a.title}。${a.text}`, parts = [...this.where(a)];
       // "全線停駛" with no section given: the whole of each line it names (typhoons, earthquakes)
       if (!parts.length && /全線/.test(words) && a.impact === 'blocked') parts.push(...this.app.data.net.data.lines.filter((l) => a.lines.some((n) => l.name === n || l.name.startsWith(n) || n.startsWith(l.name.replace(/\s.*$/, '')))).map((l) => l.stops.map(([c]) => c)));
       return parts.filter((p) => p.length >= 2).map((stations) => ({ alert: a, stations, set: new Set(stations), since: a.since ?? a.start ?? a.published ?? Date.now(), blocked: a.impact === 'blocked' || a.status === 0 }));
     });
+    this.ways ??= new Ways(this.app.data.net.data.lines);
+    for (const { alert: a, stations } of this.list) if (a.impact === 'single') stations.slice(1).forEach((b, k) => { const from = stations[k]; this.lone.add(pair(from, b)); if (a.closed) for (const [x, y] of [[from, b], [b, from]]) if (this.ways!.clockwise(x, y) === (a.closed === 'west')) this.turned_.add(`${x}>${y}`); });
     return this.list;
   }
   private secOf(ms: number, r: Run) { return (ms - msOf(r.date, 0)) / 1000; }
