@@ -83,4 +83,4 @@
 臺鐵[公告](https://www.trc.com.tw/tra-tip-web/tip/tip009/tip911/newsDtl?newsNo=8ae4cac29e3c84cf019e43038d830c4e)舊網址 `www.railway.gov.tw` 預計 2027 年 1 月 1 日停止運作，改用 `www.trc.com.tw`。公告沒有提到開放資料的 `ods.railway.gov.tw`，但新的 `ods.trc.com.tw` 已經可用，時刻表清單與舊網址相同。
 
 - v2 一律用新網址，集中寫在 `shared/config.ts`。
-- **v1 每天的時刻表更新還在用 `ods.railway.gov.tw`**（`pipeline/src/fetch-ods.ts`、`pipeline/src/build-fares.ts`）。如果它一起停用，每日更新會失敗，網站會停在最後一版時刻表。
+- **v1 每天的時刻表更新還在用 `ods.railway.gov.tw`**（`pipeline/src/fetch-ods.ts`、`pipeline/src/build-fares.ts`）。如果它一起停用，每日更新會失敗，網站會停在最後一版時刻表。v1 依使用者的決定不再修改，由 v2 切換解決。
