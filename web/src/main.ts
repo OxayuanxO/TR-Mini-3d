@@ -71,11 +71,11 @@ async function boot() {
     const lift = ((at(2) + 2) * Math.tan((map.getPitch() * Math.PI) / 180)) / 111320, b = (map.getBearing() * Math.PI) / 180; return [at(0) * 360 - 180 + (lift * Math.sin(b)) / Math.cos((lat * Math.PI) / 180), lat + lift * Math.cos(b)];
   };
   /** Keeps what we follow in the part of the map that no panel covers. */
-  const padding = () => { const small = isPhone(), open = !panel.hidden; return { top: 0, right: 0, left: open && !small ? 362 : 0, bottom: open && small && !diagram.open ? Math.min(panel.offsetHeight, innerHeight * 0.5) : 0 }; };
+  const padding = () => { const small = isPhone(), open = !panel.hidden; return { top: 0, right: 0, left: open && !small ? 362 : 0, bottom: open && small && !diagram.open ? Math.min(parseFloat(panel.style.getPropertyValue('--sheet-h')) || panel.offsetHeight, innerHeight * 0.5) : 0 }; }; // where the sheet is going, not where it is on its way there
   const fitTo = (pts: [number, number][]) => {
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), pad = padding(), now = map.getPadding(); app.follow = false; flyUntil = performance.now() + 900;
     const told = document.querySelector('.notices:not([hidden])')?.getBoundingClientRect().bottom ?? 0; // the bar with TRA's notices covers the map too
-    map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: Math.max(header.offsetHeight + 40, told + 28), bottom: pad.bottom + (isPhone() ? 24 : 72) - now.bottom!, left: pad.left + 40 - now.left!, right: 60 }, maxZoom: 13.5, pitch: 0, bearing: 0, duration: 850 });
+    map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: Math.max(header.offsetHeight + 40, told + 28, isPhone() ? document.querySelector('.map-keys')!.getBoundingClientRect().bottom + 22 : 0), bottom: pad.bottom + (isPhone() ? 24 : 72) - now.bottom!, left: pad.left + 40 - now.left!, right: 60 }, maxZoom: 13.5, pitch: 0, bearing: 0, duration: 850 });
   };
   const cameFrom = (id: string) => { const [kind, code] = id.split(':'), run = shown, c = crossing, s = side, to = (text: string, go: () => void) => ({ id, text, go });
     return kind === 'crossing' && c ? to(titleOf(c), () => app.selectCrossing(c)) : kind === 'platform' && s ? to(`${app.name(s.code)}站月台`, () => app.selectPlatform(s)) : kind === 'station' ? to(`${app.name(code)}站`, () => app.selectStation(code)) : kind === 'train' && run ? to(`${run.train.no} 次`, () => app.selectRun(run)) : kind === 'trip' ? to('查詢結果', () => tripPanel(app)) : kind === 'spot' ? to('拍車助手', () => spotPanel(app)) : kind === 'special' ? to('特殊車', () => specialPanel(app, diagram)) : kind === 'compare' ? to('改點比較', () => comparePanel(app, diagram)) : null; };
@@ -115,7 +115,7 @@ async function boot() {
     overview() { flyUntil = performance.now() + 950; const now = map.getPadding(), p = islandFit().padding; map.fitBounds(ISLAND, { padding: { top: p.top - now.top!, bottom: p.bottom - now.bottom!, left: p.left - now.left!, right: p.right - now.right! }, pitch: 0, bearing: 0, duration: 900 }); },
     platformSpot: (code) => app.micro?.platformSpot(code, (x, y) => { const hit = under(x, y, true); return !hit.train && !hit.station; }) ?? null,
     tour(more) { import('./guide.ts').then((m) => m.guide(app, () => trains, more)).catch((e: Error) => app.toast(`引導載入失敗：${e.message}`)); },
-    showCourse() { course.update(trains); const pts = course.points(); if (pts.length) fitTo(pts); },
+    showCourse() { course.update(trains); const pts = course.points(); if (pts.length) { app.sheet(0); fitTo(pts); } },
     sheet: (level) => sheet.set(level),
     gallery(id) { import('./gallery.ts').then((m) => m.openGallery(app, id)).catch((e: Error) => app.toast(`車輛圖鑑載入失敗：${e.message}`)); },
     fly(to) { flyUntil = performance.now() + 1100; map.flyTo({ padding: padding(), ...to, duration: 1000 }); },
@@ -225,7 +225,7 @@ async function boot() {
     const sig = `${app.selected}|${app.follow}|${[...app.hidden]}|${dark()}|${app.ghost?.date}${app.ghost?.runs.length}|${data.rolling.version}|${diagram.open}|${cab.run?.key}`;
     gap = rest(now); if (dirty || sig !== lastSig || (!capped && (app.micro?.stale || app.micro?.pressing)) || now < flyUntil || now < control.fadeUntil || now - lastDraw >= gap) { const forced = dirty || sig !== lastSig || !!app.micro?.stale; dirty = false; lastSig = sig; lastDraw = now; scene(now, forced); }
     if (diagram.open) diagram.frame(trains);
-    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); if (cab.run || app.follow) here.release(); else here.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); late.update(); }
+    if (now - lastUi > 200) { lastUi = now; if (now < repaintUntil) map.triggerRepaint(); bar.update(); showMode(); notices.update(); panelTick?.(); cab.tick(); tip.tick(); if (cab.run || app.follow) here.release(); else here.tick(); const c = new Map<string, number>(); for (const a of trains) { c.set(a.run.kind, (c.get(a.run.kind) ?? 0) + 1); if (markOf(app, a.run)) c.set('special', (c.get('special') ?? 0) + 1); } leg.update(c); late.update(); macro.shade = app.selected && !cab.run ? [...document.querySelectorAll('.top > *, .map-keys button, .notices, .panel, .maplibregl-ctrl-group, .legend, .mode')].flatMap((e) => { const b = e.getBoundingClientRect(); return b.width ? [{ x0: b.left - 3, y0: b.top - 3, x1: b.right + 3, y1: b.bottom + 3 }] : []; }) : []; }
     if (now - lastHash > 1500) { lastHash = now; saveHash(); }
     next();
   };
@@ -238,7 +238,7 @@ async function boot() {
     steering = false;
     const zoom = map.getZoom(), { micro } = app, ghosts = app.ghost?.date === clock.date ? data.moving(app.ghost.runs, clock.sec) : [];
     void loadMicro(); macro.cabin = !!cab.run; if (!cab.run) relief.update(null, false, !!micro?.glass);
-    course.update(trains); macro.course = course.now && course.marks ? { marks: course.marks, color: colours.kinds[course.now.run.kind] } : null;
+    course.update(trains); macro.course = course.now && course.marks ? { marks: course.marks, passes: course.passes, color: colours.kinds[course.now.run.kind] } : null;
     if (micro) {
       micro.course = course.now;
       micro.update(trains, (r) => data.tracks(r).k, app.selected, app.hidden, dt, ghosts);

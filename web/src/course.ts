@@ -19,7 +19,7 @@ export interface Course {
   first: number;
 }
 /** What the map writes beside a stop of the selected train. */
-export interface StopMark { text: string; end: boolean; off: boolean }
+export interface StopMark { text: string; end: boolean; off: boolean; /** Where it stops next. */ next: boolean }
 
 export function courseOf(app: App, run: Run, a: Active | undefined): Course {
   const n = run.train.calls.length - 1, cut = app.control.cancelled(run) ? 0 : app.control.cutAt(run), last = cut < 0 ? n : cut === 0 ? 0 : lastStop(run.train.calls, cut), first = app.control.fromAt(run);
@@ -41,7 +41,7 @@ export function way(app: App, run: Run, a: [number, number], b: [number, number]
 export class CourseLine {
   now: Course | null = null;
   /** Stops the map should name, with when the train is expected there. */
-  marks: Map<string, StopMark> | null = null;
+  marks: Map<string, StopMark> | null = null; /** Stations on its way that it does not stop at, or no longer does. */ passes = new Set<string>();
   private app: App; private key = ''; private marked = '';
   constructor(app: App) { this.app = app; }
   /** Called with every new picture. The map's line is only sent again once the train has moved by something one can see. */
@@ -49,10 +49,12 @@ export class CourseLine {
     const { app } = this, key = app.selected, run = key ? this.find(key, trains) : undefined;
     if (!run) { if (this.now || this.key) { this.now = this.marks = null; this.key = this.marked = ''; this.send([]); } return; }
     const c = (this.now = courseOf(app, run, trains.find((x) => x.run.key === key))), { calls } = run.train, zoom = app.map.getZoom();
-    const late = app.control.lateMinutes(run), wait = app.control.openAt(run, calls.length - 1), open = !wait ? Infinity : wait === '前方不通' ? app.control.incidents.meet(run)!.i0 : c.at, mk = `${key}|${c.at}|${c.first}|${c.last}|${late}|${open}`;
+    const late = app.control.lateMinutes(run), wait = app.control.openAt(run, calls.length - 1), open = !wait ? Infinity : wait === '前方不通' ? app.control.incidents.meet(run)!.i0 : c.at;
+    // the stop it has just left is done with; standing at one, the next is the one after
+    const more = c.at < c.last, left = more && c.frac > 0 ? c.at + 1 : c.at, coming = more && trains.some((x) => x.run.key === key) ? c.at + 1 : c.at, mk = `${key}|${left}|${coming}|${c.first}|${c.last}|${late}|${open}`;
     if (mk !== this.marked) {
-      this.marked = mk; this.marks = new Map();
-      calls.forEach((s, i) => { if (s.pass || (i < c.at && i <= c.last && i >= c.first)) return; const off = i > c.last || i < c.first || (c.last === 0 && i === 0), first = i === c.first; this.marks!.set(s.c, { text: off ? '停駛' : i <= open ? hms((first ? s.dep : s.arr) + late * 60) : '時間未定', end: i === c.last && !off, off }); });
+      this.marked = mk; this.marks = new Map(); this.passes = new Set(calls.map((s) => s.c)); const next = calls.findIndex((s, i) => !s.pass && i >= Math.max(coming, c.first) && i <= c.last);
+      calls.forEach((s, i) => { if (s.pass || (i < left && i <= c.last && i >= c.first)) return; const off = i > c.last || i < c.first || (c.last === 0 && i === 0), first = i === c.first; this.marks!.set(s.c, { text: off ? '停駛' : i <= open ? hms((first ? s.dep : s.arr) + late * 60) : '時間未定', end: i === c.last && !off, off, next: i === next && !off }); this.passes.delete(s.c); });
     }
     const step = Math.max(40, 400 / 2 ** Math.max(0, zoom - 8)), color = scene.kinds[run.kind], k = `${key}|${color}|${c.at}|${c.first}|${c.last}|${zoom > 16 ? '' : Math.round(c.frac * step)}`;
     if (k === this.key) return;
