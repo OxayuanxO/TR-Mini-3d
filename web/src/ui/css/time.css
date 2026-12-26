@@ -1,0 +1,370 @@
+/* The row that says what time it is, how fresh the data is, and lets time be moved. Below it the working diagram. */
+.timebar {
+  position: fixed;
+  z-index: 3;
+  left: var(--side);
+  right: 0;
+  bottom: 0;
+  height: var(--bar);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--sheet);
+  border-top: 1px solid var(--edge);
+}
+.clock-time {
+  min-width: 78px;
+  font: 600 var(--t20) / 1 var(--num);
+  font-variant-numeric: tabular-nums;
+}
+.freshness {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--tap);
+  color: var(--ok);
+  text-align: left;
+}
+.freshness span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.freshness:hover span {
+  text-decoration: underline;
+}
+/* a full dot while TRA is heard, a hollow one while the timetable speaks alone */
+.freshness i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.freshness.on i {
+  background: currentColor;
+}
+.freshness:not(.on) {
+  color: var(--muted);
+}
+.freshness.warn {
+  color: var(--heavy);
+}
+.adjust {
+  margin-left: auto;
+  min-height: var(--tap);
+  padding: 0 4px;
+  color: var(--blue);
+  white-space: nowrap;
+}
+.time-more {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.play {
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+}
+.play svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.clock-date {
+  position: relative;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.clock-date input[type='date'] {
+  position: absolute;
+  inset: 0 var(--tap);
+  width: calc(100% - 2 * var(--tap));
+  opacity: 0;
+  cursor: pointer;
+}
+.clock-date input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.clock-date:focus-within .clock-day {
+  outline: 2px solid var(--blue);
+}
+.step {
+  width: var(--tap);
+  height: var(--tap);
+  font-size: var(--t20);
+  line-height: 1;
+  color: var(--blue);
+}
+.rail {
+  position: relative;
+  flex: 1;
+  min-width: 80px;
+  height: 44px;
+}
+.rail canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.rail input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+.rail:focus-within {
+  outline: 2px solid var(--blue);
+}
+.speed {
+  display: flex;
+  align-items: center;
+}
+.speed button {
+  min-width: 40px;
+  height: var(--tap);
+  border-radius: var(--r);
+  font: 600 var(--t16) var(--num);
+}
+.speed button:hover {
+  background: var(--hover);
+}
+.speed button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--on);
+}
+.to-now {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--now);
+  border-radius: var(--r);
+  color: var(--now);
+  white-space: nowrap;
+}
+.timebar:not(.small) .adjust {
+  display: none;
+}
+
+/* where there is no room for all of it in one row */
+.timebar.small {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  height: auto;
+  min-height: var(--bar);
+}
+.timebar.small .clock-time {
+  min-width: 0;
+}
+.timebar.small .time-more {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  padding-bottom: 12px;
+}
+.timebar.small:not(.open) .time-more {
+  display: none;
+}
+.timebar.small .rail {
+  grid-column: 1 / -1;
+  height: 64px;
+}
+.timebar.small .speed {
+  grid-column: 1 / -1;
+}
+.timebar.small .speed button {
+  flex: 1;
+  border: 1px solid var(--edge);
+  border-right-width: 0;
+  border-radius: 0;
+}
+.timebar.small .speed button:last-child {
+  border-right-width: 1px;
+}
+.timebar.small .clock-date {
+  justify-self: end;
+}
+
+@media (max-width: 560px), (max-width: 760px) and (min-height: 501px) {
+  .timebar.timebar {
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--bar) + 8px);
+    min-height: 48px;
+    border: 1px solid var(--edge);
+    border-radius: var(--r);
+  }
+  .cab-on .timebar.timebar {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .has-panel:not(.cab-on) .timebar {
+    visibility: hidden;
+  }
+}
+
+/* 運行圖 */
+.has-dock {
+  --dock: 46vh;
+}
+.has-dock.dock-big {
+  --dock: calc(100vh - var(--bar) - 68px);
+}
+.dock {
+  position: fixed;
+  z-index: 4;
+  left: var(--side);
+  right: 0;
+  bottom: var(--bar);
+  height: var(--dock);
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet);
+  border-top: 1px solid var(--ink);
+}
+.dock-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.zooms {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.zooms span:not(:first-child) {
+  margin-left: 8px;
+}
+.zoom {
+  width: var(--tap);
+  height: var(--tap);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--field);
+  color: var(--ink);
+  font-size: var(--t20);
+  line-height: 1;
+}
+.diagram-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.paper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.paper canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.paper .lines {
+  touch-action: none;
+}
+.paper .lines:focus-visible {
+  outline-offset: -2px;
+}
+.paper .now-layer {
+  pointer-events: none;
+}
+.tip {
+  position: absolute;
+  max-width: 260px;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--sheet);
+  border: 1px solid var(--ink);
+  border-radius: var(--r);
+  pointer-events: none;
+}
+.map-tip p {
+  margin: 0;
+}
+.tip svg {
+  vertical-align: -2px;
+}
+.tip .no {
+  margin: 0 8px;
+  font-size: var(--t20);
+}
+.tip i {
+  display: inline-block;
+  width: 16px;
+  height: 3px;
+  vertical-align: middle;
+}
+.tip-calls {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+/* the keys would lie on the paper */
+.has-dock.dock-big .keys {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .dock .zooms {
+    display: none;
+  }
+}
+@media (max-width: 560px), (max-width: 760px) and (min-height: 501px) {
+  /* a diagram needs the whole of a small screen; the map below keeps its size and rests */
+  .has-dock.has-dock {
+    --dock: 0px;
+  }
+  .dock {
+    top: 0;
+    left: 0;
+    height: auto;
+    padding-top: env(safe-area-inset-top);
+    border-top: 0;
+  }
+  .dock-bar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dock-bar > * {
+    flex: none;
+  }
+  .dock-bar .head-key {
+    margin-left: auto;
+  }
+  .diagram-note,
+  .dock .big-key {
+    display: none;
+  }
+  .has-dock .timebar,
+  .has-dock .keys,
+  .has-dock .search,
+  .has-dock .notices {
+    display: none;
+  }
+}

@@ -1,0 +1,227 @@
+/* What floats over the map: search, the keys on the right, their small windows, and the notice row. How a phone places them stands in shell.css. */
+/* search */
+.search {
+  position: fixed;
+  z-index: 6;
+  left: calc(var(--rail) + var(--gap));
+  top: max(var(--gap), env(safe-area-inset-top));
+  width: 348px;
+}
+.search input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--sheet);
+}
+.has-panel .search input {
+  background: var(--field);
+}
+.results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+}
+.results h3 {
+  margin: 0;
+  padding: 8px 12px 4px;
+  font-size: var(--t12);
+  font-weight: 500;
+  color: var(--muted);
+}
+.results button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--grid);
+}
+.results button:last-child {
+  border-bottom: 0;
+}
+.results button:hover,
+.results button:focus-visible,
+.results button.on {
+  background: var(--hover);
+}
+.results b {
+  font-size: var(--t16);
+  white-space: nowrap;
+}
+.results span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.results .go {
+  display: grid;
+}
+.results .go > span {
+  color: inherit;
+}
+.results .say {
+  color: var(--ink);
+}
+.results .empty {
+  padding: 16px 12px;
+}
+
+/* the keys on the right: signs only, one column, one line */
+.keys {
+  position: fixed;
+  z-index: 3;
+  right: max(var(--gap), env(safe-area-inset-right));
+  top: max(var(--gap), env(safe-area-inset-top));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.keys > * {
+  pointer-events: auto;
+}
+.key {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+}
+.key:hover {
+  background: var(--hover);
+}
+.key[aria-pressed='true']:not(.locate),
+.key[aria-expanded='true'] {
+  background: var(--ink);
+  color: var(--on);
+}
+.key b {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--now);
+  color: var(--on);
+  font-size: var(--t12);
+  line-height: 20px;
+  text-align: center;
+}
+/* some kinds of train are hidden: a small mark says so while the list is shut */
+.key.some::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--sheet);
+  border-radius: 50%;
+  background: var(--now);
+}
+.hold {
+  position: relative;
+}
+.pop {
+  position: absolute;
+  z-index: 8;
+  right: calc(100% + 8px);
+  top: 0;
+  width: 296px;
+  max-height: calc(100dvh - var(--bar) - 24px);
+  overflow: auto;
+  padding: 12px;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+}
+.pop .note:last-child {
+  margin-bottom: 0;
+}
+.sieve {
+  padding: 4px 12px;
+}
+.sieve button {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  border-bottom: 1px solid var(--grid);
+}
+.sieve button:last-child {
+  border-bottom: 0;
+}
+.sieve button:hover {
+  color: var(--blue);
+}
+.sieve .no {
+  color: var(--muted);
+  font-size: var(--t16);
+}
+.sieve [aria-pressed='false'] {
+  opacity: 0.5;
+}
+.sieve [aria-pressed='false'] span {
+  text-decoration: line-through;
+}
+.look-row {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.look-row > span {
+  color: var(--muted);
+}
+
+/* one line for what is going on; it is not there at all while nothing is */
+.notices {
+  position: fixed;
+  z-index: 3;
+  left: calc(var(--rail) + var(--gap) + 372px);
+  top: max(var(--gap), env(safe-area-inset-top));
+  width: min(480px, calc(100vw - var(--rail) - 372px - 80px));
+}
+.notices button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  text-align: left;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+}
+.notices button:hover {
+  background: var(--hover);
+}
+.notice-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.notice-more {
+  color: var(--muted);
+  white-space: nowrap;
+}

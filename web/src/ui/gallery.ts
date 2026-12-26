@@ -1,4 +1,5 @@
 // 車輛圖鑑: every set the site can draw, to turn round and look at up close, with its formation and today's trains.
+import { headKey } from './parts.ts';
 import {
   AmbientLight,
   BoxGeometry,
@@ -414,7 +415,7 @@ export function openGallery(app: App, id?: string) {
       'header',
       {},
       h('h2', { id: 'gallery-title' }, '車輛圖鑑'),
-      h('button.close', { type: 'button', 'aria-label': '關閉', onclick: close }, '×'),
+      headKey('button.close', 'close', '關閉', close),
     ),
     h(
       'div.gallery-in',

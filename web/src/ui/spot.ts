@@ -1,4 +1,5 @@
 // 拍車助手: pick a place by the line and see which trains come past next, from which side, and with the sun where.
+import { isPhone } from '../core/frame.ts';
 import { put } from '../map/map.ts';
 import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
@@ -460,7 +461,7 @@ export function spotPanel(app: App, start?: string | Spot) {
   };
   if (spot) pin(app, spot);
   tick();
-  if (!spot && matchMedia('(max-width: 760px)').matches) app.sheet(0);
+  if (!spot && isPhone()) app.sheet(0);
 }
 /** Bearing of the line as it leaves one station for the next. */
 const turnTo = (app: App, a: string, b: string) => {

@@ -202,7 +202,7 @@ export async function browse(
   const open = async (hash = '') => {
     await send('Page.navigate', { url: 'about:blank' });
     await send('Page.navigate', { url: base + hash });
-    if (!(await until(() => !!window.__app?.map && !!document.querySelector('header.top'), 40_000)))
+    if (!(await until(() => !!window.__app?.map && !!document.querySelector('.nav'), 40_000)))
       throw new Error(`the page does not start: ${hash}`);
   };
   /** Presses the button with this text or label. */
@@ -212,7 +212,10 @@ export async function browse(
         const b = [...document.querySelectorAll(`${q} button, ${q} summary, ${q} a, ${q} label`)].find(
           (b) =>
             b.getClientRects().length &&
-            (b.textContent.trim() === t || b.getAttribute('aria-label') === t || b.title === t),
+            (b.textContent.trim() === t ||
+              b.getAttribute('aria-label') === t ||
+              b.title === t ||
+              (b.matches('.go') && b.querySelector('b')?.textContent === t)),
         );
         b?.click();
         return !!b;

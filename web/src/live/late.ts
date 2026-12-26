@@ -2,7 +2,7 @@
 // A train on time shows nothing. On an ordinary day none to six trains are ten minutes late, so the map stays as empty as it was.
 import { h } from '../core/dom.ts';
 import { iconSvg, VERY } from '../map/macro.ts';
-import { svg } from '../map/here.ts';
+import { icon } from '../ui/icons.ts';
 import { basis, type App } from '../core/app.ts';
 import type { Active, Run } from '../core/data.ts';
 
@@ -50,7 +50,7 @@ export function lateKey(
 ) {
   const n = h('b.no', { hidden: true }, '0'),
     el = h(
-      'button.late-key',
+      'button.key.late-key',
       {
         type: 'button',
         hidden: true,
@@ -58,7 +58,7 @@ export function lateKey(
         'aria-label': '誤點列車',
         onclick: () => (app.showing() === 'late' ? app.close() : latePanel(app, trains, mark, focus)),
       },
-      svg('', '0 0 24 24', '<circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2.1"/>'),
+      icon('clock'),
       n,
     );
   return {

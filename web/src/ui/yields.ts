@@ -3,7 +3,7 @@ import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
 import { kindInfo, type Run } from '../core/data.ts';
 import { msOf, shortDate } from '../core/clock.ts';
-import { callExtras, runExtras } from './panels.ts';
+import { callExtras } from './parts.ts';
 import { hms } from '../../../shared/model/engine.ts';
 import type { Event } from '../../../shared/model/events.ts';
 import type { Diagram } from './diagram.ts';
@@ -53,32 +53,6 @@ export function install(app: App, diagram: Diagram) {
           waits ? (e.kind === 'meet' ? `等 ${o} 交會` : `讓 ${o}`) : `超越 ${o}`,
         );
       }),
-    );
-  });
-  runExtras.push((_, run) => {
-    if (!plain(run)) return null;
-    const { runs, of } = app.data.events(run.date),
-      own = of.get(key(run)) ?? [],
-      passed = own.filter((e) => e.kind === 'overtake' && runs[e.wait].key === run.key).length,
-      over = own.filter((e) => e.kind === 'overtake' && runs[e.go].key === run.key).length;
-    return h(
-      'p.note',
-      {},
-      passed || over
-        ? [passed ? `途中被超車 ${passed} 次` : '', over ? `超越 ${over} 班車` : ''].filter(Boolean).join('，')
-        : '途中沒有待避或越行',
-      h(
-        'button.link',
-        {
-          type: 'button',
-          style: 'margin-left:10px',
-          onclick: () => {
-            diagram.toggle(true);
-            diagram.axisFor(run);
-          },
-        },
-        '看運行圖',
-      ),
     );
   });
 }

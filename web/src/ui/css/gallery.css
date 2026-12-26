@@ -1,0 +1,218 @@
+/* 車輛圖鑑 */
+dialog.gallery {
+  width: min(1240px, calc(100vw - 32px));
+  height: min(860px, calc(100dvh - 32px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-panel);
+  background: var(--sheet);
+  color: var(--ink);
+}
+dialog.gallery[open] {
+  display: flex;
+  flex-direction: column;
+}
+.gallery header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0 4px 0 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.gallery-in {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 248px 1fr;
+}
+.sets {
+  overflow-y: auto;
+  padding-bottom: 16px;
+  border-right: 1px solid var(--rule);
+}
+.sets h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: 12px 20px 4px;
+  background: var(--sheet);
+  font-size: var(--t14);
+}
+.set {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 20px;
+  text-align: left;
+}
+.set canvas {
+  display: block;
+  margin-bottom: 4px;
+  border-bottom: 2px solid var(--edge);
+}
+.set:hover {
+  background: var(--hover);
+}
+.set[aria-pressed='true'] {
+  background: var(--hover);
+  box-shadow: inset 4px 0 var(--now);
+  font-weight: 600;
+}
+.set:focus-visible,
+.car:focus-visible {
+  outline-offset: -2px;
+}
+.show {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+.stage-box {
+  position: relative;
+  min-height: 0;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.stage:active {
+  cursor: grabbing;
+}
+.stage:focus-visible {
+  outline-offset: -3px;
+}
+.stage-box .tabs {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+}
+.stage-box .tabs button {
+  min-width: 56px;
+}
+.formation {
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-width: 1px 0;
+}
+.formation-in {
+  position: relative;
+  height: 60px;
+  margin: 8px 20px 4px;
+}
+.formation-in canvas {
+  display: block;
+}
+.car {
+  position: absolute;
+  top: -4px;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font: 600 var(--t14) / 1.4 var(--num);
+}
+.car:hover {
+  background: rgba(128, 146, 152, 0.14);
+}
+.car[aria-pressed='true'] {
+  border-color: var(--now);
+  color: var(--ink);
+}
+.set-info {
+  max-height: 200px;
+  overflow: auto;
+  padding: 12px 20px 16px;
+}
+.set-info h3 {
+  margin: 0 0 4px;
+  font-size: var(--t20);
+}
+.set-info p {
+  max-width: 70ch;
+  margin: 4px 0;
+}
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  dialog.gallery {
+    width: 100vw;
+    height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+}
+@media (max-width: 760px) and (min-height: 501px), (max-width: 560px) {
+  .gallery-in {
+    display: flex;
+    flex-direction: column;
+  }
+  .sets {
+    display: flex;
+    flex: none;
+    overflow-x: auto;
+    padding: 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .sets h3 {
+    display: none;
+  }
+  .set {
+    flex: none;
+    width: auto;
+    padding: 8px;
+    white-space: nowrap;
+  }
+  .set canvas {
+    max-width: 132px;
+    overflow: hidden;
+    object-fit: cover;
+    object-position: left;
+  }
+  .set[aria-pressed='true'] {
+    box-shadow: inset 0 -3px var(--now);
+  }
+  .show {
+    flex: 1;
+  }
+  .set-info {
+    max-height: 30vh;
+  }
+}
+@media (max-height: 500px) {
+  dialog.gallery {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  .gallery-in {
+    grid-template-columns: 192px 1fr;
+  }
+  .set canvas {
+    max-width: 152px;
+    object-fit: cover;
+    object-position: left;
+  }
+  .set-info {
+    max-height: 64px;
+    padding: 8px 20px;
+  }
+}

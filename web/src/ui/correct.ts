@@ -2,7 +2,7 @@
 import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
 import { candidates, trackAt, type Override, type Yard } from '../../../shared/model/yard.ts';
-import { callExtras, stationExtras } from './panels.ts';
+import { callExtras, stationExtras } from './parts.ts';
 import { getJson } from '../core/data.ts';
 import type { StationFile } from '../scene/zone.ts';
 

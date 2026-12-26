@@ -5,7 +5,7 @@ import { basis, type App } from '../../core/app.ts';
 import { kindInfo } from '../../core/data.ts';
 import { h } from '../../core/dom.ts';
 import { iconSvg } from '../../map/macro.ts';
-import { callExtras, special } from '../../ui/panels.ts';
+import { boardHead, callExtras, special } from '../../ui/parts.ts';
 import { Ways } from '../../core/ways.ts';
 import { facesOf, hasStaff } from '../platform.ts';
 import { boardOf } from './layout.ts';
@@ -109,7 +109,7 @@ export function platformPanel(app: App, edge: Edge, onside: (e: Edge) => void) {
         ? h(
             'table',
             {},
-            h('thead', {}, h('tr', {}, ...['時刻', '開往', '月台'].map((t) => h('th', { scope: 'col' }, t)))),
+            ...boardHead(),
             h(
               'tbody',
               {},
@@ -155,7 +155,7 @@ export function platformPanel(app: App, edge: Edge, onside: (e: Edge) => void) {
                     h(
                       'span.what',
                       {},
-                      iconSvg(run.kind, 13),
+                      iconSvg(run.kind, 14),
                       h('b.no', { style: `color:var(--k-${run.kind})` }, run.train.no),
                       h('span', {}, kindInfo.get(run.kind)!.name),
                       special(app, run),

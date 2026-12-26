@@ -1,0 +1,309 @@
+/* Riding inside: the map fills the window, a dark dashboard carries the figures, everything else steps aside. */
+.cab-on .nav,
+.cab-on .search,
+.cab-on .keys,
+.cab-on .panel,
+.cab-on .notices,
+.cab-on .dock,
+.cab-on .me {
+  display: none !important;
+}
+.cab-on {
+  --dock: 0px !important;
+}
+.cab-on #map {
+  touch-action: none;
+  cursor: grab;
+}
+.cab {
+  --face: #dfe8ea;
+  --dim: #a9bac0;
+  --line: #56707b;
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  bottom: calc(var(--bar) + 12px);
+  transform: translateX(-50%);
+  width: min(860px, calc(100vw - 24px));
+  display: grid;
+  grid-template-columns: 168px 1fr auto;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: rgba(13, 20, 24, 0.9);
+  color: var(--face);
+}
+.cab p {
+  margin: 0;
+}
+.cab-speed {
+  position: relative;
+  text-align: center;
+}
+.dial {
+  display: block;
+  width: 100%;
+}
+.dial line {
+  stroke: #8fa3ab;
+  stroke-width: 1.2;
+}
+.dial .big {
+  stroke: #e7eff1;
+  stroke-width: 2;
+}
+.dial text {
+  fill: #b7c6cb;
+  font: 600 var(--t12) var(--num);
+  text-anchor: middle;
+}
+.dial .needle {
+  fill: #ff6b5e;
+}
+.dial .hub {
+  fill: var(--face);
+}
+.cab-speed p {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--dim);
+  font-size: var(--t12);
+  white-space: nowrap;
+}
+.cab .kmh {
+  color: #fff;
+  font-size: var(--t28);
+  line-height: 1;
+}
+.cab .basis.estimate {
+  color: #e9c078;
+}
+.cab-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #b7c6cb;
+}
+.cab-title .no {
+  color: #fff;
+  font-size: var(--t20);
+}
+.cab-title svg {
+  padding: 1px;
+  border-radius: var(--r);
+  background: var(--face);
+}
+.cab-next {
+  color: #fff;
+  font-size: var(--t28);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.cab-next span {
+  margin-right: 12px;
+  color: var(--dim);
+  font-size: var(--t14);
+  font-weight: 400;
+}
+.cab-away {
+  font-size: var(--t16);
+  font-variant-numeric: tabular-nums;
+}
+.cab-then,
+.cab-keys p {
+  color: var(--dim);
+  font-size: var(--t12);
+}
+.cab-track {
+  height: 4px;
+  margin: 8px 0;
+  background: linear-gradient(to right, #7fd1ac var(--done, 0%), #3c4e56 var(--done, 0%));
+}
+.cab-state {
+  color: #7fd1ac;
+}
+.cab-state.bad {
+  color: #ffb15e;
+  font-weight: 600;
+}
+.cab-keys {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+.cab-keys button {
+  min-height: 44px;
+}
+.cab .primary {
+  border-color: var(--face);
+  background: var(--face);
+  color: #10191d;
+}
+.cab .cab-modes {
+  border-color: var(--line);
+}
+.cab .cab-modes button {
+  padding: 0 12px;
+  border-color: var(--line);
+  background: transparent;
+}
+.cab .cab-modes [aria-pressed='true'] {
+  background: var(--line);
+  color: #fff;
+  font-weight: 600;
+}
+.cab .cab-swap {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--face);
+}
+.cab-board canvas {
+  display: block;
+  width: 100%;
+  max-height: min(200px, 20vh);
+  object-fit: contain;
+  border-radius: var(--r);
+}
+.cab-board .note {
+  margin: 8px 0 0;
+  color: var(--dim);
+}
+.cab-board .note:empty {
+  display: none;
+}
+
+/* where the map comes from stays in sight, above the picture instead of behind the dashboard */
+.cab-on .maplibregl-ctrl-bottom-right {
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: auto;
+}
+
+/* At a passenger's window the display of the train takes the place of the dial. */
+.cab-window {
+  width: min(900px, calc(100vw - 24px));
+  grid-template-columns: 1fr 216px;
+  gap: 8px 20px;
+  padding: 12px;
+}
+.cab-window .cab-speed,
+.cab-window .cab-track,
+.cab-window .cab-then,
+.cab-window .cab-keys p {
+  display: none;
+}
+.cab-window .cab-info {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 16px;
+  min-width: 0;
+}
+.cab-window .cab-title {
+  align-self: center;
+}
+.cab-window .cab-next {
+  font-size: var(--t20);
+}
+.cab-window .cab-next span {
+  margin-right: 8px;
+}
+.cab-window .cab-keys {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  grid-template-columns: 1fr 1fr;
+  align-content: center;
+}
+.cab-window .cab-modes {
+  grid-column: 1 / -1;
+}
+.cab-window .cab-keys button {
+  padding: 0 8px;
+}
+
+@media (max-width: 760px) {
+  .cab {
+    grid-template-columns: 104px 1fr;
+    gap: 8px 16px;
+    padding: 12px;
+  }
+  .cab-keys {
+    grid-column: 1 / -1;
+    grid-template-columns: 1.7fr 1fr;
+  }
+  .cab-keys p,
+  .cab-then,
+  .cab-speed p span {
+    display: none;
+  }
+  .cab-next {
+    font-size: var(--t20);
+  }
+  .cab-next span {
+    margin-right: 8px;
+  }
+  .cab-window {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .cab-window .cab-keys {
+    grid-column: 1;
+    grid-row: auto;
+    grid-template-columns: 1.7fr 1fr 1fr;
+  }
+  .cab-window .cab-modes {
+    grid-column: auto;
+  }
+  .cab .cab-keys button {
+    padding: 0 4px;
+  }
+}
+/* a phone held upright: the row with the time stands below the dashboard */
+@media (max-width: 560px), (max-width: 760px) and (min-height: 501px) {
+  .cab {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 500px) {
+  .cab {
+    grid-template-columns: 96px 1fr auto;
+    gap: 16px;
+    padding: 8px 12px;
+  }
+  .cab-then,
+  .cab-keys p,
+  .cab-speed p span {
+    display: none;
+  }
+  .cab-keys {
+    grid-column: auto;
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .cab-next {
+    font-size: var(--t20);
+  }
+  .cab-track {
+    margin: 4px 0;
+  }
+  .cab-window {
+    grid-template-columns: 1fr 200px;
+    gap: 4px 16px;
+  }
+  .cab-window .cab-keys {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    grid-template-columns: 1fr 1fr;
+  }
+  .cab-window .cab-modes {
+    grid-column: 1 / -1;
+  }
+}

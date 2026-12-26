@@ -67,7 +67,7 @@ export class Here {
   /** Lies over the map and lets every tap through. */
   el = h('div.me', { hidden: true }, this.dot);
   button = h(
-    'button.locate',
+    'button.key.locate',
     { type: 'button', onclick: () => this.press() },
     svg(
       '',

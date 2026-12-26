@@ -1,7 +1,7 @@
 // Shared application state handed to every panel and view.
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { Clock } from './clock.ts';
-import type { Data, Kind, Run } from './data.ts';
+import type { Active, Data, Kind, Run } from './data.ts';
 import type { LiveState } from '../live/live.ts';
 import type { Micro } from '../scene/micro.ts';
 import type { LiveControl } from '../live/control.ts';
@@ -10,6 +10,7 @@ import type { Relief } from '../map/relief.ts';
 import type { Sky } from '../map/sky.ts';
 import type { Crossing } from '../../../shared/crossing.ts';
 import type { Edge } from '../scene/station/panel.ts';
+import type { Diagram } from '../ui/diagram.ts';
 
 export interface App {
   data: Data;
@@ -25,11 +26,15 @@ export interface App {
   sky: Sky;
   /** Hills and houses of the base map. */
   relief: Relief;
+  /** 運行圖. */
+  diagram: Diagram;
   /** Old timetable drawn half transparent beside the current one; only valid while the clock shows `date`. */
   ghost: { date: string; runs: Run[] } | null;
   selected: string | null;
   follow: boolean;
   hidden: Set<Kind>;
+  /** The trains on the map right now. */
+  active(): Active[];
   /** `near` follows the train from close by, at its front. */
   selectRun(r: Run | null, opts?: { fly?: boolean; near?: boolean; panel?: boolean }): void;
   selectStation(code: string, opts?: { fly?: boolean }): void;
@@ -42,7 +47,8 @@ export interface App {
   open(
     title: string | (Node | string)[],
     body: HTMLElement,
-    opts?: { wide?: boolean; id?: string; onclose?: () => void; tick?: () => void },
+    /** `keys` stand at the head of the page, before the one that closes it. */
+    opts?: { id?: string; onclose?: () => void; tick?: () => void; keys?: Node[] },
   ): void;
   close(): void;
   /** While a station is being chosen in a form, a tap on the map answers it. */

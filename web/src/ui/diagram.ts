@@ -1,6 +1,8 @@
 // The working diagram (運行圖): time runs to the right, distance runs down. It shares the clock and the selection with the map.
 import { pal } from '../core/theme.ts';
 import { h } from '../core/dom.ts';
+import { isPhone } from '../core/frame.ts';
+import { headKey } from './parts.ts';
 import type { App } from '../core/app.ts';
 import { kindInfo, type Active, type Run } from '../core/data.ts';
 import { msOf, shift, shortDate } from '../core/clock.ts';
@@ -119,7 +121,6 @@ export class Diagram {
   private ghosts: Piece[] = [];
   private drawn = '';
   private dirty = true;
-  onchange: () => void = () => undefined;
   constructor(app: App) {
     this.app = app;
     this.axes = axesOf(app);
@@ -141,7 +142,7 @@ export class Diagram {
       '跟著時間',
     );
     this.big = h(
-      'button.second',
+      'button.second.big-key',
       {
         type: 'button',
         'aria-pressed': 'false',
@@ -195,7 +196,7 @@ export class Diagram {
         this.followBtn,
         this.note,
         this.big,
-        h('button.close', { type: 'button', 'aria-label': '關閉運行圖', onclick: () => this.toggle(false) }, '×'),
+        headKey('button.close', 'close', '關閉運行圖', () => this.toggle(false)),
       ),
       h('div.paper', {}, this.base, this.top, this.tip),
     );
@@ -220,7 +221,6 @@ export class Diagram {
         this.show(a.run.train.calls[a.where.kind === 'run' ? a.where.from : a.where.at].c);
       }
     }
-    this.onchange();
   }
   setAxis(id: string, keep = false) {
     const a = this.axes.find((x) => x.id === id);
@@ -229,7 +229,6 @@ export class Diagram {
     this.select.value = id;
     this.date = '';
     this.fit();
-    this.onchange();
   }
   /** Opens on the part of the line the map is showing, at a scale where train numbers are readable. With the whole island in view its middle means nothing, so the line stays. */
   private near() {
@@ -896,7 +895,7 @@ export class Diagram {
     }
     const { run, add } = hit.p,
       now = app.clock.sec - add,
-      small = innerWidth <= 760,
+      small = isPhone(),
       again = app.selected === run.key;
     if (now < run.train.start || now > run.train.end)
       app.clock.set(

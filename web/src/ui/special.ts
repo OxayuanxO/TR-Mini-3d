@@ -5,7 +5,7 @@ import { basis, type App } from '../core/app.ts';
 import type { Run } from '../core/data.ts';
 import { iconSvg, STAR } from '../map/macro.ts';
 import { dateOf, msOf, shift, shortDate } from '../core/clock.ts';
-import { noticePanel } from '../live/notices.ts';
+import { noticePanel } from '../live/noticepanel.ts';
 import { stateOf, stateTag } from './status.ts';
 import { comparePanel, describe, route } from './compare.ts';
 import type { Diagram } from './diagram.ts';

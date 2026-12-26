@@ -1,8 +1,9 @@
 // On a phone the panel is a sheet that can be dragged by its heading: low to see the map, half, or nearly full.
+import { barHeight, isPhone } from '../core/frame.ts';
+
 export function makeSheet(panel: HTMLElement) {
-  const phone = matchMedia('(max-width: 760px)'),
-    room = () => innerHeight - parseFloat(getComputedStyle(document.body).getPropertyValue('--bar')) - 8,
-    stops = () => [148, Math.round(innerHeight * 0.46), room()];
+  const room = () => innerHeight - barHeight() - 8,
+    stops = () => [148, Math.round(innerHeight * 0.44), room()];
   let level = 1,
     from = 0,
     base = 0,
@@ -20,7 +21,7 @@ export function makeSheet(panel: HTMLElement) {
   };
   panel.addEventListener('pointerdown', (e) => {
     const head = (e.target as HTMLElement).closest('header');
-    if (!phone.matches || !head || head.parentElement !== panel || (e.target as HTMLElement).closest('button')) return;
+    if (!isPhone() || !head || head.parentElement !== panel || (e.target as HTMLElement).closest('button')) return;
     drag = true;
     from = at = e.clientY;
     base = panel.offsetHeight;
@@ -50,10 +51,7 @@ export function makeSheet(panel: HTMLElement) {
   panel.addEventListener('pointercancel', end);
   // typing needs the space: the keyboard covers the lower half
   panel.addEventListener('focusin', (e) => {
-    if (
-      phone.matches &&
-      (e.target as HTMLElement).matches('input[type=text], input[type=search], input[type=password]')
-    )
+    if (isPhone() && (e.target as HTMLElement).matches('input[type=text], input[type=search], input[type=password]'))
       set(2);
   });
   addEventListener('resize', apply);

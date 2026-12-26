@@ -1,0 +1,117 @@
+/* Colours, six sizes of type, two radii. Everything else takes its values from here; tools/check-style.ts makes sure of it. */
+:root {
+  --paper: #eaf0ef;
+  --sheet: #f8fbfa;
+  --field: #fff;
+  --ink: #14242c;
+  --muted: #54666e;
+  --rule: #c3d0d2;
+  --grid: #dde6e6;
+  --edge: #93a6ac;
+  --on: #fff;
+  --hover: #e4eef6;
+  --blue: #1c63ad;
+  --blue-ink: #17548f;
+  --now: #b4122f;
+  --alert: #fbe9ec;
+  --heavy: #a34400;
+  --ok: #0b7a55;
+  --man: #0b7a55;
+  --est: #8a5a00;
+  --est-edge: #b98a2e;
+  --warm: #fdf1d8;
+  --warm-ink: #6b4700;
+  --dot: #0f6fe0;
+  --south: #27a055;
+  --north: #3f86dd;
+  --shade: rgba(20, 36, 44, 0.45);
+  color-scheme: light;
+
+  --num: 'Barlow Semi Condensed', 'Arial Narrow', sans-serif;
+  --text: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC', system-ui, sans-serif;
+
+  --t12: 12px;
+  --t14: 14px;
+  --t16: 16px;
+  --t20: 20px;
+  --t28: 28px;
+  --t34: 34px;
+
+  --r: 4px;
+  --r-panel: 12px;
+
+  /* the least height of anything one can press: a mouse needs less than a finger */
+  --tap: 36px;
+}
+/* Dark: its own steps, not an automatic flip. Chosen with the look button; "auto" follows the system. */
+:root[data-theme='dark'] {
+  --paper: #0f1a1f;
+  --sheet: #16242b;
+  --field: #0f1a1f;
+  --ink: #dce7e9;
+  --muted: #98abb2;
+  --rule: #34474f;
+  --grid: #23343b;
+  --edge: #4d636c;
+  --on: #0f1a1f;
+  --hover: #213744;
+  --blue: #7fb2ea;
+  --blue-ink: #a9cdf4;
+  --now: #ff7b8c;
+  --alert: #3a1d24;
+  --heavy: #f09a5a;
+  --ok: #5cc79c;
+  --man: #5cc79c;
+  --est: #e0b35c;
+  --est-edge: #a8843d;
+  --warm: #3a2e14;
+  --warm-ink: #f0cd85;
+  --dot: #5aa8ff;
+  --shade: rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+/* How the page is divided. The two long lists of conditions below are the same everywhere: a phone held upright, and a phone on its side. */
+body {
+  --rail: 76px;
+  --col: 0px;
+  --bar: 56px;
+  --dock: 0px;
+  --gap: 12px;
+  --side: calc(var(--rail) + var(--col));
+}
+body.has-panel {
+  --col: 372px;
+}
+body.cab-on {
+  --rail: 0px;
+  --col: 0px;
+}
+@media (pointer: coarse) {
+  :root {
+    --tap: 44px;
+  }
+}
+@media (max-width: 560px), (max-width: 760px) and (min-height: 501px) {
+  :root {
+    --tap: 44px;
+  }
+  body,
+  body.has-panel {
+    --rail: 0px;
+    --col: 0px;
+    --bar: calc(64px + env(safe-area-inset-bottom));
+  }
+  body.cab-on {
+    --bar: 0px;
+  }
+}
+@media (min-width: 561px) and (max-height: 500px) {
+  body {
+    --rail: calc(60px + env(safe-area-inset-left));
+    --bar: 48px;
+    --gap: 8px;
+  }
+  body.has-panel {
+    --col: min(340px, 48vw);
+  }
+}

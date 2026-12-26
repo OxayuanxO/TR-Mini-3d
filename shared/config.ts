@@ -31,6 +31,9 @@ export const ZOOM = {
   load: 13,
   /** Trains stand on their own tracks instead of being icons on the line. */
   near: 14,
+  /** A level crossing, and a platform, are wide enough to be meant by a tap. */
+  gate: 15.5,
+  edge: 16,
   /** Houses. */
   houses: 14.6,
   /** Station tracks with their platforms. */

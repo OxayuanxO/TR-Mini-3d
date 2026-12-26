@@ -1,0 +1,377 @@
+/* The page of one train: what it does now, then three parts. */
+.now {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+}
+.now p {
+  margin: 0;
+}
+.now > div:first-child {
+  display: grid;
+  justify-items: start;
+}
+.now-what {
+  color: var(--muted);
+  line-height: 1.4;
+}
+.now-name {
+  max-width: 100%;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: var(--t28);
+  font-weight: 700;
+  line-height: 36px;
+}
+.now-name:hover {
+  color: var(--blue);
+}
+.now-off {
+  font-size: var(--t28);
+  line-height: 36px;
+  color: var(--now);
+}
+.now-time {
+  align-self: end;
+  text-align: right;
+  white-space: nowrap;
+  line-height: 36px;
+}
+.now-time .no {
+  font-size: var(--t28);
+}
+.now-time del {
+  margin-right: 8px;
+  color: var(--muted);
+  font: 500 var(--t16) var(--num);
+}
+.now-time .open {
+  color: var(--heavy);
+  font-size: var(--t16);
+}
+.now-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.now-plat {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 32px;
+}
+.now-plat .basis {
+  border: 0;
+  padding: 0;
+}
+.now-plat .plat {
+  font-size: var(--t16);
+  line-height: 28px;
+}
+/* where it is between two stops, drawn as on the line's own diagram */
+.now-track {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 4px;
+  margin: 8px 6px 4px;
+  background: linear-gradient(to right, var(--now) var(--done, 0%), var(--rule) var(--done, 0%));
+}
+.now-track::before,
+.now-track::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--now);
+  border-radius: 50%;
+  background: var(--sheet);
+}
+.now-track::before {
+  left: -6px;
+  background: var(--now);
+}
+.now-track::after {
+  right: -6px;
+  border-color: var(--edge);
+}
+.now-waits,
+.now-why {
+  grid-column: 1 / -1;
+}
+.now-waits p {
+  margin-top: 8px;
+  padding: 4px 12px;
+  border-radius: var(--r);
+  background: var(--warm);
+  color: var(--warm-ink);
+}
+.now-waits .link,
+.now-waits .basis {
+  color: inherit;
+}
+.now-waits .link {
+  font-weight: 600;
+}
+.now-why {
+  margin-top: 8px;
+  color: var(--muted);
+}
+.now-why .alarm {
+  display: block;
+  color: var(--heavy);
+  font-weight: 600;
+}
+.now-why .link {
+  margin-left: 8px;
+}
+.train .actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 8px 0;
+}
+.train .actions button {
+  padding: 0 4px;
+}
+
+/* the stops: two times, the line with its stations, the name, the platform */
+.calls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.calls-head,
+.calls li {
+  display: grid;
+  grid-template-columns: 44px 40px 16px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: center;
+}
+.calls-head {
+  padding: 8px 0 0;
+  font-size: var(--t12);
+  color: var(--muted);
+}
+.calls li {
+  position: relative;
+  min-height: 44px;
+  border-bottom: 1px solid var(--grid);
+}
+.calls .t {
+  font-size: var(--t20);
+  line-height: 1.1;
+}
+.calls .t + .t {
+  color: var(--muted);
+  font-size: var(--t16);
+  font-weight: 500;
+}
+.calls .t.only {
+  grid-column: 1 / 3;
+}
+.calls del,
+.calls .t-was {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t12);
+  font-weight: 500;
+}
+.calls ins {
+  display: block;
+  color: var(--heavy);
+  text-decoration: none;
+}
+.calls .t-open {
+  display: block;
+  color: var(--heavy);
+  font: 600 var(--t14) var(--text);
+}
+.calls .line-mark {
+  position: relative;
+  align-self: stretch;
+}
+.calls .line-mark::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: -1px;
+  width: 2px;
+  background: var(--ink);
+}
+.calls li:first-child .line-mark::before {
+  top: 50%;
+}
+.calls li:last-child .line-mark::before {
+  bottom: 50%;
+}
+.calls .line-mark::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--sheet);
+}
+.calls .name {
+  align-self: stretch;
+  min-height: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: var(--t16);
+}
+.calls .name:hover {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.calls .name small {
+  margin-left: 8px;
+  color: var(--now);
+  font-weight: 600;
+}
+.calls .pass {
+  min-height: 32px;
+  color: var(--est);
+}
+.calls .pass .t,
+.calls .pass .name {
+  min-height: 0;
+  color: inherit;
+  font-size: var(--t14);
+}
+.calls .pass .line-mark::after {
+  left: 5px;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border: 0;
+  background: var(--ink);
+}
+.calls .past {
+  opacity: 0.5;
+}
+.calls .cut {
+  opacity: 0.6;
+}
+.calls .cut .name,
+.calls .cut .t {
+  text-decoration: line-through;
+}
+.calls .here .line-mark::after {
+  border-color: var(--now);
+  background: var(--now);
+}
+.calls .here .name {
+  font-weight: 700;
+}
+.calls .here-mark {
+  grid-template-columns: 92px 16px minmax(0, 1fr);
+  min-height: 36px;
+  color: var(--now);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.calls .here-mark .line-mark {
+  grid-column: 2;
+}
+.calls .here-mark .line-mark::after {
+  border-color: var(--now);
+  border-radius: var(--r);
+  background: var(--now);
+}
+.calls .here-mark p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  padding: 4px 0;
+}
+.calls.folded .past:not(.last) {
+  display: none;
+}
+.fold {
+  width: 100%;
+  min-height: var(--tap);
+  text-align: left;
+}
+.train .foot {
+  margin-top: 12px;
+}
+.pay-line b {
+  color: var(--ink);
+}
+
+/* 車輛與編組 */
+.stock {
+  padding-top: 12px;
+}
+.stock p {
+  margin: 4px 0;
+}
+.stock-art {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  overflow: hidden;
+  border-bottom: 2px solid var(--edge);
+}
+.stock-art canvas {
+  display: block;
+}
+.change-stock summary {
+  color: var(--blue);
+}
+.change-stock select {
+  width: 100%;
+}
+
+/* 運轉 */
+.facts {
+  margin: 8px 0 0;
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--grid);
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+}
+.yield-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.yield-list button {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  border-bottom: 1px solid var(--grid);
+}
+.yield-list button:hover {
+  background: var(--hover);
+}
+.yield-list .t {
+  font-size: var(--t16);
+}

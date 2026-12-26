@@ -1,7 +1,6 @@
 import {
   Map as MapLibre,
   AttributionControl,
-  NavigationControl,
   setWorkerUrl,
   type GeoJSONSource,
   type StyleSpecification,
@@ -9,6 +8,7 @@ import {
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Net } from '../../../shared/model/engine.ts';
+import { isPhone, side } from '../core/frame.ts';
 import { houseColour, tall } from './relief.ts';
 import { ground, pal, scene } from '../core/theme.ts';
 import coast from '../../../data/coast.json';
@@ -153,7 +153,9 @@ export const ISLAND: [[number, number], [number, number]] = [
     [122.2, 25.35],
   ],
   islandFit = () => ({
-    padding: { top: innerWidth <= 760 ? 116 : 34, bottom: innerWidth <= 760 ? 96 : 62, left: 12, right: 12 },
+    padding: isPhone()
+      ? { top: 84, bottom: 84, left: 16, right: 64 }
+      : { top: 24, bottom: 24, left: side(false) + 24, right: 64 },
   });
 export function createMap(
   net: Net,
@@ -174,8 +176,10 @@ export function createMap(
     },
     ...(camera ?? { bounds: ISLAND, fitBoundsOptions: islandFit() }),
   });
-  map.addControl(new AttributionControl({ compact: true, customAttribution: '臺鐵開放資料' }), 'top-right');
-  map.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
+  map.addControl(
+    new AttributionControl({ compact: true, customAttribution: '臺鐵開放資料，本站非臺鐵官方' }),
+    'bottom-right',
+  );
   // the rough outline steps back once there are tiles, and returns where they fail to come
   let bare = false;
   map.on('error', (e) => {
@@ -195,8 +199,7 @@ export function createMap(
     }
   });
   map.on('load', () => {
-    if (innerWidth <= 760)
-      document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+    if (isPhone()) document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     const line = (single: boolean) => ({
       type: 'FeatureCollection' as const,
       features: net.data.sections

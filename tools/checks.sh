@@ -26,5 +26,5 @@ long="tests/model/lines.ts tests/scene/tunnel.ts tests/scene/seams.ts tests/scen
     echo "${n/\//-} node $t"
   done
   printf '%s\n' "types-pipeline npx tsc --noEmit -p pipeline" "types-web npx tsc --noEmit -p web" \
-    "types-tools npx tsc --noEmit -p tools" "types-worker bash tools/types-worker.sh" "secrets node pipeline/src/check-secrets.ts" "format npx prettier --check **/*.{ts,mjs,css,js} --log-level warn"
+    "types-tools npx tsc --noEmit -p tools" "types-worker bash tools/types-worker.sh" "secrets node pipeline/src/check-secrets.ts" "style node tools/check-style.ts" "format npx prettier --check **/*.{ts,mjs,css,js} --log-level warn"
 } | xargs -P "${2:-$(nproc)}" -I{} bash -c 'run {}' && echo 全部通過

@@ -3,6 +3,8 @@ import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import { choice, onTheme, setTheme, type Choice } from '../core/theme.ts';
 import { POWER_NOTE, POWERS, power, setPower, type Power } from '../core/power.ts';
+import { icon } from './icons.ts';
+import { popup } from './parts.ts';
 import { hms } from '../../../shared/model/engine.ts';
 
 const group = <T extends string>(label: string, list: [T, string][], now: () => T, pick: (v: T) => void) => {
@@ -28,17 +30,8 @@ const group = <T extends string>(label: string, list: [T, string][], now: () => 
 };
 export function lookMenu(app: App): HTMLElement {
   const sun = h('p.note'),
-    button = h(
-      'button.theme',
-      {
-        type: 'button',
-        title: '外觀',
-        'aria-label': '外觀',
-        'aria-expanded': 'false',
-        onclick: () => show(!!box.hidden),
-      },
-      '◐',
-    );
+    key = h('button.key', { type: 'button', title: '外觀', 'aria-label': '外觀' }, icon('look')),
+    box = h('div.pop', { role: 'group', 'aria-label': '外觀' });
   const theme = group<Choice>(
       '介面',
       [
@@ -72,33 +65,17 @@ export function lookMenu(app: App): HTMLElement {
       setPower(v);
       cost.textContent = POWER_NOTE[v];
     });
-  const box = h('div.look-menu', { hidden: true }, theme.el, day.el, town.el, sun, pace.el, cost),
-    show = (on: boolean) => {
-      box.hidden = !on;
-      button.setAttribute('aria-expanded', String(on));
-      if (on) {
-        theme.sync();
-        day.sync();
-        town.sync();
-        pace.sync();
-        cost.textContent = POWER_NOTE[power()];
-        const t = app.sky.today();
-        sun.textContent = `時間軸上這天，地圖中央 ${hms(t.rise)} 日出，${hms(t.set)} 日落。`;
-      }
-    };
+  box.append(theme.el, day.el, town.el, sun, pace.el, cost);
   onTheme(() => theme.sync());
-  addEventListener('pointerdown', (e) => {
-    if (!box.hidden && !(e.target as HTMLElement).closest?.('.look')) show(false);
-  });
-  addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key === 'Escape' && !box.hidden) {
-        show(false);
-        e.stopImmediatePropagation();
-      }
+  return popup(
+    key,
+    box,
+    () => {
+      for (const x of [theme, day, town, pace]) x.sync();
+      cost.textContent = POWER_NOTE[power()];
+      const t = app.sky.today();
+      sun.textContent = `時間軸上這天，地圖中央 ${hms(t.rise)} 日出，${hms(t.set)} 日落。`;
     },
-    true,
-  );
-  return h('div.look', {}, button, box);
+    'div.hold.look',
+  ).el;
 }

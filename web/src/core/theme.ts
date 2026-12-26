@@ -1,4 +1,4 @@
-// Light and dark themes. CSS takes its colours from variables (style.css); canvases and the map take them from here.
+// Light and dark themes. CSS takes its colours from variables (ui/css/tokens.css); canvases and the map take them from here.
 // Dark is its own set of steps, not an inverted light theme. Train colours were checked against the dark map for contrast
 // (all at least 5:1) and for telling them apart, also with colour blindness; each kind also keeps its own icon and line dash.
 import { KINDS } from './data.ts';

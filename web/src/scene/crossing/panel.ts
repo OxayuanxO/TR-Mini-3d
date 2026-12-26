@@ -221,7 +221,7 @@ export function crossingPanel(app: App, c: Crossing) {
   const body = h(
     'div.crossing',
     {},
-    h('section.now', { 'aria-label': '下次放下' }, h('div.now-main', {}, what, big), sub, held),
+    h('section.now.gate', { 'aria-label': '下次放下' }, h('div', {}, what, big), sub, held),
     h(
       'p.route',
       {},
