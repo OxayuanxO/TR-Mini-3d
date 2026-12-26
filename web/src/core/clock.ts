@@ -1,4 +1,5 @@
 // Simulated time. `ms` is an epoch value; service dates and seconds are always Taiwan time (UTC+8, no daylight saving).
+import { nowMs } from './now.ts';
 const TZ = 8 * 3600e3,
   DAY = 864e5;
 const days = new Map<number, string>(); // asked for every train in every frame
@@ -31,7 +32,7 @@ export const shortDate = (d: string) =>
   `${+d.slice(4, 6)}/${+d.slice(6, 8)}（${'日一二三四五六'[new Date(msOf(d, 43200)).getUTCDay()]}）`;
 
 export class Clock {
-  ms = Date.now();
+  ms = nowMs();
   speed = 1;
   playing = true;
   /** True while showing the present moment at normal speed; only then do live delays apply. */
@@ -47,7 +48,7 @@ export class Clock {
     // The wall clock is read a few milliseconds sooner or later in each frame, and trains would advance by fits and starts. So time runs
     // on from picture to picture and only leans towards the wall clock.
     if (this.live) {
-      const off = Date.now() - this.ms - dt;
+      const off = nowMs() - this.ms - dt;
       this.ms += dt + (Math.abs(off) > 250 ? off : off * Math.min(1, dt / 2000));
     } else if (this.playing) this.ms += dt * this.speed;
   }
@@ -63,7 +64,7 @@ export class Clock {
     this.subs.forEach((f) => f());
   }
   now() {
-    this.ms = Date.now();
+    this.ms = nowMs();
     this.live = true;
     this.speed = 1;
     this.playing = true;

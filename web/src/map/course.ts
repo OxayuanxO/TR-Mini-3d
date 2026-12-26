@@ -97,7 +97,7 @@ export class CourseLine {
       )),
       { calls } = run.train,
       zoom = app.map.getZoom();
-    const late = app.control.lateMinutes(run),
+    const late = `${app.control.lateMinutes(run)}/${app.control.lateAt(run, calls.length - 1)}`,
       wait = app.control.openAt(run, calls.length - 1),
       open = !wait ? Infinity : wait === '前方不通' ? app.control.incidents.meet(run)!.i0 : c.at;
     // the stop it has just left is done with; standing at one, the next is the one after
@@ -115,7 +115,7 @@ export class CourseLine {
         const off = i > c.last || i < c.first || (c.last === 0 && i === 0),
           first = i === c.first;
         this.marks!.set(s.c, {
-          text: off ? '停駛' : i <= open ? hms((first ? s.dep : s.arr) + late * 60) : '時間未定',
+          text: off ? '停駛' : i <= open ? hms((first ? s.dep : s.arr) + app.control.lateAt(run, i)) : '時間未定',
           end: i === c.last && !off,
           off,
           next: i === next && !off,

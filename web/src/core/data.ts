@@ -1,3 +1,4 @@
+import { nowMs } from './now.ts';
 import {
   Net,
   makeTrain,
@@ -8,6 +9,7 @@ import {
   type Where,
 } from '../../../shared/model/engine.ts';
 import { applyPlan } from '../../../shared/model/dispatch.ts';
+import type { Floors } from '../../../shared/model/slack.ts';
 import { unpack, type Version } from '../../../shared/ttpack.ts';
 import { events, type Event } from '../../../shared/model/events.ts';
 import { listed, turns, type Turns } from '../../../shared/model/turns.ts';
@@ -75,6 +77,7 @@ export class Data {
   lent = new Map<string, string>();
   /** Which train set every run is drawn with. */
   rolling!: Rolling;
+  /** The quickest timetabled runs and shortest stands of each kind of train: what a late one can win back. */ floors!: Floors;
   /** Tracks and platforms of every station, as mapped and after hand corrections. */
   rawYards!: Record<string, Yard>;
   yards!: Record<string, Yard>;
@@ -86,8 +89,8 @@ export class Data {
   learned: () => boolean = () => false;
   /** Live platform of a call, when the board has one. */
   livePlatform: (run: Run, i: number) => string | null = () => null;
-  /** Delay per train for choosing tracks; `liveOn` says whether the clock shows the present. */
-  liveShift: ((r: Run) => number) | null = null;
+  /** Seconds late of a train when it gets to call `i`, for choosing tracks; `liveOn` says whether the clock shows the present. */
+  liveShift: ((r: Run, i: number) => number) | null = null;
   liveOn = false;
   /** Trains a current notice says do not run: left off the map, the 3D view and the counts. */
   skip: ((r: Run) => boolean) | null = null;
@@ -96,29 +99,32 @@ export class Data {
   /** Where trains run on the other direction's track, and which trains do not (see Zones.turned). */ turned:
     (() => Set<string>) | null = null;
   keeps: ((c: Run['train']['calls']) => boolean) | null = null;
-  /** How fast a train is drawn against its timetable, and how solid. */
-  rate: ((r: Run) => number) | null = null;
+  /** m/s a train is drawn at, where that is not what its timetable makes it; and how solid it is drawn. */
+  speed: ((r: Run) => number | undefined) | null = null;
   solid: ((r: Run) => number) | null = null;
+  /** Whether something keeps a train where it stands. */ kept: ((r: Run) => boolean) | null = null;
   private liveTracks: Map<string, Assigned> | null = null;
   private assigned = new Map<string, Map<string, Assigned>>();
   private trains = new Map<number, Train | null>();
   private days = new Map<string, Run[]>();
   async load() {
-    const [yards, shipped, net, tt, types, forms] = await Promise.all([
+    const [yards, shipped, net, tt, types, forms, floors] = await Promise.all([
       getJson<Record<string, Yard>>('yard.json'),
       getJson<Record<string, Override>>('overrides.json'),
       getJson<Network>('network.json'),
       getJson<Parameters<typeof unpack<Status>>[0]>('timetable.json').then(unpack),
       getJson<{ types: Data['types'] }>('train-types.json'),
       getJson<ConstructorParameters<typeof Rolling>[1]>('formations.json'),
+      getJson<Floors>('floors.json'),
     ]);
     this.net = new Net(net);
+    this.floors = floors;
     this.status = tt.status;
     this.patterns = tt.patterns;
     this.versions = tt.days;
     this.types = types.types;
     this.dates = Object.keys(tt.days).sort();
-    this.lend(dateOf(Date.now()));
+    this.lend(dateOf(nowMs()));
     this.rolling = new Rolling(this, forms);
     this.duty = [forms.tones, forms.duties];
     this.rawYards = yards;
@@ -204,7 +210,7 @@ export class Data {
   }
   /** Re-plans today's tracks around late trains, changing as little as possible: from a quarter of an hour ago to an hour and a half from now, further ahead the timetable is as good a guess. */
   refreshLive() {
-    const today = dateOf(Date.now()),
+    const today = dateOf(nowMs()),
       shiftOf = this.liveShift;
     if (!shiftOf || !this.has(today)) {
       this.liveTracks = null;
@@ -213,13 +219,14 @@ export class Data {
     const runs = this.day(today),
       was = this.liveTracks,
       late = runs.map((r) => {
-        const d = shiftOf(r);
-        return d
-          ? { ...r.train, calls: r.train.calls.map((c) => ({ ...c, arr: c.arr + d, dep: c.dep + d })) }
+        const calls = r.train.calls,
+          d = calls.map((_, i) => shiftOf(r, i));
+        return d.some((x) => x)
+          ? { ...r.train, calls: calls.map((c, i) => ({ ...c, arr: c.arr + d[i], dep: c.dep + d[i] })) }
           : r.train;
       }),
       index = new Map(late.map((t, i) => [t, i]));
-    const now = secOf(Date.now()),
+    const now = secOf(nowMs()),
       plan = runs.map((r) => this.tracks(r, true));
     const got = assign(
       this.yards,
@@ -389,7 +396,7 @@ export class Data {
         if (t < run.train.start - 60 || t > run.train.end + 60) continue;
         const where = locate(run.train, t);
         if (!where) continue;
-        if (where.kind === 'run') where.speed *= this.rate?.(run) ?? 1; // as fast as it is drawn
+        if (where.kind === 'run') where.speed = this.speed?.(run) ?? where.speed; // as fast as it is drawn
         out.push({ run, where, t, delay, dim: this.dim?.(run) || undefined, solid: this.solid?.(run) });
       }
     return out;

@@ -1,4 +1,5 @@
 // Special trains: which runs are tourist, chartered or extra trains, how the map marks them, and the list for the day.
+import { nowMs } from '../core/now.ts';
 import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
 import type { Run } from '../core/data.ts';
@@ -236,7 +237,7 @@ function changes(
 ): (Node | string)[] {
   const { data } = app,
     v = data.versions[date],
-    live = date === dateOf(Date.now()) ? app.control.current() : [];
+    live = date === dateOf(nowMs()) ? app.control.current() : [];
   const row = (x: Special, gone = false) => {
     const r = gone ? undefined : data.find(date, x.no),
       k = data.kind(x.plain.cls),

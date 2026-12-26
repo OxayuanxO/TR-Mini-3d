@@ -18,7 +18,7 @@ run() {
 export -f run
 export L
 # the longest first, so that none of them is left running alone at the end
-long="tests/scene/tunnel.ts tests/scene/seams.ts tests/scene/rails.ts tests/scene/decks.ts tests/scene/ride.ts tests/scene/stations.ts"
+long="tests/model/lines.ts tests/scene/tunnel.ts tests/scene/seams.ts tests/scene/rails.ts tests/scene/decks.ts tests/scene/ride.ts tests/scene/stations.ts"
 {
   for t in $long $(ls tests/*/*.ts | grep -vxF "$(tr ' ' '\n' <<<"$long")"); do
     n=${t#tests/}

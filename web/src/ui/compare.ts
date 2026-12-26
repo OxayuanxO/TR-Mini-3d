@@ -1,4 +1,5 @@
 // 改點比較: what differs between the timetables of two days, always taken from the newest archive, as a list, on the map and on the diagram.
+import { nowMs } from '../core/now.ts';
 import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import type { Run } from '../core/data.ts';
@@ -219,7 +220,7 @@ export function comparePanel(app: App, diagram: Diagram, from?: string, to?: str
         : [h('b', {}, shortDate(B)), '和', h('b', {}, shortDate(A)), '的時刻完全相同。']),
     );
     // ready-made questions: the next big changes first
-    const word = today === dateOf(Date.now()) ? '今天' : shortDate(today),
+    const word = today === dateOf(nowMs()) ? '今天' : shortDate(today),
       near: [string, string, string][] = [
         ...moves.map((m): [string, string, string] => [`${shortDate(m.to)}改 ${m.n} 班`, m.from, m.to]),
         [`${word}和明天`, today, shift(today, 1)],

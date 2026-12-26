@@ -4,7 +4,7 @@ import type { Clock } from './clock.ts';
 import type { Data, Kind, Run } from './data.ts';
 import type { LiveSource, LiveState } from '../live/live.ts';
 import type { Micro } from '../scene/micro.ts';
-import type { LiveControl } from '../live/livepanel.ts';
+import type { LiveControl } from '../live/control.ts';
 import type { Departures } from './departures.ts';
 import type { Relief } from '../map/relief.ts';
 import type { Sky } from '../map/sky.ts';

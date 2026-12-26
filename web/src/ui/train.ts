@@ -1,5 +1,6 @@
 // The page of one train. What it is doing now comes first: the next stop and when, where it stands or runs, and whom it waits for.
 import { h } from '../core/dom.ts';
+import { livePanel } from '../live/settings.ts';
 import { basis, type App } from '../core/app.ts';
 import { hms } from '../../../shared/model/engine.ts';
 import type { Run } from '../core/data.ts';
@@ -219,7 +220,7 @@ function nowCard(app: App, run: Run) {
             'span',
             {},
             '依時刻表推算，沒有誤點資料。',
-            h('button.link', { type: 'button', onclick: () => c.panel() }, '開啟即時資料'),
+            h('button.link', { type: 'button', onclick: () => livePanel(c) }, '開啟即時資料'),
           )
         : plain
           ? '臺鐵看板還沒有這班車的回報，先依時刻表推算。'

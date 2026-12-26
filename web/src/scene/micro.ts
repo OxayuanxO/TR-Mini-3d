@@ -692,7 +692,7 @@ export class Micro implements CustomLayerInterface {
   }
   /** Is this train being kept where it is, rather than running to its timetable? */
   private kept(a: Active) {
-    return (this.data.rate?.(a.run) ?? 1) < 0.2;
+    return this.data.kept?.(a.run) ?? false;
   }
   /** The platform a train stands at: which side of it, going the way it leaves (or came, at its last station). */
   /** The side a train opens its doors on at call i, going forwards: 1 left, -1 right, 0 when its platform is not known yet. */

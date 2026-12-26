@@ -1,5 +1,5 @@
 // Uses the built site as a visitor would, on a desktop and on a phone: every panel, search, the 3D view, the views from inside a train, all vehicle models, sharing and working offline.
-// npm run build, then: npm run smoke [-- desktop|places|models|phone|offline|trouble|extras ...]    OUT=folder keeps pictures. LIVE=address tests a published site instead.
+// npm run build, then: npm run smoke [-- desktop|places|models|guides|phone|offline|trouble|closed|extras ...]    OUT=folder keeps pictures. LIVE=address tests a published site instead.
 import { existsSync, readFileSync } from 'node:fs';
 import { browse, serve, sleep } from './browser.mjs';
 const root = new URL('../', import.meta.url).pathname,
@@ -580,6 +580,8 @@ const groups = {
     await sleep(300);
     await p.press('關閉', '.gallery');
     ok('關閉圖鑑', await p.until(() => !document.querySelector('.gallery'), 2000));
+  },
+  async guides(p, ok) {
     for (const [part, name, least] of [
       [1, '新手引導', 9],
       [2, '車站與平交道的引導', 6],
@@ -819,9 +821,9 @@ const groups = {
       const real = fetch, stage = () => localStorage.getItem('stage'), iso = (ms) => new D(ms + 288e5).toISOString().slice(0, 19) + '+08:00';
       const board = () => { const a = window.__app, l = a.data.net.data.lines.map((x) => x.stops.map(([c]) => c)).find((x) => x.includes('4120') && x.includes('4150')), i = l.indexOf('4120'), near = new Set(l.slice(Math.max(0, i - 5), i + 10)), spot = (late) => new Map(a.data.active(a.clock.date, a.clock.sec, () => late).map((x) => [x.run.train.no, x.run.train.calls[x.where.kind === 'run' ? x.where.from : x.where.at].c])), now = spot(0), then = spot(2700);
         return [...new Set([...now.keys(), ...then.keys()])].map((no) => { const late = stage() !== 'calm' && near.has(then.get(no)); return { TrainNo: no, StationID: late ? then.get(no) : now.get(no), TrainStationStatus: 2, DelayTime: late ? 45 : 0, UpdateTime: iso(Date.now() - 60e3) }; }).filter((x) => x.StationID); };
-      window.fetch = async (u, o) => { const s = String(u?.url ?? u); if (!s.includes('tdx.transportdata.tw')) return real(u, o); const j = (x) => new Response(JSON.stringify({ SrcUpdateTime: iso(Date.now() - 30e3), UpdateTime: iso(Date.now()), UpdateInterval: 60, ...x }), { headers: { 'content-type': 'application/json' } });
+      window.fetch = async (u, o) => { const s = String(u?.url ?? u); if (o?.method === 'HEAD') return new Response(null, { headers: { date: new D(Date.now()).toUTCString() } }); if (!s.includes('tdx.transportdata.tw')) return real(u, o); const j = (x) => new Response(JSON.stringify({ SrcUpdateTime: iso(Date.now() - 30e3), UpdateTime: iso(Date.now()), UpdateInterval: 60, ...x }), { headers: { 'content-type': 'application/json' } });
         return s.includes('token') ? j({ access_token: 'x', expires_in: 86400 }) : s.includes('TrainLiveBoard') ? j({ TrainLiveBoards: board() }) : s.includes('StationLiveBoard') ? j({ StationLiveBoards: [] }) : s.includes('News') ? j({ Newses: stage() !== 'news' ? [] : [{ NewsID: 'n1', Title: '今日 999次自強號柳營站內西線行車事故說明', Description: '今日11：20  999次(3000型自強號)於柳營站內西線(K322+700處)第9車轉向架出軌，目前以東線單線雙向行車，本次事故無旅客受傷。', NewsURL: 'https://www.railway.gov.tw/', PublishTime: iso(Date.now() - 1800e3), UpdateTime: iso(Date.now() - 1800e3) }] }) : j({ Alerts: [] }); };
-      try { localStorage.setItem('tra-tdx-key', JSON.stringify({ id: 'made-up', secret: 'made-up' })); localStorage.removeItem('tra-live-shared'); localStorage.removeItem('tra-tdx-state'); } catch {} }`,
+      try { localStorage.setItem('tra-tdx-key', JSON.stringify({ id: 'made-up', secret: 'made-up' })); localStorage.removeItem('tra-live-shared'); localStorage.removeItem('tra-last'); localStorage.removeItem('tra-tdx-state'); } catch {} }`,
     });
     const stage = async (name) => {
         await p.ev((n) => localStorage.setItem('stage', n), name);
@@ -906,6 +908,124 @@ const groups = {
       await p.ev(key),
     );
   },
+  /**
+   * A line is closed for twenty minutes, opens again, and then every answer stops coming; the clock runs sixty times as fast.
+   * No train may enter the closed stretch, leave it with a leap, run backwards, or go back to its timetable without news.
+   */
+  async closed(p, ok) {
+    const at = Date.parse(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}T12:00:00+08:00`);
+    await p.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `if (location.protocol.startsWith('http')) { const raf = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => raf((x) => (window.__still ? window.requestAnimationFrame(f) : f(x + ahead)));
+      const N = Date.now.bind(Date), D = Date, t0 = N(); let ahead = Number(localStorage.getItem('ahead') ?? 0);
+      const now = () => ${at} + ahead + N() - t0; globalThis.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(now()); } static now() { return now(); } };
+      window.__now = () => performance.now() + ahead; window.__run = (ms) => { ahead += ms; localStorage.setItem('ahead', String(ahead)); };
+      const real = fetch, stage = () => localStorage.getItem('stage') ?? 'calm', iso = (ms) => new D(ms + 288e5).toISOString().slice(0, 19) + '+08:00';
+      // how late each train really is: those that stand before the closed line lose a minute every minute
+      const late = JSON.parse(localStorage.getItem('late') ?? '{}'); let last = now();
+      const shut = ['4150', '4160', '4170'];
+      const spots = (more) => { const a = window.__app, out = new Map(); for (const x of a.data.active(a.clock.date, a.clock.sec, (r) => (late[r.train.no] ?? 0) + more)) out.set(x.run.train.no, x); return out; };
+      const step = () => { const dt = (now() - last) / 1000; last = now(); if (stage() === 'shut') for (const [no, x] of spots(0)) { const c = x.run.train.calls, i = x.where.kind === 'run' ? x.where.from : x.where.at, k = c.findIndex((y, j) => j >= i && shut.includes(y.c) && shut.includes(c[j + 1]?.c)); if (k >= 0 && c[k].m - c[i].m < 12000) late[no] = (late[no] ?? 0) + dt; } localStorage.setItem('late', JSON.stringify(late)); };
+      window.__late = late;
+      window.fetch = async (u, o) => { const s = String(u?.url ?? u); if (o?.method === 'HEAD') return new Response(null, { headers: { date: new D(now()).toUTCString() } }); if (!s.includes('tdx.transportdata.tw')) return real(u, o);
+        if (stage() === 'down') return new Response('<html>error 1027</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+        const j = (x) => new Response(JSON.stringify({ SrcUpdateTime: iso(now() - 5e3), UpdateTime: iso(now()), UpdateInterval: 60, ...x }), { headers: { 'content-type': 'application/json' } });
+        if (s.includes('token')) return j({ access_token: 'x', expires_in: 86400 });
+        if (s.includes('TrainLiveBoard')) { step(); return j({ TrainLiveBoards: [...spots(0)].map(([no, x]) => ({ TrainNo: no, StationID: x.run.train.calls[x.where.kind === 'run' ? x.where.from : x.where.at].c, TrainStationStatus: x.where.kind === 'run' ? 2 : 1, DelayTime: Math.floor((late[no] ?? 0) / 60), UpdateTime: iso(now() - 5e3) })) }); }
+        if (s.includes('StationLiveBoard')) return j({ StationLiveBoards: [] });
+        if (s.includes('News')) return j({ Newses: [] });
+        return j({ Alerts: stage() !== 'shut' ? [] : [{ AlertID: 'c1', Title: '電車線事故', Description: '隆田 <--> 善化 : 受隆田=善化間電車線斷落影響，臺鐵自12:00起隆田站至善化站間路線不通，南下/北上列車有延誤情形，敬請見諒！', Status: 2, Level: 3, Effect: '254', Direction: 2, StartTime: iso(${at}), EndTime: iso(${at} + 864e5), PublishTime: iso(${at}), Scope: { NetworkList: { NetworkID: '', NetworkName: '' }, Stations: [{ StationID: '4150', StationName: '隆田' }], Lines: [], Trains: [], LineSections: [{ LineID: 'WL', StartingStationID: '4150', StartingStationName: '隆田', EndingStationID: '4170', EndingStationName: '善化', Description: '隆田,拔林,善化' }] } }] }); };
+      try { localStorage.setItem('tra-tdx-key', JSON.stringify({ id: 'made-up', secret: 'made-up' })); if (!localStorage.getItem('stage')) localStorage.removeItem('tra-last'); } catch {} }`,
+    });
+    /** Lets `min` minutes go by a second at a time, asking every minute, and watches every train on the way. */
+    const run = (min) =>
+      p.ev(async (min) => {
+        const a = window.__app,
+          shut = ['4150', '4160', '4170'],
+          was = (window.__was ??= new Map()),
+          out = { into: [], back: [], leap: [], moved: 0, inside: 0 };
+        window.__still = true; // no pictures in between, so that nothing moves unseen
+        for (let s = 0; s < min * 60; s++) {
+          window.__run(1000);
+          if (s % 60 === 0) {
+            a.control.again();
+            a.control.lastNotice = 0;
+          }
+          await new Promise((r) => setTimeout(r, 0));
+          a.clock.tick(window.__now());
+          a.control.frame(window.__now());
+          let inside = 0;
+          for (const x of a.data.active(a.clock.date, a.clock.sec, a.delayOf)) {
+            const c = x.run.train.calls,
+              w = x.where,
+              i = w.kind === 'run' ? w.from : w.at,
+              m = w.kind === 'run' ? c[i].m + w.frac * (c[i + 1].m - c[i].m) : c[i].m,
+              within = w.kind === 'run' && shut.includes(c[i].c) && shut.includes(c[i + 1].c),
+              old = was.get(x.run.key),
+              solid = x.solid ?? 1;
+            if (within) inside++;
+            if (old && old.t > Date.now() - 4000) {
+              if (within && !old.within) out.into.push(x.run.train.no);
+              if (m < old.m - 1 && solid > 0.1)
+                out.back.push(
+                  `${x.run.train.no} ${new Date(Date.now() + 288e5).toISOString().slice(11, 19)} ${Math.round(old.m)}>${Math.round(m)} ${solid.toFixed(2)}`,
+                );
+              if (m > old.m + (45 * (Date.now() - old.t)) / 1000 + 5 && solid > 0.1)
+                out.leap.push(
+                  `${x.run.train.no} ${new Date(Date.now() + 288e5).toISOString().slice(11, 19)} ${Math.round(old.m)}>${Math.round(m)} ${solid.toFixed(2)}`,
+                );
+              if (m > old.m + 1) out.moved++;
+            }
+            was.set(x.run.key, { m, within, t: Date.now() });
+          }
+          out.inside = inside;
+        }
+        window.__still = false;
+        return {
+          ...out,
+          text: a.control.status().text,
+          late: Object.fromEntries(
+            a.data.active(a.clock.date, a.clock.sec, a.delayOf).map((x) => [x.run.train.no, Math.round(x.delay / 60)]),
+          ),
+        };
+      }, min);
+    const say = (l) => [...new Set(l)].slice(0, 6).join('、');
+    await p.open('');
+    await p.until(() => window.__app?.control.active() && !!window.__app.control.notices, 15_000);
+    await run(2);
+    await p.ev(() => localStorage.setItem('stage', 'shut'));
+    const first = await run(5);
+    await p.ev(() => window.__was.clear());
+    const shut = await run(15);
+    ok('不通的區間沒有車開進去', shut.into.length === 0, say(shut.into));
+    const back = Object.values(shut.late).filter((d) => d >= 8).length;
+    ok('列車在前面等', back >= 2, `${back} 班，區間內 ${shut.inside} 班`);
+    ok('不通時沒有倒退', !first.back.length && !shut.back.length, say([...first.back, ...shut.back]));
+    ok('不通時沒有瞬移', !shut.leap.length, say(shut.leap));
+    await p.ev(() => window.__app.map.jumpTo({ center: window.__app.data.net.stations.get('4160').p, zoom: 11 }));
+    await sleep(600);
+    await p.shot('closed');
+    await p.ev(() => localStorage.setItem('stage', 'open'));
+    const open = await run(15);
+    ok('恢復後列車開進去', open.into.length > 0, say(open.into));
+    ok('恢復時沒有倒退', !open.back.length, say(open.back));
+    ok('恢復時沒有瞬移', !open.leap.length, say(open.leap));
+    await p.ev(() => localStorage.setItem('stage', 'down'));
+    const down = await run(12),
+      slow = Object.entries(down.late).filter(([, d]) => d >= 10);
+    ok('斷線有標示', /沿用/.test(down.text), down.text);
+    ok('斷線後晚點的車還是晚點', slow.length >= 2 && !down.back.length && !down.leap.length, `${slow.length} 班`);
+    const far = await run(25);
+    ok('斷線久了改成離線推測', /離線推測/.test(far.text) && !far.back.length && !far.leap.length, far.text);
+    await p.open('');
+    await p.until(() => !!window.__app?.liveState, 10_000);
+    const again = await run(1),
+      kept = Object.entries(far.late).filter(([no, d]) => d >= 10 && no in again.late);
+    ok(
+      '斷線時重新整理，晚點的車還是晚點',
+      kept.length >= 2 && kept.every(([no, d]) => Math.abs(again.late[no] - d) <= 3),
+      kept.map(([no, d]) => `${no} ${d}→${again.late[no]}`).join('、'),
+    );
+  },
   async extras(p, ok) {
     // everything for offline use, then a station whose tracks were never opened, without a network
     await p.open(noon);
@@ -987,7 +1107,8 @@ const groups = {
       add = last + 40 * 864e5 - Date.now();
     const id = (
       await p.send('Page.addScriptToEvaluateOnNewDocument', {
-        source: `{ const N = Date.now.bind(Date), D = Date, add = ${add}; globalThis.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(N() + add); } static now() { return N() + add; } }; }`,
+        source: `{ const N = Date.now.bind(Date), D = Date, add = ${add}; globalThis.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(N() + add); } static now() { return N() + add; } };
+        const real = fetch; window.fetch = async (u, o) => (o?.method === 'HEAD' ? new Response(null, { headers: { date: new D(N() + add).toUTCString() } }) : real(u, o)); }`,
       })
     ).result.identifier;
     await p.open('');

@@ -603,7 +603,7 @@ export function tripPanel(app: App, preset?: string | { a?: string; b?: string }
     if (me !== turn) return; // a newer search has started
     const due = (x: Found) => {
         const r = x.runs.at(-1)!;
-        return x.g.arr + (data.liveOn && app.control.reported(r) ? app.control.lateMinutes(r) * 60 : 0);
+        return x.g.arr + (data.liveOn && app.control.reported(r) ? app.control.lateAt(r, x.g.rides.at(-1)!.j) : 0);
       },
       soon = (p: Found, q: Found) =>
         arr ? q.g.dep - p.g.dep || p.g.arr - q.g.arr : due(p) - due(q) || q.g.dep - p.g.dep,
@@ -848,13 +848,15 @@ export function tripPanel(app: App, preset?: string | { a?: string; b?: string }
       pct = (t: number) => ((t - o.t0) / Math.max(1, o.t1 - o.t0)) * 100,
       over = (t: number) =>
         t >= 86400 ? h('sup', { title: '隔天' }, '隔天') : t < 0 ? h('sup', { title: '前一天' }, '前一天') : '';
-    const lateness = (i: number) =>
-        app.data.liveOn && app.control.reported(x.runs[i]) ? app.control.lateMinutes(x.runs[i]) : null,
+    const lateness = (i: number, at = g.rides[i].i) =>
+        app.data.liveOn && app.control.reported(x.runs[i]) ? Math.round(app.control.lateAt(x.runs[i], at) / 60) : null,
       cut = g.rides.some((r, i) => app.control.incidents.crossing(x.runs[i], r.i, r.j)?.blocked),
       d0 = lateness(0),
       lost = app.data.liveOn ? app.control.openAt(x.runs[0], g.rides[0].i) : '',
       tight = g.rides.some(
-        (r, i) => i > 0 && (r.dep - g.rides[i - 1].arr) / 60 - (lateness(i - 1) ?? 0) + (lateness(i) ?? 0) < 3,
+        (r, i) =>
+          i > 0 &&
+          (r.dep - g.rides[i - 1].arr) / 60 - (lateness(i - 1, g.rides[i - 1].j) ?? 0) + (lateness(i) ?? 0) < 3,
       );
     const left = Math.floor((g.dep + (d0 ?? 0) * 60 - app.clock.sec) / 60),
       wait =

@@ -153,7 +153,7 @@ export function stationPanel(app: App, code: string) {
                   delay = told
                     ? (app.control.reportedMinutes(run) ?? 0) * 60
                     : seen || held
-                      ? app.control.lateMinutes(run) * 60
+                      ? app.control.lateAt(run, i)
                       : 0,
                   est = t + (quiet && !app.control.leftBehind(run, i) ? Math.max(delay, app.delayOf(run)) : delay);
                 return est >= now - 60

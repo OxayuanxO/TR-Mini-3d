@@ -44,3 +44,24 @@ export const ZOOM = {
   /** Rails, sleepers and turnouts in full. */
   close: 17.6,
 } as const;
+
+const MIN = 60_000;
+/** Live data: how long an answer counts, and how often the page asks. Milliseconds. */
+export const LIVE = {
+  /** A board this young speaks about now; longer while it is asked for less often. */
+  fresh: 5 * MIN,
+  /** Up to here trains go on with the last delays known, and the page says from when they are. */
+  held: 30 * MIN,
+  /** After this long without news a train stopped by trouble is taken off the map. */
+  stopped: 60 * MIN,
+  /** The last board is kept in the browser this long, for when the page is loaded again. */
+  remembered: 3 * 60 * MIN,
+  /** Notices and cancelled trains stand this long when no newer ones come. */
+  noticesHeld: 3 * 60 * MIN,
+  noticesEvery: 5 * MIN,
+  noticesUrgent: 2 * MIN,
+  /** No hand on the page for this long: it asks less often. */
+  idle: 10 * MIN,
+  /** A device clock this far off is put right. */
+  skew: 30_000,
+} as const;

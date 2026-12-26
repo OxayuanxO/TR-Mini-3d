@@ -19,7 +19,9 @@ export interface Seen {
     held(r: Run): boolean;
     unsure(r: Run): number;
     stuckNow(r: Run): boolean;
-    rateOf(r: Run): number;
+    speedOf(r: Run): number | undefined;
+    lateAt(r: Run, i: number): number;
+    rangeAt(r: Run, i: number): { before: number; after: number } | null;
     lateMinutes(r: Run): number;
     reported(r: Run): boolean;
     openAt(r: Run, i: number, beyond?: boolean): string;
@@ -72,7 +74,7 @@ export function doingOf(app: Seen, run: Run): Doing {
     phase: w.kind,
     at,
     m,
-    kmh: w.kind === 'run' && !still ? w.speed * c.rateOf(run) * 3.6 : 0,
+    kmh: w.kind === 'run' && !still ? (c.speedOf(run) ?? w.speed) * 3.6 : 0,
     hold: w.kind === 'stop' && calls[at].pass,
     nexts: stops.filter((i) => i > at),
     late,
@@ -80,7 +82,7 @@ export function doingOf(app: Seen, run: Run): Doing {
   };
 }
 
-/** A time of the timetable as it stands now. `est`: what it becomes with the delay TRA reports, while it still lies ahead. `open`: nobody can say. */
+/** A time of the timetable as it stands now. `est`: what it is likely to become, while it still lies ahead; two times when it is far off for a late train. `open`: nobody can say. */
 export interface Due {
   plan: string;
   est: string | null;
@@ -94,7 +96,18 @@ export function dueOf(app: Seen, run: Run, d: Doing, i: number, what: 'arr' | 'd
   if (!ahead || i < d.from || (d.cut >= 0 && i >= d.cut))
     return { plan: hms(t), est: null, open: false, left: t - d.now };
   if (app.control.openAt(run, i, what === 'dep')) return { plan: hms(t), est: null, open: true, left: NaN };
-  return { plan: hms(t), est: d.late >= 60 ? hms(t + d.late) : null, open: false, left: t + d.late - d.now };
+  const late = app.control.lateAt(run, i),
+    about = app.control.rangeAt(run, i),
+    likely = t + late;
+  // far ahead for a late train nobody can give one time: from when to when it is likely to come
+  const est = about
+    ? about.after === Infinity
+      ? `${hms(likely - about.before * 60)} 後`
+      : `${hms(likely - about.before * 60)}～${hms(likely + about.after * 60)}`
+    : late >= 60
+      ? hms(likely)
+      : null;
+  return { plan: hms(t), est, open: false, left: likely - d.now };
 }
 /** "約 12 分後" and the like, for a moment that lies `s` seconds ahead. */
 export const inText = (s: number, soon: string) =>

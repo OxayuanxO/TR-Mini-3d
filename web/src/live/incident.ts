@@ -1,5 +1,6 @@
 // Sudden disruptions: which stretch of line a notice closes, which trains will run into it, and where to show them meanwhile.
 // Everything here is inferred from the notice's own sections and stations plus the timetable, and is labelled as an estimate.
+import { nowMs } from '../core/now.ts';
 import type { App } from '../core/app.ts';
 import { dateOf, msOf, shift } from '../core/clock.ts';
 import type { Run } from '../core/data.ts';
@@ -140,7 +141,7 @@ export class Incidents {
         return (
           seen <= i1 ||
           msOf(r.date, calls[i1].arr + late) >=
-            Math.min(...[a.since, a.start, a.published].filter((x) => x !== null), Date.now()) - 600e3
+            Math.min(...[a.since, a.start, a.published].filter((x) => x !== null), nowMs()) - 600e3
         );
       }),
     );
@@ -157,14 +158,10 @@ export class Incidents {
   broken(no: string): Alert | null {
     return this.app.control.current().find((a) => a.impact !== 'restored' && a.cause.some((c) => c.no === no)) ?? null;
   }
-  /** The call from which a train, `t` seconds along its run, is on or about to enter a stretch with one track for both directions; -1 if it is not. */
-  shared(r: Run, t: number): number {
+  /** Between which neighbouring stations trains of both directions share one track for now ("a|b", codes in order). */
+  shared(): Set<string> {
     this.stretches();
-    if (!this.lone.size) return -1;
-    const { calls } = r.train,
-      i = calls.findLastIndex((c) => c.dep <= t);
-    if (i < 0 || i >= calls.length - 1 || t >= calls[i + 1].arr) return -1;
-    return this.lone.has(pair(calls[i].c, calls[i + 1].c)) && !this.broken(r.train.no) ? i : -1;
+    return this.lone;
   }
   private src: Alert[] | null = null;
   /** Current stretches, worked out again only when the notices change. */
@@ -173,10 +170,10 @@ export class Incidents {
     if (now === this.src) return this.list;
     this.src = now;
     this.memo.clear();
-    this.lone.clear();
+    this.lone = new Set();
     this.turned_ = new Set();
     this.list = now.flatMap((a) => {
-      if (a.impact === 'restored' || (a.news && !a.impact) || (a.start !== null && a.start > Date.now())) return [];
+      if (a.impact === 'restored' || (a.news && !a.impact) || (a.start !== null && a.start > nowMs())) return [];
       const words = `${a.title}。${a.text}`,
         parts = [...this.where(a)];
       // "全線停駛" with no section given: the whole of each line it names (typhoons, earthquakes)
@@ -194,7 +191,7 @@ export class Incidents {
           alert: a,
           stations,
           set: new Set(stations),
-          since: a.since ?? a.start ?? a.published ?? Date.now(),
+          since: a.since ?? a.start ?? a.published ?? nowMs(),
           blocked: a.impact === 'blocked' || a.status === 0,
         }));
     });
@@ -230,7 +227,7 @@ export class Incidents {
    * the next four hours, and has not been reported through it.
    */
   meet(r: Run): Meet | null {
-    const now = Date.now();
+    const now = nowMs();
     if (!this.app.control.today(r)) return null;
     const list = this.stretches(); // first: it forgets what was worked out before the newest notices came
     const live = this.live(r),
@@ -259,7 +256,7 @@ export class Incidents {
    */
   hold(r: Run, sec: number, delay: number): number {
     const m = this.meet(r);
-    if (!m || !m.s.blocked || Date.now() < m.s.since) return 0;
+    if (!m || !m.s.blocked || nowMs() < m.s.since) return 0;
     // before the stretch: at the station where it starts. Inside: at the last station reported, or a minute out of it if it had left.
     const { calls } = r.train,
       seen = this.seen(r),
@@ -285,7 +282,7 @@ export class Incidents {
   /** Trains due on a stretch from when the trouble began to the next four hours, for the notice panel: due is seconds of the clock day. */
   trains(a: Alert): { run: Run; due: number }[] {
     const out: { run: Run; due: number; at: number }[] = [],
-      today = dateOf(Date.now());
+      today = dateOf(nowMs());
     for (const d of [shift(today, -1), today])
       for (const r of this.app.data.day(d)) {
         const m = this.meet(r);

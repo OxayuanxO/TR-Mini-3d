@@ -1,3 +1,4 @@
+import { askClock, nowMs } from './core/now.ts';
 import { ZOOM } from '../../shared/config.ts';
 import '@fontsource/barlow-semi-condensed/latin-500.css';
 import '@fontsource/barlow-semi-condensed/latin-600.css';
@@ -20,7 +21,8 @@ import { makeSheet } from './ui/sheet.ts';
 import { kindInfo } from './core/data.ts';
 import { NoLive } from './live/live.ts';
 import { install as installCorrections } from './ui/correct.ts';
-import { LiveControl } from './live/livepanel.ts';
+import { LiveControl } from './live/control.ts';
+import { livePanel } from './live/settings.ts';
 import { Diagram } from './ui/diagram.ts';
 import { install as installYields, yieldPanel } from './ui/yields.ts';
 import { compareHash, comparePanel } from './ui/compare.ts';
@@ -434,7 +436,7 @@ async function boot() {
     leg = legend(app, KINDS, () => specialPanel(app, diagram, 'tour'));
   macro.mark = (r) => markOf(app, r);
   macro.late = lateOn.of;
-  const stale = dateOf(Date.now()) > shift(dateOf(Date.parse(data.status.lastFetch)), 1);
+  const stale = dateOf(nowMs()) > shift(dateOf(Date.parse(data.status.lastFetch)), 1);
   const dataText = h('span', {});
   /** How new the timetable is, and, once it has run out, which day stands in for the one shown. */
   const showData = () => {
@@ -451,7 +453,7 @@ async function boot() {
     mode = h(
       'div.mode',
       {},
-      h('button', { type: 'button', title: '即時資料設定', onclick: () => control.panel() }, modeText),
+      h('button', { type: 'button', title: '即時資料設定', onclick: () => livePanel(control) }, modeText),
       h(
         'button',
         { type: 'button', title: '資料來源與標示說明', onclick: () => aboutPanel(app) },
@@ -1035,6 +1037,10 @@ async function boot() {
     }
   });
   Object.assign(window, { __app: app, __macro: macro, __diagram: diagram, __here: here, __cab: cab });
+  void askClock();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void askClock();
+  });
   void control.init().then(() => {
     if (params.has('guide')) app.tour(params.get('guide') === '2');
     else if (firstVisit()) welcome(app, control);

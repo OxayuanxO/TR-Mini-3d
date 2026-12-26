@@ -1,4 +1,5 @@
 // TRA operations notices (營運通阻) from TDX: a short bar over the map, the full text in a panel, and the notes on train and station pages.
+import { nowMs } from '../core/now.ts';
 import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import { dateOf } from '../core/clock.ts';
@@ -6,7 +7,8 @@ import type { Run } from '../core/data.ts';
 import type { Alert } from '../../../shared/tdx.ts';
 import { hms } from '../../../shared/model/engine.ts';
 import { pal } from '../core/theme.ts';
-import type { Jam, Stall } from './livepanel.ts';
+import type { Jam } from './told.ts';
+import type { Stall } from './watch.ts';
 import { put } from '../map/map.ts';
 
 const clock = (ms: number | null | undefined) => {
@@ -15,7 +17,7 @@ const clock = (ms: number | null | undefined) => {
   return `${+d.slice(5, 7)}/${+d.slice(8, 10)} ${d.slice(11, 16)}`;
 };
 /** The one word that says how bad it is; also used for the bar's colour. */
-export function severity(a: Alert, now = Date.now()): { word: string; tone: 'stop' | 'heavy' | 'mid' | 'light' } {
+export function severity(a: Alert, now = nowMs()): { word: string; tone: 'stop' | 'heavy' | 'mid' | 'light' } {
   if (a.start !== null && a.start > now) return { word: '預告', tone: 'light' };
   if (a.status === 0) return { word: '營運停止', tone: 'stop' };
   if (a.impact === 'blocked') return { word: '路線中斷', tone: 'stop' };
@@ -71,7 +73,7 @@ const jamTitle = (app: App, j: Jam) =>
 /** Trains TRA's boards mark as cancelled, each with the run, the call it ends before (0 all of it, -1 only the stations marked) and the one it begins at. */
 const marked = (app: App) =>
   Object.entries(app.control.noticesOn() ? (app.control.notices!.cancels ?? {}) : {}).map(([no, at]) => {
-    const run = app.data.pick(dateOf(Date.now()), app.clock.sec, no, app.delayOf);
+    const run = app.data.pick(dateOf(nowMs()), app.clock.sec, no, app.delayOf);
     return { no, at, run, k: run ? app.control.cutAt(run) : -1, from: run ? app.control.fromAt(run) : 0 };
   });
 const cutText = (app: App, x: ReturnType<typeof marked>[number]) =>
@@ -220,7 +222,7 @@ export function noticeBar(app: App) {
 }
 
 function trainButtons(app: App, a: Alert) {
-  const today = dateOf(Date.now());
+  const today = dateOf(nowMs());
   return a.trains.map((no) => {
     const r = app.data.pick(today, app.clock.sec, no, app.delayOf),
       off = a.cancelled.includes(no),

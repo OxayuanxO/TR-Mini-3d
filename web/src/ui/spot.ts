@@ -216,7 +216,7 @@ export function spotPanel(app: App, start?: string | Spot) {
         spot,
       )) {
         const run = runs[p.x],
-          late = control.held(run) || control.unsure(run) ? app.delayOf(run) : control.lateMinutes(run) * 60,
+          late = control.held(run) || control.unsure(run) ? app.delayOf(run) : control.lateAt(run, p.i),
           t = p.t + add + late;
         const open = add > 0 ? '' : control.openAt(run, p.i, !!spot.b),
           here = open ? locate(run.train, clock.sec - add - app.delayOf(run)) : null;

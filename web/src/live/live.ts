@@ -1,5 +1,6 @@
 // Where real-time information comes from. The app only knows this interface, so a source can be swapped freely.
 // When to ask is decided elsewhere (livepanel.ts); a source only answers.
+import { nowMs } from '../core/now.ts';
 import {
   FREE_POINTS,
   keepNewer,
@@ -105,7 +106,7 @@ async function shared<T>(
 ): Promise<T> {
   const s = read<Shared>(SHARED, {}),
     hit = s[what],
-    now = Date.now();
+    now = nowMs();
   if (hit && now - hit.got < maxAge && ok(hit)) return hit.v as T;
   if (hit && now - (s.busy?.[what] ?? 0) < 20_000) return hit.v as T; // another tab is asking right now
   localStorage.setItem(SHARED, JSON.stringify({ ...s, busy: { ...s.busy, [what]: now } }));
@@ -114,7 +115,7 @@ async function shared<T>(
       t = read<Shared>(SHARED, {});
     localStorage.setItem(
       SHARED,
-      JSON.stringify({ ...t, [what]: { v, got: Date.now(), platforms: flag }, busy: { ...t.busy, [what]: 0 } }),
+      JSON.stringify({ ...t, [what]: { v, got: nowMs(), platforms: flag }, busy: { ...t.busy, [what]: 0 } }),
     );
     return v;
   } catch (e) {
@@ -143,7 +144,7 @@ export class BrowserLive implements LiveSource {
           platforms: platforms ? b.platforms : {},
           usage: this.tdx.usage(),
           budget: FREE_POINTS,
-          got: Date.now(),
+          got: nowMs(),
           pace: this.tdx.pace(),
         };
       },
@@ -155,7 +156,7 @@ export class BrowserLive implements LiveSource {
       'notices',
       maxAge,
       (e) => (e.v as Notices).list.every((a) => a.cause) /* not what a tab with an older version left */,
-      async () => ({ ...(await this.tdx.alerts()), got: Date.now() }),
+      async () => ({ ...(await this.tdx.alerts()), got: nowMs() }),
     );
   }
 }

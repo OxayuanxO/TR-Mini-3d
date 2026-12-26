@@ -1,7 +1,8 @@
 // First visit: what the site is, whether one would like to be shown around, and (folded away) how to add live data with a TDX key of one's own.
 import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
-import type { LiveControl } from '../live/livepanel.ts';
+import { keyForm } from '../live/settings.ts';
+import type { LiveControl } from '../live/control.ts';
 
 const SEEN = 'tra-welcome';
 /** Shown once per browser; `key` opens straight at how to get a key. */
@@ -57,7 +58,7 @@ export function welcome(app: App, control: LiveControl, open: 'intro' | 'key' = 
         ),
         h('p.note', {}, '金鑰只存在這個瀏覽器，直接送往 TDX，不經過本站。'),
         how,
-        h('details.have', { open: only }, h('summary', {}, '我已經有金鑰'), control.keyForm(close)),
+        h('details.have', { open: only }, h('summary', {}, '我已經有金鑰'), keyForm(control, close)),
       );
   const dialog = h(
     'dialog.welcome',

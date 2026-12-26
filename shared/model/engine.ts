@@ -325,6 +325,27 @@ export function locate(tr: Train, t: number): Where | null {
   };
 }
 
+/** How far along its way a train is at second `t`, how fast it goes, and the call it stands at (-1 on the move). */
+export function spot(tr: Train, t: number): { m: number; v: number; at: number; leg: number } {
+  let lo = 0,
+    hi = tr.legs.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (t < tr.legs[mid].t1) hi = mid;
+    else lo = mid + 1;
+  }
+  const l = tr.legs[lo];
+  if (t <= l.t0) return { m: l.m0, v: 0, at: l.from, leg: lo };
+  if (t >= l.t1) return { m: l.m1, v: 0, at: l.to, leg: lo };
+  const { m, v } = motion(l, t);
+  if (l.k)
+    for (let i = l.from + 1; i < l.to; i++) {
+      const c = tr.calls[i];
+      if (c.hold && t >= c.arr && t <= c.dep) return { m: c.m, v: 0, at: i, leg: lo };
+    }
+  return { m: l.m0 + m, v, at: -1, leg: lo };
+}
+
 export const hms = (s: number, sec = false) => {
   const v = ((Math.round(s) % 86400) + 86400) % 86400,
     h = Math.floor(v / 3600),
