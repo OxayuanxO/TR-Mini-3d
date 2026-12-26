@@ -24,6 +24,7 @@ import { Relief } from './map/relief.ts';
 import { Sky } from './map/sky.ts';
 import { Taps } from './map/taps.ts';
 import { LiveControl } from './live/control.ts';
+import { missing } from './live/errors.ts';
 import { freshness } from './live/fresh.ts';
 import { lateKey, lateMark } from './live/late.ts';
 import { noticeBar } from './live/noticebar.ts';
@@ -158,14 +159,12 @@ function makeApp(map: App['map']) {
     overview: () => camera.overview(),
     fly: (to) => camera.fly(to),
     tour(more) {
-      import('./ui/guide.ts')
-        .then((m) => m.guide(app, more))
-        .catch((e: Error) => app.toast(`引導載入失敗：${e.message}`));
+      import('./ui/guide.ts').then((m) => m.guide(app, more)).catch((e: Error) => app.toast(missing('新手引導', e)));
     },
     gallery(id) {
       import('./ui/gallery.ts')
         .then((m) => m.openGallery(app, id))
-        .catch((e: Error) => app.toast(`車輛圖鑑載入失敗：${e.message}`));
+        .catch((e: Error) => app.toast(missing('車輛圖鑑', e)));
     },
     toast(text, ms = 3500) {
       toastEl.textContent = text;
@@ -392,7 +391,7 @@ async function boot() {
   try {
     await data.load();
   } catch (e) {
-    return fail(`無法載入資料。${(e as Error).message}。請確認網路連線後重新整理。`);
+    return fail(`${missing('時刻表', e, '請確認網路連線後重新整理')}。`);
   }
   clockOf(clock, data);
   let map: App['map'];

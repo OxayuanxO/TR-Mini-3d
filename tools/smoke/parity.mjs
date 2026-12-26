@@ -82,9 +82,15 @@ export async function parity(p, ok) {
   await p.ev(() => {
     window.__diagram.base.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
   });
-  await p.until(() => !window.__diagram.following, 2000);
-  await new Promise((r) => setTimeout(r, 400));
-  ok('E8 跟著時間', (await p.press('跟著時間', '.dock')) && (await p.ev(() => window.__diagram.following)));
+  await p.until(
+    () =>
+      !window.__diagram.following &&
+      [...document.querySelectorAll('.dock button')].some(
+        (b) => b.textContent === '跟著時間' && b.getClientRects().length,
+      ),
+    6000,
+  );
+  ok('E8 跟著時間', (await p.press('跟著時間', '.dock')) && (await p.until(() => window.__diagram.following, 2000)));
   await p.press('關閉運行圖', '.dock');
   await p.ev(() => document.querySelectorAll('.parts button')[0].click());
   // C5 follow, closer, stop

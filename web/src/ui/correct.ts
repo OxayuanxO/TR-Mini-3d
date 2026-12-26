@@ -132,7 +132,7 @@ function editor(app: App, code: string) {
         app.close();
         editor(app, code);
       } catch (e) {
-        app.toast(`無法匯入：${(e as Error).message}`);
+        app.toast(e instanceof SyntaxError ? '無法匯入：這不是匯出的校正檔' : `無法匯入：${(e as Error).message}`);
       }
     },
   });

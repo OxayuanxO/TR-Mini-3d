@@ -57,12 +57,33 @@ export async function offline(p, ok) {
   );
 }
 export async function extras(p, ok) {
+  {
+    // the 3D view cannot be fetched: said once, in plain words, and tried again later
+    await p.open(noon);
+    await p.send('Network.setBlockedURLs', { urls: ['*/assets/micro-*'] });
+    await p.ev(() => {
+      window.__said = [];
+      const seen = new MutationObserver(() => window.__said.push(document.querySelector('.toast').textContent));
+      seen.observe(document.querySelector('.toast'), { childList: true, characterData: true, subtree: true });
+      window.__app.map.jumpTo({ center: [121.5171, 25.0478], zoom: 16.5 });
+    });
+    await p.until(() => window.__said.length > 0, 8000);
+    await sleep(2500);
+    const said = await p.ev(() => window.__said);
+    ok('3D 載不到時用白話說一次', said.length === 1 && !/[a-z]{4}/.test(said[0]), said.join('｜'));
+    await p.send('Network.setBlockedURLs', { urls: [] });
+    ok('之後自己再試，3D 恢復', await p.until(() => !!window.__app.micro, 25_000));
+    p.errors.length = 0; // the blocked file is meant to be missing
+  }
   // everything for offline use, then a station whose tracks were never opened, without a network
   await p.open(noon);
   await p.until(() => !!navigator.serviceWorker?.controller, 40_000);
   await tool(p, '資料來源與標示說明');
   await p.until(() => /離線使用/.test(document.querySelector('.about')?.textContent ?? ''), 5000);
-  await sleep(400);
+  await p.until(
+    () => [...document.querySelectorAll('.about button')].some((b) => b.textContent === '下載全部車站'),
+    15_000,
+  );
   ok('下載全部車站的按鈕', await p.press('下載全部車站', '.about'));
   ok(
     '下載完成',

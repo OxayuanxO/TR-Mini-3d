@@ -1,4 +1,4 @@
-// The last twenty things that went wrong with live data, kept in this browser so that somebody can copy them into a report.
+// The last twenty things that went wrong, kept in this browser so that somebody can copy them into a report.
 import { nowMs } from '../core/now.ts';
 
 const KEY = 'tra-errors';
@@ -27,4 +27,9 @@ export function note(what: string) {
   } catch {
     /* private mode or no room */
   }
+}
+/** Something of the site could not be fetched: the browser's own words go into the list, the visitor gets ours. */
+export function missing(what: string, e: unknown, then = '請確認網路後再試一次') {
+  note(`${what}：${String((e as Error)?.message ?? e).slice(0, 160)}`);
+  return `${what}暫時載不到，${then}`;
 }

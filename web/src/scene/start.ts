@@ -2,6 +2,7 @@
 import { ZOOM } from '../../../shared/config.ts';
 import type { App } from '../core/app.ts';
 import { Departures } from '../core/departures.ts';
+import { missing } from '../live/errors.ts';
 import type { MacroView } from '../map/macro.ts';
 import { glassKey } from '../ui/keys.ts';
 import type { Micro } from './micro.ts';
@@ -11,6 +12,8 @@ export class Models {
   private app: App;
   private labels: typeof import('./microlabels.ts') | null = null;
   private loading = false;
+  /** Not before this time again, after it could not be fetched. */
+  private again = 0;
   /** A choice by hand holds until the railway goes below the ground or comes up. */
   private free = true;
   private deep = false;
@@ -36,7 +39,7 @@ export class Models {
   async load() {
     const { app } = this,
       { map, data } = app;
-    if (this.loading || map.getZoom() < ZOOM.load || !map.getSource('spot')) return;
+    if (this.loading || map.getZoom() < ZOOM.load || !map.getSource('spot') || performance.now() < this.again) return;
     this.loading = true;
     try {
       const [m, l] = await Promise.all([import('./micro.ts'), import('./microlabels.ts')]);
@@ -50,7 +53,8 @@ export class Models {
       app.sky.onchange((x) => layer.light(x));
     } catch (e) {
       this.loading = false;
-      app.toast(`3D 畫面載入失敗：${(e as Error).message}`);
+      this.again = performance.now() + 20_000;
+      app.toast(missing('3D 畫面', e, '等一下會再試'));
     }
   }
   /** After the trains were placed: whether one can see through the ground. */

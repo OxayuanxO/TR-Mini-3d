@@ -1,6 +1,6 @@
-# v2 規劃報告（階段 1 到 3）
+# v2 的設計與規劃
 
-2026-12-26。這份報告等待核准，核准前不改任何既有程式。
+2026-12-26 規劃並核准，在 `feat/v2-rewrite` 分支開發。進度只看 [todo.md](todo.md)。下面的結論、決定與風險是規劃時寫的，之後改變的做法以各文件為準。
 
 | 文件 | 內容 |
 |---|---|
@@ -11,11 +11,10 @@
 | [model.md](model.md) | 推測模型的盲點、演算法、試算結果、測試方案 |
 | [architecture.md](architecture.md) | Cloudflare、TDX 額度、降級、GitHub Actions、切換步驟 |
 
-## 目前狀態
+## 備份
 
-- 備份 tag：`backup/v1-before-rewrite`，指向 `0f8d0e2`，也就是線上的版本。
-- 分支：`feat/v2-rewrite`，從同一個提交開出，只加了 `docs/v2/`。
-- 兩者都還在本機，沒有推送。`main` 與線上網站沒有動。
+- 標籤 `backup/v1-before-rewrite` 指向 `0f8d0e2`，也就是 v1 的最後一版。
+- `main` 與 v1 網站在切換前都沒有動。
 
 ## 結論
 
