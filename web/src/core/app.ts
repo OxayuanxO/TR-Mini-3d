@@ -2,7 +2,7 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import type { Clock } from './clock.ts';
 import type { Data, Kind, Run } from './data.ts';
-import type { LiveSource, LiveState } from '../live/live.ts';
+import type { LiveState } from '../live/live.ts';
 import type { Micro } from '../scene/micro.ts';
 import type { LiveControl } from '../live/control.ts';
 import type { Departures } from './departures.ts';
@@ -15,7 +15,6 @@ export interface App {
   data: Data;
   clock: Clock;
   map: MapLibre;
-  live: LiveSource;
   liveState: LiveState | null;
   micro: Micro | null;
   /** What the displays on the platforms show; there with the 3D view. */

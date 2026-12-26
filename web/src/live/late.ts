@@ -106,7 +106,7 @@ export function latePanel(
             `路上 ${all.length} 班車，${late.length ? `${late.length} 班晚 ${LATE} 分以上${very ? `，其中 ${very} 班晚 ${VERY} 分以上` : ''}。` : `沒有一班晚 ${LATE} 分以上。`} `,
             basis('official'),
           ]
-        : [app.live.kind === 'none' ? '填入 TDX 金鑰才看得到實際誤點。' : '把時間軸拉回現在，才看得到實際誤點。']),
+        : [app.clock.live ? '目前沒有誤點資料，列車依時刻表推測。' : '把時間軸拉回現在，才看得到實際誤點。']),
     );
     list.replaceChildren(
       ...late.map(({ run, m }) => {

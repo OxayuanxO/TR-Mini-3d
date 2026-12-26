@@ -40,7 +40,8 @@ for (const f of new Set([...built, ...tracked])) {
   for (const [name, re] of RULES) if (re.test(t)) bad.push(`${f.replace(root, '')}: ${name}`);
   if (env.some((v) => t.includes(v))) bad.push(`${f.replace(root, '')}: 含有 .env 的值`);
 }
-if (tracked.some((f) => /\/\.env$/.test(f))) bad.push('.env 沒有被忽略');
+if (tracked.some((f) => /\/(\.env|\.dev\.vars)(\.(?!example$)[^/]*)?$/.test(f)))
+  bad.push('.env 或 .dev.vars 沒有被忽略');
 console.log(
   bad.length ? bad.join('\n') : `no credentials in ${built.length} built and ${tracked.length} repository files`,
 );

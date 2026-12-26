@@ -3,8 +3,12 @@ import { nowMs } from '../core/now.ts';
 import type { App } from '../core/app.ts';
 import { dateOf, msOf } from '../core/clock.ts';
 import type { Run } from '../core/data.ts';
-import { dayNow, type Alert } from '../../../shared/tdx.ts';
+import { LIVE } from '../../../shared/config.ts';
+import { dayNow } from '../../../shared/tdx.ts';
+import type { Alert } from '../../../shared/notice.ts';
 import { cutFrom, doubtful, lastStop, startFrom } from '../../../shared/model/cancel.ts';
+import { partsOf, type Parts } from '../../../shared/model/partial.ts';
+import type { Page } from '../../../shared/live.ts';
 import type { Notices } from './live.ts';
 import type { LiveControl } from './control.ts';
 
@@ -69,8 +73,76 @@ export class Marks {
       /* private mode */
     }
   }
-  /** Stations where TRA's own boards show this train as cancelled. */
+  /** TRA's page of a train, asked for because somebody looks at it, by date and number. */
+  private asked = new Map<string, Page>();
+  /** TRA's page of this train, if the service or this page has read it. */
+  page(r: Run): Page | null {
+    if (!this.c.today(r)) return null;
+    const a = this.c.noticesOn() ? this.c.notices!.pages[r.train.no] : undefined,
+      b = this.asked.get(`${r.date}/${r.train.no}`),
+      x = a && a.date === r.date && a.at >= (b?.at ?? 0) ? a : b;
+    return x && nowMs() - x.at * 1000 < LIVE.noticesHeld ? x : null;
+  }
+  read(r: Run, x: Page) {
+    this.asked.set(`${r.date}/${r.train.no}`, x);
+  }
+  /** The evening before, a notice may take trains off by name, day and both ends of the stretch, written here the way that page would. */
+  private announced(r: Run): { at: number; off: string[]; note: string } | null {
+    if (!this.c.noticesOn()) return null;
+    const names = r.train.calls.map((c) => this.app.name(c.c));
+    for (const a of this.c.notices!.list)
+      for (const x of a.off ?? []) {
+        const from = x.no === r.train.no && x.date === r.date && names.find((n) => x.from.endsWith(n));
+        if (from) return { at: a.published ?? 0, off: [], note: `${from}-${x.to}間停駛` };
+      }
+    return null;
+  }
+  private cut = new Map<string, { note: string; at: number; parts: Parts | null }>();
+  /** What that page, or a notice of the day before, takes off the run. Only these say from where to where, so they come before the boards' marks. */
+  parts(r: Run): Parts | null {
+    const page = this.page(r),
+      x = page ?? this.announced(r);
+    if (!x) return null;
+    let had = this.cut.get(r.key);
+    if (had?.at !== x.at || had.note !== x.note) {
+      had = {
+        at: x.at,
+        note: x.note,
+        parts: partsOf(
+          r.train.calls.map((c) => ({ n: this.app.name(c.c), pass: c.pass })),
+          x,
+        ),
+      };
+      this.cut.set(r.key, had);
+    }
+    // on the live board after all: what was announced has been changed
+    return !page && had.parts?.cut === 0 && this.c.reported(r) ? null : had.parts;
+  }
+  /** Who says that this train, or part of it, does not run. */
+  source(r: Run): string {
+    return this.page(r) && this.parts(r) ? '臺鐵單一車次頁' : this.parts(r) ? '臺鐵公告' : '臺鐵車站看板';
+  }
+  /** In the middle of its run, between where it stops short and where another set takes over: nothing runs there. */
+  gapNow(r: Run): boolean {
+    const p = this.parts(r);
+    if (!p?.gaps.length) return false;
+    const t = this.c.secOf(r) - (this.c.reported(r) ? this.c.target(r) : 0),
+      { calls } = r.train;
+    return p.gaps.some(([i, j]) => t > calls[i].dep + 60 && t < calls[j].arr);
+  }
+  /** What runs in its place now, in TRA's words, and from where to where. */
+  insteadNow(r: Run): { by: string; a: string; b: string } | null {
+    const p = this.parts(r);
+    if (!p?.instead.length) return null;
+    const t = this.c.secOf(r) - (this.c.reported(r) ? this.c.target(r) : 0),
+      { calls } = r.train,
+      x = p.instead.find(({ from, to }) => t >= calls[from].arr - 600 && t <= calls[to].dep + 3600);
+    return x ? { by: x.by, a: this.app.name(calls[x.from].c), b: this.app.name(calls[x.to].c) } : null;
+  }
+  /** Stations where TRA's own boards, or its page of this train, show it as cancelled. */
   offAt(r: Run): string[] {
+    const p = this.parts(r);
+    if (p) return p.off.map((i) => r.train.calls[i].c);
     return this.c.noticesOn() && this.c.today(r) ? (this.c.notices!.cancels?.[r.train.no] ?? []) : [];
   }
   /** The board's last word on this run, for reading its marks. */
@@ -85,12 +157,16 @@ export class Marks {
   }
   /** Index of the first call TRA's boards take off the end of this run: 0 all of it, -1 none. */
   cutAt(r: Run): number {
+    const p = this.parts(r);
+    if (p) return p.cut;
     const marks = this.offAt(r);
     if (!marks.length || this.fromAt(r) > 0) return -1;
     return cutFrom(r.train.calls, marks, this.word(r), this.c.active() ? this.c.secOf(r) : null);
   }
   /** Index of the first call this run makes: more than 0 when TRA's boards take off only its beginning. */
   fromAt(r: Run): number {
+    const p = this.parts(r);
+    if (p) return p.cut === 0 ? 0 : p.from;
     const marks = this.offAt(r);
     return marks.length ? startFrom(r.train.calls, marks, this.word(r), this.c.active() ? this.c.secOf(r) : null) : 0;
   }
@@ -102,7 +178,7 @@ export class Marks {
   /** Stops before the first mark that may be off as well: their marks may be gone already, as their time has passed. */
   doubts(r: Run): number[] {
     const k = this.cutAt(r);
-    if (k <= 0) return [];
+    if (k <= 0 || this.parts(r)) return [];
     const first = this.first.get(`${r.date}/${r.train.no}`);
     return doubtful(
       r.train.calls,
@@ -124,12 +200,14 @@ export class Marks {
     const today = dateOf(nowMs());
     return [
       ...this.c.notices!.list.map(
-        (a) => `${a.id}${a.impact}${a.status}${a.cancelled.join()}${a.sections.map((s) => s.a + s.b).join()}`,
+        (a) =>
+          `${a.id}${a.impact}${a.status}${a.cancelled.join()}${(a.off ?? []).map((x) => x.no).join()}${a.sections.map((s) => s.a + s.b).join()}`,
       ),
       ...Object.keys(this.c.notices!.cancels ?? {}).map((no) => {
         const r = this.app.data.find(today, no);
         return `${no}:${r ? `${this.fromAt(r)}-${this.cutAt(r)}` : ''}`;
       }),
+      ...Object.values(this.c.notices!.pages).map((x) => x.note + x.off.length),
     ].join('|');
   }
   /** Cancelled on the way and not part of a notice's closed stretch, which has its own place to wait: the call it ends before, or -1. */
@@ -166,6 +244,8 @@ export class Marks {
   }
   /** A train that a current notice says does not run today. */
   cancelled(r: Run) {
+    const p = this.parts(r);
+    if (p) return p.cut === 0;
     return (
       this.c.noticesOn() &&
       this.c.today(r) &&
@@ -176,6 +256,7 @@ export class Marks {
     );
   }
   partly(r: Run) {
+    if (this.parts(r)) return !this.cancelled(r);
     return (
       this.c.noticesOn() &&
       this.c.today(r) &&

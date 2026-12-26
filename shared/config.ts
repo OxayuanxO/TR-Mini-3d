@@ -58,10 +58,59 @@ export const LIVE = {
   remembered: 3 * 60 * MIN,
   /** Notices and cancelled trains stand this long when no newer ones come. */
   noticesHeld: 3 * 60 * MIN,
+  /** The site's service has this long to answer. */
+  patience: 8000,
+  /** With a visitor's own key, while the site's service does not answer. */
   noticesEvery: 5 * MIN,
   noticesUrgent: 2 * MIN,
   /** No hand on the page for this long: it asks less often. */
   idle: 10 * MIN,
   /** A device clock this far off is put right. */
   skew: 30_000,
+} as const;
+
+/**
+ * The service behind /api (worker/): how often each source is asked while somebody looks at the site; with nobody there, nothing is asked. Milliseconds.
+ * calm: an ordinary day; trouble: a line is closed or many trains are late (see worker/mode.ts).
+ */
+export const HUB = {
+  /** Points of TDX a month that this site may use: 3 come with the free plan. Less if the same account serves something else. */
+  points: 3,
+  /** The board of delays; TDX itself has a new one every minute. */
+  board: { calm: 5 * MIN, trouble: 2 * MIN, slowest: 30 * MIN, slowestTrouble: 5 * MIN },
+  /** Trains cancelled by the station boards. */
+  cancels: { calm: 10 * MIN, trouble: 6 * MIN, slowest: 40 * MIN },
+  /** TDX's notices: TRA's own pages say the same without costing points, so these only add the codes of stations. */
+  alerts: { calm: 30 * MIN, trouble: 6 * MIN, slowest: 120 * MIN, alone: 5 * MIN },
+  /** TDX's copy of the news, only when TRA's own page cannot be read. */
+  copy: 10 * MIN,
+  highSpeed: 10 * MIN,
+  /** TRA's page of closed lines, its news, warnings, road reports: none of them costs points. */
+  lines: 2 * MIN,
+  news: 5 * MIN,
+  warnings: 5 * MIN,
+  roads: { calm: 10 * MIN, trouble: 5 * MIN },
+  /** After this many failures in a row TDX is asked instead of TRA's pages, and the page again once an hour. */
+  giveUp: 3,
+  tryAgain: 60 * MIN,
+  /** Waits after the first, second, third and every further failure. */
+  waits: [1 * MIN, 2 * MIN, 5 * MIN, 10 * MIN],
+  /** A key that TDX refused, or one without points left, is tried again after this long. */
+  keyAgain: 6 * 60 * MIN,
+  /** TDX takes five calls a minute from one key. */
+  calls: 5,
+  timeout: 8000,
+  /** An older answer is given at once while the new one is fetched, unless it is this old; then the page waits, but no longer than `patience`. */
+  stale: 30 * MIN,
+  patience: 5000,
+  /** The page of one train at TRA: shared for this long, and no more pages a minute than this from the whole site. */
+  train: { keep: 3 * MIN, aMinute: 10, atOnce: 3, again: 15 * MIN },
+  /** A notice that is no longer listed is kept this long, marked as such: gone is not the same as over. */
+  gone: 3 * 60 * MIN,
+  /** Trouble: a notice younger than this, `near` trains `late` minutes behind within `km`, or this share of all trains `some` minutes behind. */
+  trouble: { notice: 120 * MIN, near: 3, late: 15, km: 15, share: 0.2, some: 5, least: 20, heard: 25 * MIN },
+  /** Calm again after this many boards without a sign of it, and no sooner than this. */
+  calm: { boards: 3, after: 15 * MIN },
+  /** Points: never above `most` of the month's; up to `keep` of what is left stays for days with trouble, `aDay` of it for each day still to come. */
+  brake: { most: 0.95, keep: 0.35, aDay: 0.0158, trouble: 0.5, hours: 3 },
 } as const;

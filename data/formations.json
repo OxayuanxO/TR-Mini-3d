@@ -1,5 +1,5 @@
 {
- "note": "3D 列車的外觀與編組。sets 是可以選用的列車，cars 由 1 號車排到最後一節，「!」代表該節車轉 180 度；機車與行李車不編號，其餘從 1 數起，有加掛車時用 nums 寫出每節的編號。hauled 代表機車牽引，機車一律在前。rules 由上往下比對，第一條符合的生效：cls 車種代碼、no 車次、note 臺鐵備註要有的文字、lines 停靠任一站就算、lat 起訖站平均緯度、days 星期（0 是週日）、duty 代表查下面的 duties；among 依車次固定抽選，數字是比重。src 寫 official 表示車型由時刻表直接得知，其餘都是推估。",
+ "note": "3D 列車的外觀與編組。sets 是可以選用的列車，cars 由 1 號車排到最後一節，「!」代表該節車轉 180 度；機車與行李車不編號，其餘從 1 數起，有加掛車時用 nums 寫出每節的編號。hauled 代表機車牽引，機車一律在前。rules 由上往下比對，第一條符合的生效：cls 車種代碼、no 車次、note 臺鐵備註要有的文字、lines 停靠任一站就算、lat 起訖站平均緯度、days 星期（0 是週日）、duty 代表查下面的 duties；among 依車次固定抽選，數字是比重。src 寫 official 表示車型由時刻表直接得知，其餘都是推估。words 是臺鐵單一車次頁寫「改 PP 替駛」時用的字眼與對應的列車，由上往下比對。",
  "sets": {
   "emu3000": { "name": "EMU3000 新自強", "tone": "熱情紅", "group": "對號列車", "cars": ["emu3000-ed", "!emu3000-em", "!emu3000-ep", "!emu3000-em", "!emu3000-et", "!emu3000-ms", "!emu3000-ep", "!emu3000-em", "emu3000-em", "emu3000-ep", "emu3000-em", "!emu3000-ed2"], "text": "日立製，12 節編組，白色車身配黑色車頭面罩，第 6 車是騰雲座艙，集電弓在第 3、7、10 車。色帶是紅色，代表熱情，第 1 到 16 組採用。" },
   "emu3000-blue": { "name": "EMU3000 新自強", "tone": "知性藍", "group": "對號列車", "cars": ["emu3000-blue-ed", "!emu3000-blue-em", "!emu3000-blue-ep", "!emu3000-blue-em", "!emu3000-blue-et", "!emu3000-blue-ms", "!emu3000-blue-ep", "!emu3000-blue-em", "emu3000-blue-em", "emu3000-blue-ep", "emu3000-blue-em", "!emu3000-blue-ed2"], "text": "日立製，12 節編組，白色車身配黑色車頭面罩，第 6 車是騰雲座艙，集電弓在第 3、7、10 車。色帶是藍色，代表知性，第 36 到 50 組採用。" },
@@ -141,6 +141,10 @@
    ] }
   ]
  },
+ "words": [
+  ["EMU ?3000|3000 ?型|新自強", "emu3000"], ["太魯閣|TEMU ?1000", "taroko"], ["普悠瑪|TEMU ?2000", "puyuma"], ["^PP|推拉", "pp"], ["DR ?3100|柴聯", "dr3100"],
+  ["DR ?1000|柴油客車", "dr1000"], ["莒光", "chukuang"], ["EMU ?900", "emu900"], ["EMU ?800", "emu800"], ["EMU ?700", "emu700"], ["EMU ?600", "emu600"], ["EMU ?500|區間車", "emu500"]
+ ],
  "rules": [
   { "set": "taroko", "cls": ["1101"], "src": "official", "why": "時刻表車種是太魯閣" },
   { "set": "puyuma", "cls": ["1107"], "src": "official", "why": "時刻表車種是普悠瑪" },

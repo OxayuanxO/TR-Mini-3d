@@ -70,7 +70,7 @@ web/src/        網頁
   late.ts                                       誤點標示、按鈕與清單
   guide.ts welcome.ts               新手引導、首次使用的詢問
   pwa.ts sw.ts                      安裝、離線、換新版
-server/         在自己電腦執行時的伺服器（讀 .env 的 TDX 金鑰）
+worker/         網站後端：/api/live 等（Cloudflare Worker 與 Durable Object），設定在 wrangler.jsonc
 tools/          瀏覽器操作測試與平行檢查
 data/           進儲存庫的資料；每個檔的來源見 DATA-LICENSE.md
 ```

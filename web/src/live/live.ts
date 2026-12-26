@@ -1,68 +1,81 @@
-// Where real-time information comes from. The app only knows this interface, so a source can be swapped freely.
-// When to ask is decided elsewhere (livepanel.ts); a source only answers.
-import { nowMs } from '../core/now.ts';
-import {
-  FREE_POINTS,
-  keepNewer,
-  points,
-  Tdx,
-  TdxError,
-  type AlertFeed,
-  type Board,
-  type Pace,
-  type Store,
-  type Usage,
-} from '../../../shared/tdx.ts';
+// Where real-time information comes from: the site's own service at /api, and TDX directly for a visitor who has a key of their own.
+// When to ask is decided in feed.ts; here is only how, and what an answer means.
+import { nowMs, setClock } from '../core/now.ts';
+import { isAnswer, toBoard, type Answer, type Hint, type Page } from '../../../shared/live.ts';
+import { parseAlerts, readLines, readNews, type AlertFeed, type Origin } from '../../../shared/notice.ts';
+import { FREE_POINTS, keepNewer, points, Tdx, type Board, type Store, type Usage } from '../../../shared/tdx.ts';
+import { LIVE } from '../../../shared/config.ts';
 
 export interface LiveState extends Board {
-  usage: Usage;
-  budget: number;
   got: number;
-  pace: Pace;
+  /** Milliseconds until the next board, at the present pace. */ every: number;
+  /** With a visitor's own key: what it has used this month. */ usage?: Usage;
 }
 export interface Notices extends AlertFeed {
   got: number;
+  /** When each source was last read, and whether the last attempt went well. */
+  read: Partial<Record<Origin, { at: number; ok: boolean }>>;
+  hints: Hint[];
+  highSpeed: { at: number; ok: boolean; text: string } | null;
+  /** TRA's pages of single trains, by train number. */ pages: Record<string, Page>;
 }
-export interface LiveOptions {
-  seconds: number;
-  platforms: boolean;
-}
-export interface LiveSource {
-  kind: 'none' | 'server' | 'tdx';
-  label: string;
-  /** `maxAge`: an answer this recent, already fetched by another tab or page, is good enough. */
-  board(maxAge: number, platforms: boolean): Promise<LiveState>;
-  notices(maxAge: number): Promise<Notices>;
-}
-/** Timetable only: every position is computed from the published schedule. */
-export class NoLive implements LiveSource {
-  kind = 'none' as const;
-  label = '時刻表模式，未含即時誤點';
-  board(): Promise<LiveState> {
-    return Promise.reject(new TdxError('沒有即時資料來源', true));
+
+const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+/** Anything but a readable answer of the right version within eight seconds is no answer. */
+async function api(path: string): Promise<{ v?: number }> {
+  const sent = Date.now();
+  let r: Response;
+  try {
+    r = await fetch(`${base}api/${path}`, { cache: 'no-store', signal: AbortSignal.timeout(LIVE.patience) });
+  } catch (e) {
+    throw new Error((e as Error).name === 'TimeoutError' ? '即時服務 8 秒內沒有回應' : '連不上即時服務');
   }
-  notices(): Promise<Notices> {
-    return Promise.reject(new TdxError('沒有即時資料來源', true));
+  if (!r.ok) throw new Error(`即時服務回應 HTTP ${r.status}`);
+  let j: { v?: number; now?: number } | null;
+  try {
+    j = (await r.json()) as typeof j;
+  } catch {
+    throw new Error('即時服務的回應無法解讀');
   }
+  if (typeof j?.now === 'number') setClock(j.now * 1000 - 500, sent, Date.now());
+  return j ?? {};
 }
-const answer = async <T>(r: Response, none: string): Promise<T> => {
-  const j = (await r.json().catch(() => ({}))) as T & { error?: string; fatal?: boolean };
-  if (!r.ok) throw new TdxError(j.error ?? none, j.fatal);
+/** `have`: the time of the board this page holds already. */
+export async function askSite(have: number): Promise<Answer> {
+  const j = await api(`live?have=${have}`);
+  if (!isAnswer(j)) throw new Error('即時服務的回應格式不同');
   return j;
-};
-/** Local edition: the little server holds the key and shares one poll between all open pages. */
-export class ServerLive implements LiveSource {
-  kind = 'server' as const;
-  label = '即時誤點：本機伺服器';
-  async board(_: number, platforms: boolean) {
-    return answer<LiveState>(
-      await fetch(`/api/live${platforms ? '?platforms=1' : ''}`, { cache: 'no-store' }),
-      '本機伺服器沒有回應',
-    );
-  }
-  async notices() {
-    return answer<Notices>(await fetch('/api/alerts', { cache: 'no-store' }), '本機伺服器沒有回應');
-  }
+}
+export async function askTrain(no: string, date: string): Promise<{ state: string; page: Page | null }> {
+  const j = (await api(`train/${no}?date=${date}`)) as { state?: string; page?: Page | null };
+  if (typeof j.state !== 'string') throw new Error('即時服務的回應格式不同');
+  return { state: j.state, page: j.page && Array.isArray(j.page.off) ? j.page : null };
+}
+/** The service's times are by its own clock; `by` turns them into this page's. */
+const by = (a: Answer) => nowMs() - a.now * 1000;
+export function boardOf(a: Answer, had: LiveState | null): LiveState | null {
+  const got = { got: a.got * 1000 + by(a), every: a.every * 1000 };
+  if (a.trains?.length) return { ...toBoard(a.trains, a.at), ...got };
+  return !a.trains && had ? { ...had, ...got } : null;
+}
+export function noticesOf(a: Answer): Notices {
+  const now = nowMs(),
+    at = (s: { at: number; ok: boolean }) => ({ at: s.at ? s.at * 1000 + by(a) : 0, ok: s.ok }),
+    read = { lines: at(a.lines), tdx: at(a.alerts), news: at(a.news) };
+  return {
+    at: a.now * 1000,
+    got: Math.max(...Object.values(read).map((x) => x.at)),
+    list: [
+      ...readLines(a.lines.list, now),
+      ...parseAlerts({ Alerts: a.alerts.list }, now).list,
+      ...readNews(a.news.list, now),
+    ],
+    ...(a.cancels ? { cancels: a.cancels } : {}),
+    read,
+    hints: a.hints.filter((h) => !h.until || h.until * 1000 > now),
+    highSpeed: a.highSpeed,
+    pages: a.pages ?? {},
+  };
 }
 
 const KEY = 'tra-tdx-key',
@@ -90,7 +103,7 @@ export const saveKey = (k: { id: string; secret: string } | null) => {
 const browserStore: Store = { get: () => read(STATE, {}), set: (v) => localStorage.setItem(STATE, JSON.stringify(v)) };
 interface Shared {
   board?: { v: LiveState; got: number; platforms: boolean };
-  notices?: { v: Notices; got: number };
+  notices?: { v: AlertFeed; got: number };
   busy?: Record<string, number>;
 }
 /**
@@ -125,40 +138,40 @@ async function shared<T>(
   }
 }
 /** The visitor's own key, kept in this browser and sent to TDX only. */
-export class BrowserLive implements LiveSource {
-  kind = 'tdx' as const;
-  label = '即時誤點：直連 TDX';
+export class OwnKey {
   private tdx: Tdx;
   constructor(key: { id: string; secret: string }, host?: string) {
     this.tdx = new Tdx(key.id, key.secret, browserStore, FREE_POINTS, host);
   }
-  board(maxAge: number, platforms: boolean) {
-    return shared(
+  /** `maxAge`: an answer this recent, already fetched by another tab, is good enough. */
+  async board(maxAge: number, platforms: boolean): Promise<LiveState> {
+    const s = await shared(
       'board',
       maxAge,
       (e) => !platforms || !!(e as Shared['board'])!.platforms,
       async () => {
         const b = keepNewer(read<Shared>(SHARED, {}).board?.v, await this.tdx.board(platforms));
-        /* what another tab, or this page before it was loaded again, already knew */ return {
-          ...b,
-          platforms: platforms ? b.platforms : {},
-          usage: this.tdx.usage(),
-          budget: FREE_POINTS,
-          got: nowMs(),
-          pace: this.tdx.pace(),
-        };
+        /* what another tab, or this page before it was loaded again, already knew */
+        return { ...b, platforms: platforms ? b.platforms : {}, got: nowMs(), every: maxAge };
       },
       platforms,
-    ).then((s) => ({ ...s, usage: this.tdx.usage(), pace: this.tdx.pace() }));
+    );
+    return { ...s, every: maxAge, usage: this.tdx.usage() };
   }
-  notices(maxAge: number) {
-    return shared(
+  /** Only for when the site's own service does not answer. */
+  async notices(maxAge: number): Promise<Notices> {
+    const f = await shared(
       'notices',
       maxAge,
-      (e) => (e.v as Notices).list.every((a) => a.cause) /* not what a tab with an older version left */,
-      async () => ({ ...(await this.tdx.alerts()), got: nowMs() }),
+      (e) => (e.v as AlertFeed).list.every((a) => a.cause) /* not what a tab with an older version left */,
+      () => this.tdx.alerts(),
     );
+    return { ...f, got: nowMs(), read: { tdx: { at: nowMs(), ok: true } }, hints: [], highSpeed: null, pages: {} };
+  }
+  /** How much slower to ask, so that the points last the month. */
+  get slower() {
+    return this.tdx.pace().factor;
   }
 }
-export const usageText = (s: LiveState) =>
-  `本月約用 ${points(s.usage).toFixed(2)}／${s.budget} 點，今天 ${s.usage.dayCalls ?? 0} 次（估算）`;
+export const usageText = (u: Usage) =>
+  `本月約用 ${points(u).toFixed(2)}／${FREE_POINTS} 點，今天 ${u.dayCalls ?? 0} 次（估算）`;

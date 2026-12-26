@@ -106,7 +106,7 @@ npm start
 
 ## 修正股道與月台
 - **校正單一車站**：在車站頁按「校正股道」，改完匯出 JSON，放進 `data/overrides/`。畫面會標「手動校正」。
-- **匯出慣用月台**：本地版的即時資料面板可匯出，存成 `data/platform-history.json` 後隨網站部署。
+- **慣用月台**：`npm run record -- platforms` 用 `.env` 的金鑰記錄各班車實際停靠的月台，存在 `local/platform-history.json`；複製到 `data/` 後隨網站部署。
 - **可改的設定**：電子票證與 TPASS 的適用車種、費率在 `data/ticket-rules.json`（算法在 `shared/fare.ts`，測試以臺鐵票價試算的 11 個區間核對），站名用字的注音在 `shared/zhuyin.ts`（新增車站時，測試會指出缺哪個字），列車編組與派車規則在 `data/formations.json`。
 - **更換單一車次的車型**：在班次面板按「依據與更換」，只存在自己的瀏覽器，畫面標「手動校正」。
 

@@ -7,3 +7,7 @@ local/
 .env.*
 !.env.example
 *.log
+.dev.vars
+.dev.vars.*
+.wrangler/
+worker/cloudflare.d.ts

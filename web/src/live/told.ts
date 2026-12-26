@@ -1,11 +1,13 @@
 // The notices and the news that count now, and places with many late trains that neither explains.
 import { nowMs } from '../core/now.ts';
 import type { App } from '../core/app.ts';
-import { dateOf, shift } from '../core/clock.ts';
+import { dateOf, msOf, shift } from '../core/clock.ts';
 import type { Run } from '../core/data.ts';
-import type { Alert } from '../../../shared/tdx.ts';
+import type { Alert } from '../../../shared/notice.ts';
+import { HUB } from '../../../shared/config.ts';
 import { jams, LATE } from '../../../shared/model/jam.ts';
 import { covers } from './marks.ts';
+import { byWeight, merge, type Event } from './merge.ts';
 import type { LiveControl } from './control.ts';
 
 /** Many trains very late around one place; `where`: from the first of them to the last, along the line. */
@@ -13,7 +15,7 @@ export interface Jam {
   where: string[];
   runs: { run: Run; delay: number }[];
 }
-const NONE: Alert[] = [],
+const NONE: Event[] = [],
   TOLD = 90 * 60_000,
   OVER = 3 * 3600_000;
 /* how long a piece of news counts by itself, and one that says it is over */
@@ -26,14 +28,14 @@ export class Told {
     this.app = c.app;
   }
   /** The notices and the news that count now. The same list until something in it changes. */
-  current(): Alert[] {
+  current(): Event[] {
     if (!this.c.noticesOn()) return NONE;
     const n = this.c.notices!,
       key = `${n.got}|${this.c.active() ? this.app.liveState!.at : 0}|${Math.floor(nowMs() / 60_000)}`;
     if (key !== this.toldKey) {
       this.toldKey = key;
-      const list = this.newsNow(n.list),
-        sig = `${n.got}|${list.map((a) => a.id).join()}`;
+      const list = this.events(n.list),
+        sig = `${n.got}|${list.map((a) => a.id + (a.gone ?? '')).join()}`;
       if (sig !== this.toldSig) {
         this.toldSig = sig;
         this.told = list;
@@ -43,45 +45,87 @@ export class Told {
   }
   private toldKey = '';
   private toldSig = '';
-  private told: Alert[] = NONE;
+  private told: Event[] = NONE;
   /** News of a trouble a notice has covered: when that notice goes, it is over. */ private covered = new Set<string>();
-  /**
-   * TRA's news is not taken back when the trouble ends: that of 149 on 2026-12-16 still says "暫時不通" ten days on. So a piece of it counts for an hour and a half,
-   * until the time it gives, or for as long as trains near the place are very late or cancelled. A newer piece on the same place replaces it, and a notice there takes its place.
-   */
-  private newsNow(all: Alert[]): Alert[] {
-    if (!all.some((a) => a.news)) return all;
-    const out = all.filter((a) => !a.news),
-      now = nowMs(),
-      had: Set<string>[] = [];
+  /** Which event a notice or a piece of news belongs to. */ private ids = new Map<string, string>();
+  /** Withdrawn, and trains have been running through again since: over. */ readonly over = new Set<string>();
+  /** What the sources say, one entry for each event, without what no longer counts. */
+  private events(all: Alert[]): Event[] {
+    const now = nowMs(),
+      where = (a: Alert) => this.c.incidents.where(a),
+      list = merge(all, where, this.ids);
+    for (const e of list) if (!e.news) for (const s of e.said) if (s.from === 'news') this.covered.add(s.id);
+    const had: Set<string>[] = [];
     let broad = false;
-    for (const a of all)
-      if (a.news) {
-        const at = new Set(this.c.incidents.where(a).flat()),
-          on = (c: string) => at.has(c),
-          i = out.findIndex((o) => !o.news && this.c.incidents.where(o).flat().some(on));
-        if (i >= 0) {
-          this.covered.add(a.id);
-          out[i] = { ...out[i], also: [...(out[i].also ?? []), { title: a.title, url: a.url }] };
-          continue;
-        }
-        if (this.covered.has(a.id) || (at.size ? had.some((s) => [...s].some(on)) : broad)) continue;
+    return list
+      .sort((a, b) => (b.published ?? 0) - (a.published ?? 0))
+      .filter((e) => {
+        if (!e.gone) this.over.delete(e.id);
+        if (!e.news) return !e.gone || this.lingers(e, now);
+        // a newer piece of news on the same place replaces it
+        const at = new Set(where(e).flat());
+        if (
+          e.said.some((s) => this.covered.has(s.id)) ||
+          (at.size ? had.some((s) => [...s].some((c) => at.has(c))) : broad)
+        )
+          return false;
         if (at.size) had.push(at);
         else broad = true;
-        const age = now - a.published!,
-          marks = Object.values(this.c.notices!.cancels ?? {});
-        if (
-          a.impact === 'restored'
-            ? age < OVER
-            : age < TOLD ||
-              (a.expect !== null && now < a.expect + 30 * 60_000) ||
-              (at.size
-                ? (this.c.active() ? this.feltAt(at) : age < OVER) || marks.filter((m) => m.some(on)).length > 1
-                : age < 2 * OVER || marks.length > 4)
-        )
-          out.push(a);
-      }
-    return out;
+        return this.newsCounts(e, at, now);
+      })
+      .sort(byWeight(now));
+  }
+  /**
+   * TRA's news is not taken back when the trouble ends: that of 149 on 2026-12-16 still says "暫時不通" ten days on. So a piece of it counts for an hour and a half,
+   * until the time it gives, or for as long as trains near the place are very late or cancelled.
+   */
+  private newsCounts(a: Event, at: Set<string>, now: number): boolean {
+    const age = now - a.published!,
+      marks = Object.values(this.c.notices!.cancels ?? {});
+    if (a.impact === 'restored') return age < OVER;
+    return (
+      age < TOLD ||
+      (a.expect !== null && now < a.expect + 30 * 60_000) ||
+      (at.size
+        ? (this.c.active() ? this.feltAt(at) : age < OVER) || marks.filter((m) => m.some((c) => at.has(c))).length > 1
+        : age < 2 * OVER || marks.length > 4)
+    );
+  }
+  /**
+   * A notice taken down is not the same as a line open again: on 2026-12-26 that of a derailment went when another train broke down elsewhere. It stands until
+   * trains have run through the place since, or its own end has passed, or three hours have gone by (one, when no board tells of the trains).
+   */
+  private lingers(e: Event, now: number): boolean {
+    const since = now - e.gone!;
+    if (e.impact === 'restored' || (e.end !== null && !e.openEnd && e.end < now) || this.over.has(e.id)) return false;
+    if (since > (this.c.active() ? HUB.gone : OVER / 3)) return false;
+    if (!this.c.active() || !this.through(e)) return true;
+    this.over.add(e.id);
+    return false;
+  }
+  private through(e: Event): boolean {
+    const s = this.app.liveState!,
+      today = dateOf(nowMs()),
+      parts = this.c.incidents.where(e);
+    if (!parts.length) return true;
+    if (this.feltAt(new Set(parts.flat()))) return false;
+    return parts.every((p) => {
+      const set = new Set(p);
+      let n = 0;
+      for (const d of [shift(today, -1), today])
+        for (const r of this.app.data.day(d)) {
+          const x = s.trains[r.train.no],
+            { calls } = r.train;
+          if (!x?.seen || x.seen < e.gone! || !this.c.owns(r)) continue;
+          const i0 = calls.findIndex((c) => set.has(c.c)),
+            i1 = calls.findLastIndex((c) => set.has(c.c)),
+            k = calls.findIndex((c) => c.c === x.station);
+          // past the far end, and there only since the notice went
+          if (i1 > i0 && (k > i1 || (k === i1 && x.status !== 0)) && msOf(d, calls[i1].arr + x.delay * 60) > e.gone!)
+            n++;
+        }
+      return n >= (e.impact === 'blocked' ? 1 : 3);
+    });
   }
   private feltAt(at: Set<string>) {
     const near = this.c.incidents.wide(at, 5);
@@ -95,7 +139,7 @@ export class Told {
   /** Places with many trains very late that neither a notice nor the news accounts for. */
   jams(): Jam[] {
     const told = this.current()
-      .filter((a) => a.news)
+      .filter((a) => a.news || a.gone)
       .map((a) => this.c.incidents.wide(this.c.incidents.where(a).flat(), 5));
     return this.crowds().filter((j) => !told.some((s) => j.where.some((c) => s.has(c))));
   }
@@ -109,7 +153,7 @@ export class Told {
       key = `${s.at}|${this.c.notices?.got ?? ''}`;
     if (key === this.crowdKey) return this.crowdList;
     this.crowdKey = key;
-    const told = this.c.noticesOn() ? this.c.notices!.list.filter((a) => !a.news) : NONE,
+    const told = this.c.noticesOn() ? this.c.notices!.list.filter((a) => !a.news && !a.gone) : NONE,
       was = new Set(this.crowdList.flatMap((j) => j.where)),
       { lines } = app.data.net.data,
       today = dateOf(nowMs()),
@@ -142,14 +186,14 @@ export class Told {
       runs: g.map(({ run, delay }) => ({ run, delay })).sort((a, b) => b.delay - a.delay),
     })));
   }
-  forTrain(r: Run): Alert[] {
+  forTrain(r: Run): Event[] {
     if (!this.c.noticesOn() || !this.c.today(r)) return [];
     const m = this.c.incidents.meet(r);
     return this.current().filter(
       (a) => (a.trains.includes(r.train.no) && covers(a, dateOf(nowMs()))) || m?.s.alert.id === a.id,
     );
   }
-  forStation(code: string): Alert[] {
+  forStation(code: string): Event[] {
     return this.current().filter(
       (a) => a.stations.includes(code) || this.c.incidents.where(a).some((p) => p.includes(code)),
     );

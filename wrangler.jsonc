@@ -1,0 +1,24 @@
+{
+  // The site on Cloudflare: its files, and the small service behind /api (worker/). Free plan. See docs/v2/architecture.md.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tra-mini-3d",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-26",
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // files are free and unlimited; only /api counts as a request
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }] },
+  "exports": { "LiveHub": { "type": "durable-object", "storage": "sqlite" } },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "env": {
+    // the same site for looking at before it goes out; it has no key of TDX and so shows what happens without one
+    "preview": {
+      "name": "tra-mini-3d-preview",
+      "durable_objects": { "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }] }
+    }
+  }
+}

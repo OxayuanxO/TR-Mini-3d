@@ -19,7 +19,6 @@ import { trainPanel } from './ui/train.ts';
 import { HoverTip } from './ui/hover.ts';
 import { makeSheet } from './ui/sheet.ts';
 import { kindInfo } from './core/data.ts';
-import { NoLive } from './live/live.ts';
 import { install as installCorrections } from './ui/correct.ts';
 import { LiveControl } from './live/control.ts';
 import { livePanel } from './live/settings.ts';
@@ -197,7 +196,6 @@ async function boot() {
     data,
     clock,
     map,
-    live: new NoLive(),
     liveState: null,
     micro: null,
     due: null,
@@ -449,11 +447,11 @@ async function boot() {
       dataText.className = from || stale ? 'stale' : '';
     }
   };
-  const modeText = h('span.mode-live', {}, app.live.label),
+  const modeText = h('span.mode-live', {}, '時刻表模式'),
     mode = h(
       'div.mode',
       {},
-      h('button', { type: 'button', title: '即時資料設定', onclick: () => livePanel(control) }, modeText),
+      h('button', { type: 'button', title: '資料狀態', onclick: () => livePanel(control) }, modeText),
       h(
         'button',
         { type: 'button', title: '資料來源與標示說明', onclick: () => aboutPanel(app) },
@@ -1041,11 +1039,10 @@ async function boot() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void askClock();
   });
-  void control.init().then(() => {
-    if (params.has('guide')) app.tour(params.get('guide') === '2');
-    else if (firstVisit()) welcome(app, control);
-    startPwa(app, control.local);
-  });
+  control.init();
+  if (params.has('guide')) app.tour(params.get('guide') === '2');
+  else if (firstVisit()) welcome(app, control);
+  startPwa(app);
   requestAnimationFrame(frame);
 }
 void boot();

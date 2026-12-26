@@ -4,19 +4,25 @@ import type { App } from '../core/app.ts';
 import { dateOf, msOf, shift } from '../core/clock.ts';
 import type { Run } from '../core/data.ts';
 import { getJson } from '../core/http.ts';
-import { BrowserLive, NoLive, savedKey, ServerLive, type LiveOptions, type LiveState, type Notices } from './live.ts';
-import { keepNewer, TdxError, usual, type History } from '../../../shared/tdx.ts';
+import { Feed } from './feed.ts';
+import { askTrain, savedKey, saveKey, type LiveState, type Notices } from './live.ts';
+import { keepNewer, usual, type History } from '../../../shared/tdx.ts';
 import { Fleet } from '../../../shared/model/fleet.ts';
 import { range } from '../../../shared/model/range.ts';
 import { Traffic } from '../../../shared/model/traffic.ts';
 import { Trouble } from '../../../shared/model/trouble.ts';
-import { LIVE } from '../../../shared/config.ts';
+import { HUB, LIVE } from '../../../shared/config.ts';
 import { Incidents } from './incident.ts';
 import { Marks } from './marks.ts';
 import { Told } from './told.ts';
 import { Watch } from './watch.ts';
 
 const LAST = 'tra-last';
+/** For a visitor's own key: how often to ask for the board, and whether to ask for platforms too. */
+export interface OwnOptions {
+  seconds: number;
+  platforms: boolean;
+}
 
 export class LiveControl {
   readonly app: App;
@@ -26,20 +32,10 @@ export class LiveControl {
   /** The notices and news that count now. */ readonly told: Told;
   private fleet_: Fleet<Run> | null = null;
   private trouble: Trouble | null = null;
-  private serverReady = false;
   private history: History | null = null;
-  private error = '';
-  private last = 0;
   notices: Notices | null = null;
-  noticeError = '';
-  private lastBoard = 0;
-  private lastNotice = 0;
-  private retryBoard = 0;
-  private retryNotice = 0;
-  private busyBoard = false;
-  private busyNotice = false;
+  /** Asks for boards and notices. */ readonly feed: Feed;
   private lastCheck = 0;
-  private stopped = false;
   private lastInput = nowMs();
   onchange: () => void = () => undefined;
   constructor(app: App) {
@@ -48,6 +44,7 @@ export class LiveControl {
     this.marks = new Marks(this);
     this.watch = new Watch(this);
     this.told = new Told(this);
+    this.feed = new Feed({ board: (s) => this.board(s), notices: (n) => this.hear(n), change: () => this.onchange() });
     // Order of trust after hand corrections: live board, then what was seen before.
     app.data.hinter = (t, i) => {
       const c = t.calls[i],
@@ -69,7 +66,9 @@ export class LiveControl {
       this.active() && this.today(run)
         ? (app.liveState!.platforms[`${run.train.calls[i].c}|${run.train.no}`] ?? null)
         : null;
-    app.data.skip = (run) => this.cancelled(run) || this.ended(run) || this.marks.early(run) || this.lapsed(run);
+    app.data.skip = (run) =>
+      this.cancelled(run) || this.ended(run) || this.marks.early(run) || this.marks.gapNow(run) || this.lapsed(run);
+    app.data.rolling.instead = (run) => this.marks.insteadNow(run);
     app.data.turned = () => this.incidents.turned();
     app.data.keeps = (calls) =>
       this.current().some((a) => a.cause.some((c) => app.data.find(dateOf(nowMs()), c.no)?.train.calls === calls));
@@ -263,56 +262,32 @@ export class LiveControl {
     if (this.watch.unsure(r) > 0) return '等待回報';
     return this.noticesOn() && m?.s.blocked && (beyond ? i >= m.i0 : i > m.i0) ? '前方不通' : '';
   }
-  options(): LiveOptions {
+  options(): OwnOptions {
     try {
       return { seconds: 60, platforms: false, ...JSON.parse(localStorage.getItem('tra-live') ?? '{}') };
     } catch {
       return { seconds: 60, platforms: false };
     }
   }
-  get serverHasKey() {
-    return this.serverReady;
-  }
-  /** Served by the edition on one's own computer. */ local = false;
-  async init() {
+  init() {
     getJson<History>('platform-history.json')
       .then((x) => {
         this.history = x;
         this.app.data.forget();
       })
       .catch(() => undefined);
-    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname))
-      try {
-        const s = (await (await fetch('/api/status')).json()) as { live?: boolean; edition?: string };
-        this.serverReady = !!s.live;
-        this.local = s.edition === 'local';
-        const x = (await (await fetch('/api/platform-history')).json()) as History;
-        if (Object.keys(x.items ?? {}).length) {
-          this.history = x;
-          this.app.data.forget();
-        }
-      } catch {
-        /* static hosting or dev server: no local service */
-      }
-    this.use(this.serverReady ? 'server' : savedKey() ? 'tdx' : 'none');
-  }
-  use(kind: 'none' | 'server' | 'tdx') {
-    const { app } = this,
-      key = savedKey();
-    app.liveState = null;
-    this.notices = null;
-    this.error = this.noticeError = '';
-    this.stopped = false;
-    app.data.liveShift = null;
-    app.data.forget();
-    this.fleet_ = null;
-    this.trouble?.clear();
-    this.watch.clear();
-    this.lastBoard = this.lastNotice = this.retryBoard = this.retryNotice = 0;
-    app.live = kind === 'server' ? new ServerLive() : kind === 'tdx' && key ? new BrowserLive(key) : new NoLive();
-    if (app.live.kind === 'none') localStorage.removeItem(LAST);
-    else this.recall();
+    this.recall();
     this.onchange();
+  }
+  /** Takes a visitor's own key into use, or forgets it. */
+  useKey(k: { id: string; secret: string } | null) {
+    saveKey(k);
+    this.feed.useKey();
+    this.feed.again();
+    this.onchange();
+  }
+  get ownKey() {
+    return !!savedKey();
   }
   /** The last board this browser saw: a page loaded again while the line to the server is down goes on from it. */
   private recall() {
@@ -397,91 +372,57 @@ export class LiveControl {
     app.data.liveShift = (r, i) => (this.reported(r) ? this.fleet.lateAt(r, r.train.calls[i].arr) : 0);
     app.data.refreshLive();
   }
-  /**
-   * When to ask. Nothing is asked while the page is hidden (animation frames stop), while the clock shows another time, or while no
-   * train runs by the timetable. Left alone for ten minutes, and when the month's points are being spent faster than the calendar,
-   * the pace slows. TDX's own update time is respected, so the same data is never fetched twice.
-   */
-  private schedule() {
-    const { app } = this,
-      now = nowMs();
-    if (app.live.kind === 'none' || this.stopped || !app.clock.live) return;
-    const quiet = this.quiet(),
-      idle = now - this.lastInput > LIVE.idle && !app.follow,
-      pace = app.liveState?.pace.factor ?? 1,
-      every = this.options().seconds * 1000 * pace * (idle ? 5 : 1);
-    this.fresh = Math.max(LIVE.fresh, every * 1.5 + 120_000);
-    const next = app.liveState?.next ?? 0,
-      due = Math.max(this.lastBoard + every, Math.min(next + 3000, this.lastBoard + every * 4));
-    if (!quiet && !this.busyBoard && now >= due && now >= this.retryBoard) {
-      this.busyBoard = true;
-      this.lastBoard = now;
-      app.live
-        .board(every - 5000, this.options().platforms)
-        .then(
-          (got) => {
-            const s = keepNewer(app.liveState, got);
-            this.take(s);
-            this.error = '';
-            try {
-              localStorage.setItem(LAST, JSON.stringify(s));
-            } catch {
-              /* private mode or no room: it is only for the next visit */
-            }
-          },
-          (e) => this.failed(e, false),
-        )
-        .finally(() => {
-          this.busyBoard = false;
-          this.onchange();
-        });
+  private board(got: LiveState) {
+    const had = this.app.liveState;
+    this.fresh = Math.max(LIVE.fresh, got.every * 1.5 + 120_000);
+    if (had && got.at < had.at && had.at - got.at < LIVE.stopped) return; // two sources: the older one adds nothing
+    const s = keepNewer(had, got);
+    if (had && s.at === had.at) {
+      this.app.liveState = { ...s, platforms: { ...had.platforms, ...s.platforms } }; // asked again, nothing new yet
+      return;
     }
-    // while a line is closed or trains are cancelled, notices change by the minute: ask every two minutes (TDX's own update cycle)
-    const urgent =
+    this.take(s);
+    try {
+      localStorage.setItem(LAST, JSON.stringify(s));
+    } catch {
+      /* private mode or no room: it is only for the next visit */
+    }
+  }
+  private hear(n: Notices) {
+    if (!n.got) return;
+    this.marks.keepMarks(n);
+    if (!this.noticesOn()) this.fleet.clear(); // the first word on closed lines and cancelled trains: to their places at once
+    this.notices = n;
+    this.app.data.forget();
+  }
+  private askedFor = new Map<string, number>();
+  /** Somebody looks at this train: what TRA's own page says of it today. `done` when there is something new. */
+  look(r: Run, done: () => void) {
+    const key = `${r.date}/${r.train.no}`,
+      now = nowMs();
+    if (!this.app.clock.live || !this.today(r) || this.feed.site.fails || !/^\d{1,4}[A-Z]?$/.test(r.train.no)) return;
+    if (now - (this.askedFor.get(key) ?? 0) < HUB.train.keep) return;
+    this.askedFor.set(key, now);
+    askTrain(r.train.no, r.date).then(
+      ({ page }) => {
+        if (!page || page.date !== r.date) return;
+        this.marks.read(r, page);
+        this.app.data.forget();
+        done();
+      },
+      () => undefined,
+    );
+  }
+  /** Something is going on that notices may change by the minute. */
+  private urgent() {
+    return (
       this.told
         .current()
         .some((a) => a.impact === 'blocked' || a.impact === 'single' || a.status === 0 || a.cancelled.length > 0) ||
       Object.keys(this.notices?.cancels ?? {}).length > 0 ||
       this.watch.stalls().length > 0 ||
-      this.told.crowds().length > 0;
-    const gap = urgent ? LIVE.noticesUrgent * pace : LIVE.noticesEvery * pace * (idle ? 3 : 1) * (quiet ? 3 : 1);
-    if (!this.busyNotice && now >= this.lastNotice + gap && now >= this.retryNotice) {
-      this.busyNotice = true;
-      this.lastNotice = now;
-      app.live
-        .notices(gap - 10_000)
-        .then(
-          (n) => {
-            this.marks.keepMarks(n);
-            if (!this.noticesOn()) this.fleet.clear(); // the first word on closed lines and cancelled trains: to their places at once
-            this.notices = n;
-            this.noticeError = '';
-            app.data.forget();
-          },
-          (e) => this.failed(e, true),
-        )
-        .finally(() => {
-          this.busyNotice = false;
-          this.onchange();
-        });
-    }
-  }
-  private failed(e: unknown, notice: boolean) {
-    const m = e instanceof TdxError ? e.message : '連不上即時資料',
-      fatal = e instanceof TdxError && e.fatal;
-    if (fatal) {
-      this.stopped = true;
-      this.error = m;
-      this.app.toast(m);
-      return;
-    }
-    if (notice) {
-      this.noticeError = m;
-      this.retryNotice = nowMs() + 120_000;
-    } else {
-      this.error = m;
-      this.retryBoard = nowMs() + 30_000;
-    }
+      this.told.crowds().length > 0
+    );
   }
   /** No train should be running now by the timetable (small hours). */
   private quietAt = 0;
@@ -534,7 +475,6 @@ export class LiveControl {
     return this.fleet_?.fadeUntil ?? 0;
   }
   frame(now: number) {
-    this.last = now;
     if (this.app.liveState) {
       if (!this.app.clock.live) this.fleet.clear(); // looking at another time: start afresh when back at now
       this.fleet.frame(now);
@@ -543,39 +483,37 @@ export class LiveControl {
     if (now - this.lastCheck > 1000) {
       this.lastCheck = now;
       if (this.app.liveState && this.app.clock.live) this.plan();
-      this.schedule();
+      if (this.app.clock.live)
+        this.feed.tick(
+          {
+            idle: nowMs() - this.lastInput > LIVE.idle && !this.app.follow,
+            quiet: this.quiet(),
+            urgent: this.feed.site.fails > 0 && this.urgent(),
+          },
+          this.options(),
+        );
     }
-  }
-  /** Why polling is slower than chosen, if it is. */
-  private slow(): string {
-    const { app } = this;
-    if (this.quiet()) return '目前沒有列車行駛，暫停查詢誤點';
-    if (nowMs() - this.lastInput > LIVE.idle && !app.follow) return '一段時間沒有操作，放慢查詢';
-    return app.liveState?.pace.why ?? '';
   }
   status(): { text: string; warn: boolean } {
     const { app } = this,
       s = app.liveState,
+      { site, own } = this.feed,
       at = (ms: number) => new Date(ms + 288e5).toISOString().slice(11, 16);
-    if (app.live.kind === 'none') return { text: app.live.label, warn: false };
     if (!app.clock.live) return { text: '不是現在的時刻，未套用即時資料', warn: false };
     if (!s) {
-      if (this.error) return { text: `${this.error}，目前依時刻表推測`, warn: true };
-      return { text: this.quiet() ? '目前沒有列車行駛' : '正在取得即時資料', warn: false };
+      if (this.quiet()) return { text: '目前沒有列車行駛', warn: false };
+      if (site.fails && !own.key) return { text: '連不上即時資料，依時刻表推測', warn: true };
+      if (site.state === 'off' && !own.key) return { text: '目前沒有誤點資料，依時刻表推測', warn: true };
+      return { text: '正在取得即時資料', warn: false };
     }
     const level = this.level();
     if (level === 'held') return { text: `即時資料中斷，沿用 ${at(s.at)} 的誤點`, warn: true };
     if (level === 'off') return { text: `離線推測，最後一次即時資料是 ${at(s.at)}`, warn: true };
-    const why = this.slow();
-    return { text: `即時誤點 ${at(s.at)} 更新${why ? `（${why}）` : ''}`, warn: false };
+    return { text: `即時誤點 ${at(s.at)} 更新`, warn: false };
   }
   /** Asks again at once, after a change of settings. */
   again() {
-    this.lastBoard = 0;
+    this.feed.again();
     this.onchange();
-  }
-  /** Platforms seen so far, to be saved as a file (local edition). */
-  habits(): History | null {
-    return this.history && Object.keys(this.history.items).length ? this.history : null;
   }
 }

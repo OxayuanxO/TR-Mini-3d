@@ -100,6 +100,9 @@ export class Rolling {
     string[]
   >;
   private like: Like | null;
+  /** How TRA writes of the kinds of trains, and the set that is meant. */ private words: [RegExp, string][];
+  /** What runs in a train's place today, in TRA's words. */
+  instead: ((run: Run) => { by: string; a: string; b: string } | null) | null = null;
   constructor(
     data: Data,
     json: {
@@ -109,6 +112,7 @@ export class Rolling {
       duties?: Duties;
       went?: Record<string, string[]>;
       like?: Like;
+      words?: [string, string][];
     },
   ) {
     this.data = data;
@@ -116,6 +120,7 @@ export class Rolling {
     this.duties = json.duties ?? null;
     this.went = json.went ?? {};
     this.like = json.like ?? null;
+    this.words = (json.words ?? []).filter(([, id]) => json.sets[id]).map(([w, id]) => [new RegExp(w, 'i'), id]);
     this.sets = json.sets;
     this.rules = json.rules.filter((r) => r.duty || r.like || (r.among ?? [[r.set!, 1]]).every(([s]) => this.sets[s]));
     // the first stop of a branch is the junction, which every passing train touches
@@ -259,7 +264,10 @@ export class Rolling {
     };
   }
   of(run: Run): Choice {
-    const own = this.local[run.train.no];
+    const own = this.local[run.train.no],
+      x = this.instead?.(run),
+      id = x && this.words.find(([w]) => w.test(x.by))?.[1];
+    if (x && id) return { id, src: 'official', why: `臺鐵單一車次頁寫著今天${x.a}到${x.b}改由 ${x.by} 替駛` };
     return own && this.sets[own] ? { id: own, src: 'manual', why: '你在這個瀏覽器指定的' } : this.guess(run);
   }
   /** Picks a set for a train number, or goes back to the rules. */

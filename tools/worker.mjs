@@ -1,0 +1,126 @@
+// The service behind /api in Cloudflare's own runtime on this computer, with made-up sources (tools/upstream.ts): no point of TDX is spent.
+// Needs web/dist. node tools/worker.mjs
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const root = new URL('../', import.meta.url).pathname,
+  dir = mkdtempSync(join(tmpdir(), 'tra-worker-')),
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  free = () =>
+    new Promise((ok) => {
+      const s = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = s.address();
+        s.close(() => ok(port));
+      });
+    }),
+  up = await free(),
+  port = await free(),
+  site = `http://127.0.0.1:${port}`,
+  kids = [];
+writeFileSync(
+  join(dir, 'env'),
+  `TDX_CLIENT_ID=made-up-id\nTDX_CLIENT_SECRET=made-up-secret\nUPSTREAM=http://127.0.0.1:${up}\n`,
+);
+const start = (cmd, args) => {
+  const k = spawn(cmd, args, {
+    cwd: root,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true', CI: '1' },
+  });
+  k.said = '';
+  for (const s of [k.stdout, k.stderr]) s.on('data', (d) => (k.said += d));
+  kids.push(k);
+  return k;
+};
+let failed = 0;
+const ok = (name, good, note = '') => {
+    if (!good) failed++;
+    console.log(`  ${good ? 'ok  ' : 'FAIL'} ${name}${note === '' ? '' : `（${note}）`}`);
+  },
+  hits = async () => (await fetch(`http://127.0.0.1:${up}/hits`)).json(),
+  set = (x) => fetch(`http://127.0.0.1:${up}/set`, { method: 'PUT', body: JSON.stringify(x) }),
+  get = async (path, o) => {
+    const t = performance.now(),
+      r = await fetch(site + path, o),
+      text = await r.text();
+    let j = null;
+    try {
+      j = JSON.parse(text);
+    } catch {}
+    return { status: r.status, j, text, head: r.headers, ms: performance.now() - t };
+  };
+try {
+  start(process.execPath, ['tools/upstream.ts', String(up)]);
+  const dev = start('npx', [
+    'wrangler',
+    'dev',
+    ...['--ip', '127.0.0.1', '--port', String(port), '--inspector-port', '0'],
+    ...['--env-file', join(dir, 'env'), '--persist-to', join(dir, 'state')],
+  ]);
+  let ready = false;
+  for (let i = 0; i < 160 && !ready; i++) {
+    await sleep(250);
+    ready = await fetch(`${site}/version.json`).then(
+      (r) => r.ok,
+      () => false,
+    );
+  }
+  ok('啟動', ready, ready ? '' : dev.said.slice(-400));
+  if (ready) {
+    const all = await Promise.all(Array.from({ length: 20 }, () => get('/api/live')));
+    ok(
+      '20 人同時來都有答案',
+      all.every((x) => x.status === 200 && x.j?.v === 1 && x.j.trains.length > 100),
+    );
+    await sleep(1200);
+    const h = await hits();
+    ok('對上游各只問一次', h.board === 1 && h.lines === 1 && h.token === 1, JSON.stringify(h));
+    const a = (await get('/api/live')).j;
+    ok('公告、停駛、單一車次頁都有', a.lines.list.length === 1 && !!a.pages['1248'] && a.mode === 'trouble');
+    ok('已有同一份看板就不重送', (await get(`/api/live?have=${a.at}`)).j.trains === null);
+    const x = await get('/api/health');
+    ok('狀態頁', x.j.key.using === 'main' && x.j.points.used > 0 && x.j.points.used < 0.1);
+    ok(
+      '每個來源都讀得懂',
+      Object.entries(x.j.sources).every(([, v]) => !v.fails),
+      Object.entries(x.j.sources)
+        .filter(([, v]) => v.fails)
+        .map(([k, v]) => `${k} ${v.why}`)
+        .join('、'),
+    );
+    ok('狀態頁沒有金鑰', !/made-up/.test(x.text) && !/made-up-(id|secret)/.test(dev.said));
+    ok('單一車次', /PP替駛/.test((await get('/api/train/132')).text));
+    for (const [path, status, o] of [
+      ['/api/train/132;ls', 400],
+      ['/api/train/132?date=19990101', 400],
+      ['/api/other', 404],
+      ['/api/live', 405, { method: 'POST' }],
+      ['/api/live', 403, { headers: { 'sec-fetch-site': 'cross-site' } }],
+      ['/no-such-file', 404],
+    ]) {
+      const r = await get(path, o);
+      ok(`${o?.method ?? 'GET'} ${path} 回 ${status}`, r.status === status && r.text.length < 1500, r.status);
+    }
+    ok('答案不留在快取', (await get('/api/live')).head.get('cache-control') === 'no-store');
+    // everything fails at once: the last answer stands, quickly, and nothing breaks
+    await set(
+      Object.fromEntries(['board', 'cancels', 'alerts', 'lines', 'newsList', 'warnings', 'roads'].map((k) => [k, 500])),
+    );
+    const y = await get('/api/live');
+    ok('上游全壞仍有上一份', y.status === 200 && y.j.trains.length > 100 && y.ms < 5500, `${Math.round(y.ms)} ms`);
+    ok('沒有程式錯誤', !/"event":"error"|Uncaught|exceeded/.test(dev.said));
+  }
+} finally {
+  for (const k of kids)
+    try {
+      process.kill(-k.pid, 'SIGTERM');
+    } catch {}
+  await sleep(300);
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+console.log(failed ? `${failed} 項沒過` : '全部通過');
+process.exit(failed ? 1 : 0);

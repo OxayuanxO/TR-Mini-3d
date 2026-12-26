@@ -1,4 +1,4 @@
-// Drives a headless Chrome for the checks in this folder, and serves the built site the way GitHub Pages does. Nothing to install: Node and Chrome are enough.
+// Drives a headless Chrome for the checks in this folder, and serves the built site as files, with an empty answer in place of the service behind /api. Nothing to install: Node and Chrome are enough.
 // CHROME gives the browser's path if it is not found; GPU=1 uses the graphics card instead of drawing in software.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -18,6 +18,29 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** What the service behind /api says when it has no key of TDX and there is nothing to tell. */
+const nothing = () => {
+  const now = Math.round(Date.now() / 1000),
+    none = { at: now, ok: true, list: [] };
+  return JSON.stringify({
+    v: 1,
+    now,
+    next: 120,
+    state: 'off',
+    mode: 'calm',
+    at: 0,
+    got: 0,
+    every: 300,
+    trains: [],
+    cancels: null,
+    lines: none,
+    news: none,
+    alerts: { ...none, at: 0 },
+    hints: [],
+    highSpeed: null,
+    pages: {},
+  });
+};
 /** Serves a folder under `base`; port 0 picks a free one. */
 export function serve(dir, base = '/', port = 0) {
   const zipped = new Map(),
@@ -26,6 +49,10 @@ export function serve(dir, base = '/', port = 0) {
         file = pathname.startsWith(base)
           ? normalize(join(dir, decodeURIComponent(pathname.slice(base.length)) || 'index.html'))
           : '';
+      if (pathname === `${base}api/live`) {
+        r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        return void r.end(nothing());
+      }
       if (!file.startsWith(normalize(dir)) || !existsSync(file) || statSync(file).isDirectory()) {
         r.writeHead(404);
         return void r.end('404');

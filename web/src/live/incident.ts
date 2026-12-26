@@ -4,7 +4,7 @@ import { nowMs } from '../core/now.ts';
 import type { App } from '../core/app.ts';
 import { dateOf, msOf, shift } from '../core/clock.ts';
 import type { Run } from '../core/data.ts';
-import type { Alert } from '../../../shared/tdx.ts';
+import type { Alert } from '../../../shared/notice.ts';
 import { Ways } from '../core/ways.ts';
 
 /** A stretch of line a current notice is about. */
@@ -92,23 +92,26 @@ export class Incidents {
   private places = new Map<string, string[][]>();
   /** The stretches a notice is about, whatever it says of them. A piece of news has it in the title; its text may name every place a train was sent to. */
   where(a: Alert): string[][] {
-    const key = `${a.id}|${a.updated}`,
+    const key = `${a.id}|${a.updated}|${a.place ?? ''}|${a.sections.length}|${a.title}`,
       hit = this.places.get(key);
     if (hit) return hit;
     const read = (t: string) => {
         const p = this.fromText(t).filter((x) => x.length > 1);
         return p.length ? p : this.fromStation(t);
       },
-      title = a.news ? read(a.title) : [];
+      place = a.place ? read(`${a.place}間。${a.place}站`) : [],
+      title = !place.length && a.news ? read(a.title) : [];
     const out = a.sections.length
       ? a.sections.map((s) => this.path(s.a, s.b))
       : a.stations.length >= 2
         ? [a.stations]
         : a.stations.length
           ? this.around(a.stations[0])
-          : title.length
-            ? title
-            : read(`${a.title}。${a.text}`);
+          : place.length
+            ? place
+            : title.length
+              ? title
+              : read(`${a.title}。${a.text}`);
     if (this.places.size > 200) this.places.clear();
     this.places.set(key, out);
     return out;

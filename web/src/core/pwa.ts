@@ -33,8 +33,8 @@ const apple = () =>
   /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 export const offline = () => !navigator.onLine;
 
-export function startPwa(app: App, local: boolean) {
-  if (!OWN || local) return; // the edition on one's own computer always serves its newest files
+export function startPwa(app: App) {
+  if (!OWN) return;
   const bar = h(
     'aside.renew',
     { hidden: true, role: 'status' },

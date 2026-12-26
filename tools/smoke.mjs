@@ -23,6 +23,10 @@ const find = (day, kind) => {
     ?.train.no;
 };
 
+/** Puts an answer of the service together inside the page: rows of [train, station, status, minutes late], and what TRA says. */
+const ANSWER = `const clockOf = (ms) => new Date(ms + 288e5).toISOString().slice(11, 19);
+      const answer = (rows, more = {}, at = Date.now() - 5e3) => { const s = (ms) => Math.round(ms / 1000), src = (list = []) => ({ at: s(Date.now()), ok: true, list });
+        return new Response(JSON.stringify({ v: 1, now: s(Date.now()), next: 30, state: 'live', mode: 'calm', at: s(at), got: s(Date.now()), every: 120, trains: rows.map(([no, station, status, late, seen]) => [no, station, status, late, clockOf(seen ?? at)]), cancels: {}, lines: src(more.lines), news: src(more.news), alerts: src(more.alerts), hints: more.hints ?? [], highSpeed: null, pages: more.pages ?? {} }), { headers: { 'content-type': 'application/json' } }); };`;
 const groups = {
   async desktop(p, ok) {
     await p.open(noon);
@@ -232,12 +236,13 @@ const groups = {
             /ODbL/.test(document.querySelector('.about').textContent),
         )),
     );
-    await p.press('即時資料設定');
+    await p.press('資料狀態');
     ok(
-      '即時資料設定',
+      '資料狀態',
       await p.until(
         () =>
-          document.querySelector('.panel h2')?.textContent === '即時資料' &&
+          document.querySelector('.panel h2')?.textContent === '資料狀態' &&
+          document.querySelectorAll('.live .sources > div').length >= 5 &&
           document.querySelectorAll('.live input').length >= 2,
         3000,
       ),
@@ -818,12 +823,16 @@ const groups = {
     const at = Date.parse(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}T12:00:00+08:00`);
     await p.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `{ const N = Date.now.bind(Date), D = Date, add = ${at} - N(); globalThis.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(N() + add); } static now() { return N() + add; } };
-      const real = fetch, stage = () => localStorage.getItem('stage'), iso = (ms) => new D(ms + 288e5).toISOString().slice(0, 19) + '+08:00';
+      const real = fetch, stage = () => localStorage.getItem('stage');
+      ${ANSWER}
       const board = () => { const a = window.__app, l = a.data.net.data.lines.map((x) => x.stops.map(([c]) => c)).find((x) => x.includes('4120') && x.includes('4150')), i = l.indexOf('4120'), near = new Set(l.slice(Math.max(0, i - 5), i + 10)), spot = (late) => new Map(a.data.active(a.clock.date, a.clock.sec, () => late).map((x) => [x.run.train.no, x.run.train.calls[x.where.kind === 'run' ? x.where.from : x.where.at].c])), now = spot(0), then = spot(2700);
-        return [...new Set([...now.keys(), ...then.keys()])].map((no) => { const late = stage() !== 'calm' && near.has(then.get(no)); return { TrainNo: no, StationID: late ? then.get(no) : now.get(no), TrainStationStatus: 2, DelayTime: late ? 45 : 0, UpdateTime: iso(Date.now() - 60e3) }; }).filter((x) => x.StationID); };
-      window.fetch = async (u, o) => { const s = String(u?.url ?? u); if (o?.method === 'HEAD') return new Response(null, { headers: { date: new D(Date.now()).toUTCString() } }); if (!s.includes('tdx.transportdata.tw')) return real(u, o); const j = (x) => new Response(JSON.stringify({ SrcUpdateTime: iso(Date.now() - 30e3), UpdateTime: iso(Date.now()), UpdateInterval: 60, ...x }), { headers: { 'content-type': 'application/json' } });
-        return s.includes('token') ? j({ access_token: 'x', expires_in: 86400 }) : s.includes('TrainLiveBoard') ? j({ TrainLiveBoards: board() }) : s.includes('StationLiveBoard') ? j({ StationLiveBoards: [] }) : s.includes('News') ? j({ Newses: stage() !== 'news' ? [] : [{ NewsID: 'n1', Title: '今日 999次自強號柳營站內西線行車事故說明', Description: '今日11：20  999次(3000型自強號)於柳營站內西線(K322+700處)第9車轉向架出軌，目前以東線單線雙向行車，本次事故無旅客受傷。', NewsURL: 'https://www.railway.gov.tw/', PublishTime: iso(Date.now() - 1800e3), UpdateTime: iso(Date.now() - 1800e3) }] }) : j({ Alerts: [] }); };
-      try { localStorage.setItem('tra-tdx-key', JSON.stringify({ id: 'made-up', secret: 'made-up' })); localStorage.removeItem('tra-live-shared'); localStorage.removeItem('tra-last'); localStorage.removeItem('tra-tdx-state'); } catch {} }`,
+        return [...new Set([...now.keys(), ...then.keys()])].map((no) => { const late = stage() !== 'calm' && near.has(then.get(no)); return [no, late ? then.get(no) : now.get(no), 2, late ? 45 : 0, Date.now() - 60e3]; }).filter((x) => x[1]); };
+      const NEWS = { id: 'n1', title: '今日 999次自強號柳營站內西線行車事故說明', text: '今日11：20  999次(3000型自強號)於柳營站內西線(K322+700處)第9車轉向架出軌，目前以東線單線雙向行車，本次事故無旅客受傷。', url: 'https://www.trc.com.tw/', at: Math.round(Date.now() / 1000) - 1800 };
+      const LINE = { line: '西部幹線', place: '新營-林鳳營', text: '受999次出軌事故影響，臺鐵自11：20起，新營站至林鳳營站間南下/北上列車以東正線單線行車，敬請見諒！', expect: '評估中', level: '列車延誤', at: Math.round(Date.now() / 1000) - 2400 };
+      window.fetch = async (u, o) => { const s = String(u?.url ?? u); if (o?.method === 'HEAD') return new Response(null, { headers: { date: new D(Date.now()).toUTCString() } }); if (!s.includes('/api/')) return real(u, o);
+        if (s.includes('/api/train/')) return new Response(JSON.stringify({ v: 1, state: 'none', page: null }));
+        const st = stage(); return answer(board(), { news: st === 'news' || st === 'both' ? [NEWS] : [], lines: st === 'both' ? [LINE] : [], hints: st === 'both' ? [{ from: 'warning', kind: '強風特報', text: '新竹沿海有強風', at: Math.round(Date.now() / 1000) - 600 }] : [] }); };
+      try { localStorage.removeItem('tra-last'); } catch {} }`,
     });
     const stage = async (name) => {
         await p.ev((n) => localStorage.setItem('stage', n), name);
@@ -899,6 +908,37 @@ const groups = {
     );
     await sleep(500);
     await p.shot('trouble-news');
+    ok('官網與消息說的是同一件事', await stage('both'));
+    ok(
+      '同一件事只列一則',
+      await p.until(
+        () => window.__app.control.current().length === 1 && window.__app.control.current()[0].said.length === 2,
+        6000,
+      ),
+      await p.ev(() =>
+        window.__app.control
+          .current()
+          .map((a) => a.title)
+          .join('；'),
+      ),
+    );
+    await p.until(() => /單線行車/.test(document.querySelector('.notices')?.textContent ?? ''), 6000);
+    await p.ev(() => document.querySelector('.notices .notice-title').click());
+    ok(
+      '兩個來源的原文都看得到',
+      await p.until(() => {
+        const t = document.querySelector('.panel:not([hidden])')?.textContent ?? '';
+        return (
+          /臺鐵路線運行狀態/.test(t) &&
+          /臺鐵最新消息/.test(t) &&
+          /轉向架出軌/.test(t) &&
+          /東正線單線行車/.test(t) &&
+          /強風特報/.test(t)
+        );
+      }, 3000),
+    );
+    await sleep(500);
+    await p.shot('trouble-both');
     ok('平常日', await stage('calm'));
     await sleep(1200);
     ok('平常日沒有公告列', (await p.ev(bar)) === '', await p.ev(bar));
@@ -919,22 +959,19 @@ const groups = {
       const N = Date.now.bind(Date), D = Date, t0 = N(); let ahead = Number(localStorage.getItem('ahead') ?? 0);
       const now = () => ${at} + ahead + N() - t0; globalThis.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(now()); } static now() { return now(); } };
       window.__now = () => performance.now() + ahead; window.__run = (ms) => { ahead += ms; localStorage.setItem('ahead', String(ahead)); };
-      const real = fetch, stage = () => localStorage.getItem('stage') ?? 'calm', iso = (ms) => new D(ms + 288e5).toISOString().slice(0, 19) + '+08:00';
+      const real = fetch, stage = () => localStorage.getItem('stage') ?? 'calm';
       // how late each train really is: those that stand before the closed line lose a minute every minute
       const late = JSON.parse(localStorage.getItem('late') ?? '{}'); let last = now();
       const shut = ['4150', '4160', '4170'];
       const spots = (more) => { const a = window.__app, out = new Map(); for (const x of a.data.active(a.clock.date, a.clock.sec, (r) => (late[r.train.no] ?? 0) + more)) out.set(x.run.train.no, x); return out; };
       const step = () => { const dt = (now() - last) / 1000; last = now(); if (stage() === 'shut') for (const [no, x] of spots(0)) { const c = x.run.train.calls, i = x.where.kind === 'run' ? x.where.from : x.where.at, k = c.findIndex((y, j) => j >= i && shut.includes(y.c) && shut.includes(c[j + 1]?.c)); if (k >= 0 && c[k].m - c[i].m < 12000) late[no] = (late[no] ?? 0) + dt; } localStorage.setItem('late', JSON.stringify(late)); };
       window.__late = late;
-      window.fetch = async (u, o) => { const s = String(u?.url ?? u); if (o?.method === 'HEAD') return new Response(null, { headers: { date: new D(now()).toUTCString() } }); if (!s.includes('tdx.transportdata.tw')) return real(u, o);
+      ${ANSWER}
+      window.fetch = async (u, o) => { const s = String(u?.url ?? u); if (o?.method === 'HEAD') return new Response(null, { headers: { date: new D(now()).toUTCString() } }); if (!s.includes('/api/')) return real(u, o);
         if (stage() === 'down') return new Response('<html>error 1027</html>', { status: 200, headers: { 'content-type': 'text/html' } });
-        const j = (x) => new Response(JSON.stringify({ SrcUpdateTime: iso(now() - 5e3), UpdateTime: iso(now()), UpdateInterval: 60, ...x }), { headers: { 'content-type': 'application/json' } });
-        if (s.includes('token')) return j({ access_token: 'x', expires_in: 86400 });
-        if (s.includes('TrainLiveBoard')) { step(); return j({ TrainLiveBoards: [...spots(0)].map(([no, x]) => ({ TrainNo: no, StationID: x.run.train.calls[x.where.kind === 'run' ? x.where.from : x.where.at].c, TrainStationStatus: x.where.kind === 'run' ? 2 : 1, DelayTime: Math.floor((late[no] ?? 0) / 60), UpdateTime: iso(now() - 5e3) })) }); }
-        if (s.includes('StationLiveBoard')) return j({ StationLiveBoards: [] });
-        if (s.includes('News')) return j({ Newses: [] });
-        return j({ Alerts: stage() !== 'shut' ? [] : [{ AlertID: 'c1', Title: '電車線事故', Description: '隆田 <--> 善化 : 受隆田=善化間電車線斷落影響，臺鐵自12:00起隆田站至善化站間路線不通，南下/北上列車有延誤情形，敬請見諒！', Status: 2, Level: 3, Effect: '254', Direction: 2, StartTime: iso(${at}), EndTime: iso(${at} + 864e5), PublishTime: iso(${at}), Scope: { NetworkList: { NetworkID: '', NetworkName: '' }, Stations: [{ StationID: '4150', StationName: '隆田' }], Lines: [], Trains: [], LineSections: [{ LineID: 'WL', StartingStationID: '4150', StartingStationName: '隆田', EndingStationID: '4170', EndingStationName: '善化', Description: '隆田,拔林,善化' }] } }] }); };
-      try { localStorage.setItem('tra-tdx-key', JSON.stringify({ id: 'made-up', secret: 'made-up' })); if (!localStorage.getItem('stage')) localStorage.removeItem('tra-last'); } catch {} }`,
+        step();
+        return answer([...spots(0)].map(([no, x]) => [no, x.run.train.calls[x.where.kind === 'run' ? x.where.from : x.where.at].c, x.where.kind === 'run' ? 2 : 1, Math.floor((late[no] ?? 0) / 60)]), { lines: stage() !== 'shut' ? [] : [{ line: '西部幹線', place: '隆田-善化', text: '受隆田=善化間電車線斷落影響，臺鐵自12:00起隆田站至善化站間路線不通，南下/北上列車有延誤情形，敬請見諒！', expect: '評估中', level: '列車延誤', at: ${Math.round(at / 1000)} }] }); };
+      try { if (!localStorage.getItem('stage')) localStorage.removeItem('tra-last'); } catch {} }`,
     });
     /** Lets `min` minutes go by a second at a time, asking every minute, and watches every train on the way. */
     const run = (min) =>
@@ -946,10 +983,7 @@ const groups = {
         window.__still = true; // no pictures in between, so that nothing moves unseen
         for (let s = 0; s < min * 60; s++) {
           window.__run(1000);
-          if (s % 60 === 0) {
-            a.control.again();
-            a.control.lastNotice = 0;
-          }
+          if (s % 60 === 0) a.control.again();
           await new Promise((r) => setTimeout(r, 0));
           a.clock.tick(window.__now());
           a.control.frame(window.__now());
@@ -1020,10 +1054,14 @@ const groups = {
     await p.until(() => !!window.__app?.liveState, 10_000);
     const again = await run(1),
       kept = Object.entries(far.late).filter(([no, d]) => d >= 10 && no in again.late);
+    const word = await p.ev(() =>
+      Object.fromEntries(Object.entries(window.__app.liveState.trains).map(([no, x]) => [no, x.delay])),
+    );
+    // one that had come to follow a slower train in the meantime starts again from TRA's last word
     ok(
       '斷線時重新整理，晚點的車還是晚點',
-      kept.length >= 2 && kept.every(([no, d]) => Math.abs(again.late[no] - d) <= 3),
-      kept.map(([no, d]) => `${no} ${d}→${again.late[no]}`).join('、'),
+      kept.length >= 2 && kept.every(([no, d]) => again.late[no] >= Math.min(d, word[no]) - 3),
+      kept.map(([no, d]) => `${no} ${d}→${again.late[no]}，看板 ${word[no]}`).join('、'),
     );
   },
   async extras(p, ok) {

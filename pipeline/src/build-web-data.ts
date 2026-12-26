@@ -4,6 +4,7 @@ import { loadDays, loadPatterns, type DayVersion } from './archive.ts';
 import { net, overrides, planOf, savePlans, settleAll, solve, solved, stock, trainOf, unsettled } from './plan.ts';
 import { tracksText } from '../../shared/model/yard.ts';
 import { pack } from '../../shared/ttpack.ts';
+import { hubData } from './hub-data.ts';
 import { floors } from '../../shared/model/slack.ts';
 import type { CardRates } from '../../shared/fare.ts';
 const root = new URL('../../', import.meta.url).pathname,
@@ -64,6 +65,7 @@ for (const f of ['fares', 'platform-history.json'])
     }),
   );
 }
+writeFileSync(`${out}hub.json`, JSON.stringify(hubData(recent)));
 writeFileSync(`${out}formations.json`, JSON.stringify(stock()));
 {
   // how fast each kind of train can go between two stops, and how short it can stand: what a late one can win back

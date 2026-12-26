@@ -3,24 +3,9 @@ import { createServer } from 'node:http';
 import { strict as assert } from 'node:assert';
 import { cutFrom, doubtful, lastStop, startFrom } from '../../shared/model/cancel.ts';
 import { jams } from '../../shared/model/jam.ts';
-import {
-  causeOf,
-  closedTrack,
-  impactOf,
-  keepNewer,
-  monthNow,
-  pace,
-  parseAlerts,
-  parseCancels,
-  parseNews,
-  points,
-  readNotice,
-  sinceOf,
-  Tdx,
-  usual,
-  type Board,
-  type Store,
-} from '../../shared/tdx.ts';
+import { parseAlerts, parseCancels, parseNews } from '../../shared/notice.ts';
+import { causeOf, closedTrack, impactOf, readNotice, sinceOf } from '../../shared/words.ts';
+import { keepNewer, monthNow, pace, points, Tdx, usual, type Board, type Store } from '../../shared/tdx.ts';
 let token = 0,
   reject = false,
   hits = 0,
@@ -702,9 +687,9 @@ const mem = new Map<string, string>();
   setItem: (k: string, v: string) => mem.set(k, v),
   removeItem: (k: string) => mem.delete(k),
 };
-const { BrowserLive } = await import('../../web/src/live/live.ts');
-const tab1 = new BrowserLive({ id: 'a', secret: 'good' }, host),
-  tab2 = new BrowserLive({ id: 'a', secret: 'good' }, host);
+const { OwnKey } = await import('../../web/src/live/live.ts');
+const tab1 = new OwnKey({ id: 'a', secret: 'good' }, host),
+  tab2 = new OwnKey({ id: 'a', secret: 'good' }, host);
 const h0 = hits;
 await tab1.board(60_000, false);
 await tab2.board(60_000, false);

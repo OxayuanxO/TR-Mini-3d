@@ -104,6 +104,7 @@ export class Watch {
           !this.c.owns(run) ||
           this.c.marks.cutAt(run) >= 0 ||
           this.c.marks.cancelled(run) ||
+          this.c.marks.parts(run) ||
           this.c.incidents.explains(run, this.c.told.current())
         )
           continue; // what the boards cancel is listed as cancelled, not as standing still

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { defineConfig, type Plugin } from 'vite';
+import { URLS } from '../shared/config.ts';
 // GitHub Pages serves the site under /<repository>/; everywhere else it lives at the root.
 const repo = process.env.GITHUB_REPOSITORY?.split('/')[1],
   base = process.env.BASE_PATH ?? (process.env.GITHUB_ACTIONS && repo ? `/${repo}/` : '/');
@@ -13,7 +14,7 @@ const policy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self' https://tiles.openfreemap.org https://elevation-tiles-prod.s3.amazonaws.com https://tdx.transportdata.tw",
+  `connect-src 'self' ${[URLS.tiles, URLS.hills, URLS.tdx].map((u) => new URL(u).origin).join(' ')}`,
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -57,11 +58,7 @@ const app = (marks: Record<string, string>): Plugin => ({
       attrs: { 'http-equiv': 'Content-Security-Policy', content: policy },
       injectTo: 'head-prepend' as const,
     },
-    {
-      tag: 'link',
-      attrs: { rel: 'preconnect', href: 'https://tiles.openfreemap.org', crossorigin: '' },
-      injectTo: 'head' as const,
-    },
+    { tag: 'link', attrs: { rel: 'preconnect', href: URLS.tiles, crossorigin: '' }, injectTo: 'head' as const },
     ...FIRST.filter((f) => marks[f]).map((f) => ({
       tag: 'link',
       attrs: { rel: 'preload', as: 'fetch', crossorigin: '', href: `${base}data/${f}?v=${marks[f]}` },

@@ -192,7 +192,7 @@ function nowCard(app: App, run: Run) {
       wait = c.unsure(run),
       still = c.stillFor(run),
       say = [
-        d.phase === 'off' ? (d.cut === 0 ? '依臺鐵車站看板，今天停駛。' : '依臺鐵公告，今天停駛。') : '', // where it is cut short, the notice below has TRA's words
+        d.phase === 'off' ? `依${d.cut === 0 ? app.control.marks.source(run) : '臺鐵公告'}，今天停駛。` : '', // where it is cut short, the notice below has TRA's words
         !on
           ? ''
           : quiet
@@ -212,7 +212,13 @@ function nowCard(app: App, run: Run) {
         .filter(Boolean)
         .join(''),
       plain =
-        on && app.clock.live && !told && !say ? (app.live.kind === 'none' ? 'none' : c.active() ? 'unheard' : '') : '';
+        on && app.clock.live && !told && !say
+          ? c.active()
+            ? 'unheard'
+            : !app.liveState && !c.feed.hope
+              ? 'none'
+              : ''
+          : '';
     put.why(`${say}|${plain}`, () => [
       say ? h('span.alarm', {}, say) : null,
       plain === 'none'
@@ -220,7 +226,7 @@ function nowCard(app: App, run: Run) {
             'span',
             {},
             '依時刻表推算，沒有誤點資料。',
-            h('button.link', { type: 'button', onclick: () => livePanel(c) }, '開啟即時資料'),
+            h('button.link', { type: 'button', onclick: () => livePanel(c) }, '資料狀態'),
           )
         : plain
           ? '臺鐵看板還沒有這班車的回報，先依時刻表推算。'
@@ -455,6 +461,10 @@ export function trainPanel(app: App, run: Run) {
     }
   };
   tick();
+  app.control.look(run, () => {
+    noticeSig = '';
+    tick();
+  }); // TRA's own page may say more of it
   app.open(
     [
       iconSvg(run.kind, 20),
