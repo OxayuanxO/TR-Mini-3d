@@ -1,0 +1,41 @@
+# Once, at the move to v2: the old GitHub Pages address sends visitors on to the new one (tools/moved). Started by hand, from main.
+name: 舊網址改成轉址
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 新網站的網址，例如 https://tra-mini-3d.<帳號>.workers.dev/
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: pages
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 新網站是完整的才轉過去
+        env:
+          URL: ${{ inputs.url }}
+        run: |
+          node tools/check-site.ts "$URL"
+          node tools/moved/make.ts "$URL" moved
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: moved
+      - id: pages
+        uses: actions/deploy-pages@v5

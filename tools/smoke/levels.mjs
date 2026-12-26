@@ -20,10 +20,23 @@ export async function levels(p, ok) {
   await at('&v=121.5171,25.0478,16.9,20,50');
   ok('A6 靠近後換成 3D 列車', await p.until(() => window.__app.micro?.shown.length > 0, 12_000));
   ok('A6 才下載 3D 程式', (await p.ev(parts)) === 1);
-  // B11, A6 the ground turned to glass
-  ok('B11 有地面透視按鈕', await p.until(() => !!document.querySelector('.key.glass')?.getClientRects().length, 6000));
+  // B11, A6 the ground turns to glass by itself where the railway is below it, and by hand anywhere
+  ok('B11 地下路段自動透視', await p.until(() => window.__app.micro.glass === true, 10_000));
+  await at('&v=120.5386,24.0817,16.9,20,50');
+  ok(
+    'B11 有地面透視按鈕，地面路段平常不透視',
+    await p.until(
+      () =>
+        !!document.querySelector('.key.glass')?.getClientRects().length &&
+        window.__app.micro?.nearest === '3360' &&
+        !window.__app.micro.busy &&
+        !window.__app.micro.glass,
+      20_000,
+    ),
+  );
   await p.ev(() => document.querySelector('.key.glass').click());
-  ok('B11 地面透視', await p.until(() => window.__app.micro.glass === true, 3000));
+  await sleep(300);
+  ok('B11 手動透視', await p.ev(() => window.__app.micro.glass === true));
   // A12 mountains when the map is tilted from afar, flat near the tracks
   await at('&v=121.3,24.2,10.5,0,65');
   ok('A12 傾斜拉遠有地形', await p.until(() => !!window.__app.map.getTerrain(), 6000));

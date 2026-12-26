@@ -1,3 +1,4 @@
+import './core/moved.ts';
 import '@fontsource/barlow-semi-condensed/latin-500.css';
 import '@fontsource/barlow-semi-condensed/latin-600.css';
 import './ui/css/index.css';

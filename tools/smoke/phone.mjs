@@ -76,7 +76,13 @@ export async function phone(p, ok) {
     day,
     no,
   );
-  await sleep(500);
+  await p.until(
+    () =>
+      [...document.querySelectorAll('.panel button')].some(
+        (b) => b.textContent.trim() === '近看列車' || b.title === '近看列車',
+      ),
+    5000,
+  );
   await p.press('近看列車', '.panel');
   ok(
     '近看列車',

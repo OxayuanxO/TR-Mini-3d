@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>台鐵 Mini 3D 搬家了</title>
+<link rel="icon" href="data:,">
+<link rel="canonical" href="NEW_SITE">
+<style>
+body { margin: 15vh auto; padding: 0 1.25rem; max-width: 28rem; font: 1rem/1.7 system-ui, sans-serif; color-scheme: light dark; }
+a.go { display: inline-block; padding: .6rem 1.25rem; border-radius: 4px; background: #b4122f; color: #fff; text-decoration: none; }
+</style>
+<h1>台鐵 Mini 3D 搬家了</h1>
+<p>新網址是 <a href="NEW_SITE">NEW_SITE</a></p>
+<p id="app" hidden>你是從主畫面或桌面的圖示打開的。到新網站後請再安裝一次，舊的圖示就可以刪除。</p>
+<p><a class="go" href="NEW_SITE">前往新網站</a></p>
+<script>
+(async function () {
+  // what the visitor was looking at, and their settings; a key of TDX stays behind
+  var bag = {}, hash = location.hash.slice(1), base = new URL('./', location.href).href;
+  try { SETTING_NAMES.forEach(function (k) { var v = localStorage.getItem(k); if (v !== null) bag[k] = v; }); } catch (e) { /* no storage */ }
+  var from = Object.keys(bag).length ? 'from=' + encodeURIComponent(JSON.stringify(bag)) : '',
+    to = 'NEW_SITE' + (hash || from ? '#' + [hash, from].filter(Boolean).join('&') : '');
+  document.querySelectorAll('a').forEach(function (a) { a.href = to; });
+  // the old offline copy would go on showing the old site; other sites of this address keep theirs
+  try {
+    for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === base) await r.unregister();
+    for (const k of ['tra-files', 'tra-tiles']) await caches.delete(k);
+  } catch (e) { /* none */ }
+  // an installed app cannot follow to another address by itself: say so instead of ending up in a browser within an app
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.getElementById('app').hidden = false;
+  else location.replace(to);
+})();
+</script>
+</html>

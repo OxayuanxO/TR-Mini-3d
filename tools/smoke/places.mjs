@@ -188,9 +188,7 @@ export async function places(p, ok) {
       day,
       no,
     );
-    await sleep(1500);
-    await p.shot('stops');
-    const got = await p.ev(() => {
+    const look = () => {
       const m = window.__macro,
         k = m.course?.marks,
         by = (f) => [...(k ?? [])].find(([, v]) => v[f])?.[0],
@@ -203,7 +201,14 @@ export async function places(p, ok) {
         next: by('next') === by('end') || names.includes(by('next')),
         end: !!by('end'),
       };
-    });
+    };
+    // the map is on its way there: the names follow it
+    let got = await p.ev(look);
+    for (let i = 0; i < 40 && !(got.names > 3 && got.other === 0 && got.next && got.end); i++) {
+      await sleep(150);
+      got = await p.ev(look);
+    }
+    await p.shot('stops');
     ok(
       `停靠站突出 ${no}`,
       got.stops > 1 && got.passes > 5 && got.names > 1 && !got.other && got.next && got.end,

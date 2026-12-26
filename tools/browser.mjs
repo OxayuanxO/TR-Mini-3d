@@ -259,6 +259,7 @@ export async function browse(
     writeFileSync(join(out, `${name}.jpg`), Buffer.from(r.result.data, 'base64'));
   };
   return {
+    base,
     ev,
     until,
     open,
