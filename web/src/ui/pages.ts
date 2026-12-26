@@ -9,7 +9,8 @@ import { comparePanel } from './compare.ts';
 import { headKey } from './parts.ts';
 import { makeSheet } from './sheet.ts';
 import { specialPanel } from './special.ts';
-import { pin, spotPanel } from './spot.ts';
+import { spotPanel } from './spot.ts';
+import { pin } from './spots.ts';
 import { stationsPanel } from './stations.ts';
 import { tripPanel } from './trip.ts';
 

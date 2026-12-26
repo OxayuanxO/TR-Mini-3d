@@ -3,18 +3,18 @@
 import { LngLat } from 'maplibre-gl';
 import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
-import { iconSvg } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
 import { place } from '../map/place.ts';
 import type { Active, Run } from '../core/data.ts';
 import { lean, lift, roll } from '../../../shared/cant.ts';
 import { hms } from '../../../shared/model/engine.ts';
 import { doingOf, waitsOf } from '../core/doing.ts';
+import { dial } from './dial.ts';
 import type { Pids } from '../scene/pids/index.ts';
 
 const FAR = 45,
   EYE = 2.85,
   DOWN = 3.4,
-  TOP = 160,
   FOV = 36.87,
   /** Where a passenger looks at first: degrees from straight ahead, and down. */ ASIDE = 56,
   LOW = 1.5;
@@ -33,41 +33,6 @@ const HANDLERS = [
   'keyboard',
   'boxZoom',
 ] as const;
-const svg = (tag: string, attrs: Record<string, string | number>) => {
-  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
-  return e;
-};
-/** Speedometer: a dial from 0 to 160 km/h. */
-function dial() {
-  const turn = (v: number) => -120 + (Math.min(TOP, v) / TOP) * 240,
-    at = (v: number, r: number) => {
-      const a = ((turn(v) - 90) * Math.PI) / 180;
-      return [60 + r * Math.cos(a), 60 + r * Math.sin(a)];
-    },
-    el = svg('svg', { viewBox: '0 0 120 106', class: 'dial', 'aria-hidden': 'true' });
-  for (let v = 0; v <= TOP; v += 10) {
-    const big = v % 40 === 0,
-      [x1, y1] = at(v, 54),
-      [x2, y2] = at(v, big ? 45 : 49);
-    el.append(svg('line', { x1, y1, x2, y2, class: big ? 'big' : '' }));
-    if (big) {
-      const [x, y] = at(v, 35),
-        t = svg('text', { x, y: y + 3.4 });
-      t.textContent = String(v);
-      el.append(t);
-    }
-  }
-  const needle = svg('path', { d: 'M58.6 62 60 14 61.4 62Z', class: 'needle' });
-  el.append(needle, svg('circle', { cx: 60, cy: 60, r: 4.5, class: 'hub' }));
-  return {
-    el,
-    set(v: number) {
-      needle.setAttribute('transform', `rotate(${turn(v)} 60 60)`);
-    },
-  };
-}
-
 export class Cab {
   run: Run | null = null;
   private app: App;

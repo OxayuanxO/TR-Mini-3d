@@ -1,7 +1,7 @@
 // The search box: a train's number, a station in characters, 注音 or English, or "臺北到花蓮". Empty, it offers what is pinned.
 import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
-import { iconSvg } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
 import { shortDate } from '../core/clock.ts';
 import { hms } from '../../../shared/model/engine.ts';
 import { composing, english, sameHits, seek, type Hit } from '../core/seek.ts';

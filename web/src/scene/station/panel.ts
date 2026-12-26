@@ -4,7 +4,7 @@ import { hms } from '../../../../shared/model/engine.ts';
 import { basis, type App } from '../../core/app.ts';
 import { kindInfo } from '../../core/data.ts';
 import { h } from '../../core/dom.ts';
-import { iconSvg } from '../../map/macro.ts';
+import { iconSvg } from '../../map/shapes.ts';
 import { boardHead, callExtras, special } from '../../ui/parts.ts';
 import { Ways } from '../../core/ways.ts';
 import { facesOf, hasStaff } from '../platform.ts';

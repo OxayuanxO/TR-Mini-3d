@@ -4,26 +4,21 @@ import type { App } from '../core/app.ts';
 import { dateOf, msOf, shift } from '../core/clock.ts';
 import type { Run } from '../core/data.ts';
 import { getJson } from '../core/http.ts';
+import { drawnFleet, platformHints } from './drawn.ts';
 import { Feed } from './feed.ts';
 import { askTrain, savedKey, saveKey, type LiveState, type Notices } from './live.ts';
-import { keepNewer, usual, type History } from '../../../shared/tdx.ts';
-import { Fleet } from '../../../shared/model/fleet.ts';
+import { keepNewer, type History } from '../../../shared/tdx.ts';
+import type { Fleet } from '../../../shared/model/fleet.ts';
 import { range } from '../../../shared/model/range.ts';
-import { Traffic } from '../../../shared/model/traffic.ts';
 import { Trouble } from '../../../shared/model/trouble.ts';
 import { HUB, LIVE } from '../../../shared/config.ts';
 import { Incidents } from './incident.ts';
 import { Marks } from './marks.ts';
+import { ownOptions } from './state.ts';
 import { Told } from './told.ts';
 import { Watch } from './watch.ts';
 
 const LAST = 'tra-last';
-/** For a visitor's own key: how often to ask for the board, and whether to ask for platforms too. */
-export interface OwnOptions {
-  seconds: number;
-  platforms: boolean;
-}
-
 export class LiveControl {
   readonly app: App;
   /** Closed or disrupted stretches of line and the trains that run into them. */ incidents: Incidents;
@@ -45,22 +40,7 @@ export class LiveControl {
     this.watch = new Watch(this);
     this.told = new Told(this);
     this.feed = new Feed({ board: (s) => this.board(s), notices: (n) => this.hear(n), change: () => this.onchange() });
-    // Order of trust after hand corrections: live board, then what was seen before.
-    app.data.hinter = (t, i) => {
-      const c = t.calls[i],
-        y = app.data.yards[c.c],
-        key = `${c.c}|${t.no}`,
-        live = this.active() ? app.liveState!.platforms[key] : undefined,
-        past = live ? null : usual(this.history, key),
-        p = live ?? past;
-      if (!p || !y) return null;
-      const tracks = y.t.flatMap((x, k) =>
-        x.slice(1).some((r) => r.split('、').some((n) => n === p || (/^\d+$/.test(p) && n.replace(/[A-Z]$/, '') === p)))
-          ? [k]
-          : [],
-      );
-      return tracks.length ? { tracks, src: live ? 'live' : 'history', weight: live ? 50000 : 8000 } : null;
-    };
+    app.data.hinter = platformHints(this, () => this.history);
     app.data.learned = () => !!this.history && Object.keys(this.history.items ?? {}).length > 0;
     app.data.livePlatform = (run, i) =>
       this.active() && this.today(run)
@@ -262,13 +242,6 @@ export class LiveControl {
     if (this.watch.unsure(r) > 0) return '等待回報';
     return this.noticesOn() && m?.s.blocked && (beyond ? i >= m.i0 : i > m.i0) ? '前方不通' : '';
   }
-  options(): OwnOptions {
-    try {
-      return { seconds: 60, platforms: false, ...JSON.parse(localStorage.getItem('tra-live') ?? '{}') };
-    } catch {
-      return { seconds: 60, platforms: false };
-    }
-  }
   init() {
     getJson<History>('platform-history.json')
       .then((x) => {
@@ -301,27 +274,7 @@ export class LiveControl {
   /** Every train drawn: what is known of it, who is in its way. */
   private get fleet(): Fleet<Run> {
     if (!this.fleet_) {
-      const { data } = this.app,
-        lanes = new Traffic(
-          data.net,
-          (c) => (data.yards[c]?.t.length ?? 0) > 1,
-          (r, i) => data.tracks(r as Run)?.k[i] ?? -1,
-        );
-      this.fleet_ = new Fleet<Run>(
-        {
-          floor: (r) => data.floors[r.kind],
-          hold: (r, sec, late) =>
-            Math.max(
-              this.noticesOn() ? this.incidents.hold(r, sec, late) : 0,
-              this.watch.frozen(r, sec, late),
-              this.watch.pause(r, sec, late),
-            ),
-          free: (r) => this.free(r),
-          still: (r) => this.watch.stuckNow(r),
-          aside: (r) => !!this.incidents.broken(r.train.no),
-        },
-        lanes,
-      );
+      this.fleet_ = drawnFleet(this, (r) => this.free(r));
       this.planned = '';
     }
     return this.fleet_;
@@ -427,7 +380,7 @@ export class LiveControl {
   /** No train should be running now by the timetable (small hours). */
   private quietAt = 0;
   private quietWas = false;
-  private quiet() {
+  quiet() {
     const now = nowMs();
     if (now - this.quietAt > 60_000) {
       this.quietAt = now;
@@ -490,26 +443,9 @@ export class LiveControl {
             quiet: this.quiet(),
             urgent: this.feed.site.fails > 0 && this.urgent(),
           },
-          this.options(),
+          ownOptions(),
         );
     }
-  }
-  status(): { text: string; warn: boolean } {
-    const { app } = this,
-      s = app.liveState,
-      { site, own } = this.feed,
-      at = (ms: number) => new Date(ms + 288e5).toISOString().slice(11, 16);
-    if (!app.clock.live) return { text: '不是現在的時刻，未套用即時資料', warn: false };
-    if (!s) {
-      if (this.quiet()) return { text: '目前沒有列車行駛', warn: false };
-      if (site.fails && !own.key) return { text: '連不上即時資料，依時刻表推測', warn: true };
-      if (site.state === 'off' && !own.key) return { text: '目前沒有誤點資料，依時刻表推測', warn: true };
-      return { text: '正在取得即時資料', warn: false };
-    }
-    const level = this.level();
-    if (level === 'held') return { text: `即時資料中斷，沿用 ${at(s.at)} 的誤點`, warn: true };
-    if (level === 'off') return { text: `離線推測，最後一次即時資料是 ${at(s.at)}`, warn: true };
-    return { text: `即時誤點 ${at(s.at)} 更新`, warn: false };
   }
   /** Asks again at once, after a change of settings. */
   again() {

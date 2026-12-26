@@ -1,6 +1,7 @@
 // Text for the close-up view: train numbers, platform numbers and switch positions, placed with the same overlap rules as the national map.
 import { scene } from '../core/theme.ts';
-import { GOLD, INK, type MacroView } from '../map/macro.ts';
+import type { MacroView } from '../map/macro.ts';
+import { badge, GOLD, INK } from '../map/shapes.ts';
 import type { Micro } from './micro.ts';
 import type { App } from '../core/app.ts';
 import { kindInfo } from '../core/data.ts';

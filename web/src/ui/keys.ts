@@ -2,7 +2,7 @@
 import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import { KINDS, type Kind } from '../core/data.ts';
-import { iconSvg } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
 import { icon } from './icons.ts';
 import { star } from './special.ts';
 import { popup } from './parts.ts';

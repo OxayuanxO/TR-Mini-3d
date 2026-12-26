@@ -3,7 +3,7 @@ import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import { briefOf } from '../core/doing.ts';
 import { english } from '../core/seek.ts';
-import { iconSvg } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
 import { goRow, headKey } from './parts.ts';
 import { icon } from './icons.ts';
 

@@ -77,8 +77,14 @@ export async function parity(p, ok) {
   await p.press('看運行圖', '.part');
   ok('C9 連到運行圖', await p.until((q) => document.querySelectorAll(q).length > 0, 3000, '.dock:not([hidden])'));
   // E8 the diagram: zoom, the whole line, larger
-  for (const b of ['時間放大', '里程放大', '全線', '放大', '縮小', '跟著時間'])
-    ok(`E8 ${b}`, await p.press(b, '.dock'));
+  for (const b of ['時間放大', '里程放大', '全線', '放大', '縮小']) ok(`E8 ${b}`, await p.press(b, '.dock'));
+  // moved away from now, it offers the way back
+  await p.ev(() => {
+    window.__diagram.base.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+  });
+  await p.until(() => !window.__diagram.following, 2000);
+  await new Promise((r) => setTimeout(r, 400));
+  ok('E8 跟著時間', (await p.press('跟著時間', '.dock')) && (await p.ev(() => window.__diagram.following)));
   await p.press('關閉運行圖', '.dock');
   await p.ev(() => document.querySelectorAll('.parts button')[0].click());
   // C5 follow, closer, stop
@@ -123,10 +129,12 @@ export async function parity(p, ok) {
   ok(
     '從路線挑車站',
     await p.ev(() => {
-      const s = document.querySelector('.stations select');
+      const s = document.querySelector('.stations select'),
+        names = () => [...document.querySelectorAll('.stations .chips button')].map((b) => b.textContent).join(),
+        was = names();
       s.value = s.options[s.options.length - 1].value;
       s.dispatchEvent(new Event('change'));
-      return document.querySelectorAll('.stations .chips button').length > 2;
+      return names() !== was && names().includes(',') && names(); // the shortest line has two stations
     }),
   );
   // E4 the trip: copied, on the map, asked again

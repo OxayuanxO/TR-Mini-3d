@@ -4,7 +4,8 @@ import { URLS } from '../../../shared/config.ts';
 import { savedKey, usageText } from './live.ts';
 import { errors } from './errors.ts';
 import { welcome } from '../ui/welcome.ts';
-import type { LiveControl, OwnOptions } from './control.ts';
+import type { LiveControl } from './control.ts';
+import { ownOptions, setOwnOptions, liveText, type OwnOptions } from './state.ts';
 
 const clock = (ms: number) => new Date(ms + 288e5).toISOString().slice(11, 16),
   day = (ms: number) => {
@@ -76,7 +77,7 @@ function sources(control: LiveControl): [name: string, text: string, bad: boolea
     [
       '列車誤點',
       s
-        ? `${clock(s.at)} 的看板，${feed.own.key ? minutes(control.options().seconds * 1000) : feed.site.mode === 'night' ? '深夜沒有列車時不查' : minutes(s.every)}`
+        ? `${clock(s.at)} 的看板，${feed.own.key ? minutes(ownOptions().seconds * 1000) : feed.site.mode === 'night' ? '深夜沒有列車時不查' : minutes(s.every)}`
         : feed.site.state === 'off'
           ? '目前沒有，列車依時刻表推測'
           : '還沒有讀到',
@@ -90,9 +91,9 @@ function sources(control: LiveControl): [name: string, text: string, bad: boolea
 }
 export function livePanel(control: LiveControl) {
   const { app, feed } = control,
-    o = control.options(),
+    o = ownOptions(),
     save = (x: Partial<OwnOptions>) => {
-      localStorage.setItem('tra-live', JSON.stringify({ ...control.options(), ...x }));
+      setOwnOptions(x);
       control.again();
     };
   const now = h('p.state'),
@@ -102,7 +103,7 @@ export function livePanel(control: LiveControl) {
     usage = h('p.note');
   let sig = '';
   const tick = () => {
-    const st = control.status(),
+    const st = liveText(control),
       all = sources(control),
       wrong = errors(),
       slow =

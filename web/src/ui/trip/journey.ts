@@ -4,7 +4,7 @@ import type { App } from '../../core/app.ts';
 import type { Run } from '../../core/data.ts';
 import { msOf, shortDate } from '../../core/clock.ts';
 import { isPhone } from '../../core/frame.ts';
-import { iconSvg } from '../../map/macro.ts';
+import { iconSvg } from '../../map/shapes.ts';
 import { hms } from '../../../../shared/model/engine.ts';
 import type { Ride } from '../../../../shared/trip.ts';
 import { platformTag } from '../parts.ts';

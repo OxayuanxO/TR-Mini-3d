@@ -2,7 +2,7 @@
 // The times come from the same reckoning that moves the arms in the picture, so the two always agree.
 import { h } from '../../core/dom.ts';
 import { basis, type App } from '../../core/app.ts';
-import { iconSvg } from '../../map/macro.ts';
+import { iconSvg } from '../../map/shapes.ts';
 import { markOf, markTag } from '../../ui/special.ts';
 import { shift } from '../../core/clock.ts';
 import type { Run } from '../../core/data.ts';

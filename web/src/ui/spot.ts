@@ -1,12 +1,11 @@
 // 拍車助手: pick a place by the line and see which trains come past next, from which side, and with the sun where.
 import { isPhone } from '../core/frame.ts';
-import { put } from '../map/map.ts';
 import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
 import type { Run } from '../core/data.ts';
 import { msOf, shift, shortDate } from '../core/clock.ts';
-import { iconSvg } from '../map/macro.ts';
-import { along, nearestOn } from '../map/place.ts';
+import { iconSvg } from '../map/shapes.ts';
+import { keep, lay, nameOf, nearestSpot, pin, same, saved, turnTo, type P } from './spots.ts';
 import { markOf, markTag } from './special.ts';
 import { OPEN, stateOf } from './status.ts';
 import { composing, hitRows, sameHits, seek } from '../core/seek.ts';
@@ -15,76 +14,15 @@ import { lastStop } from '../../../shared/model/cancel.ts';
 import { passes, type Pass, type Spot } from '../../../shared/spotting.ts';
 import { lit, sun } from '../../../shared/sun.ts';
 
-type P = [number, number];
 type Want = 'all' | 'special' | 'fast' | 'local';
-const KEY = 'tra-spots',
-  WINDOW = 4 * 3600,
+const WINDOW = 4 * 3600,
   STEP = 25,
   COMPASS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
 const compass = (deg: number) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 let spot: Spot | null = null,
   want: Want = 'all',
   side = '';
-const saved = (): Spot[] => {
-  try {
-    return (JSON.parse(localStorage.getItem(KEY) ?? '[]') as Spot[]).filter((s) => s && typeof s.a === 'string');
-  } catch {
-    return [];
-  }
-};
-const same = (p: Spot, q: Spot) => p.a === q.a && p.b === q.b && Math.abs((p.f ?? 0) - (q.f ?? 0)) < 0.02;
-const keep = (s: Spot) => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify([s, ...saved().filter((x) => !same(x, s))].slice(0, 8)));
-  } catch {
-    /* private mode */
-  }
-};
-/** The place nearest to a point on the map: a station if it is close to one, otherwise a point on the line. */
-export function nearestSpot(app: App, at: P): { spot: Spot; m: number } {
-  let best = { f: 0, m: Infinity, a: '', b: '', len: 1 };
-  for (const s of app.data.net.data.sections) {
-    const r = nearestOn(s.p, at);
-    if (r.m < best.m) best = { f: r.f, m: r.m, a: s.a, b: s.b, len: s.m };
-  }
-  const d = best.f * best.len,
-    e = (1 - best.f) * best.len,
-    near = d < 150 ? best.a : e < 150 ? best.b : '';
-  return {
-    spot: near && !app.data.net.stations.get(near)?.signal ? { a: near } : { a: best.a, b: best.b, f: best.f },
-    m: best.m,
-  };
-}
 export const spotHash = () => (spot ? `${spot.a}${spot.b ? `-${spot.b}-${(spot.f ?? 0).toFixed(3)}` : ''}` : '');
-/** Where the place is and which way the line runs there, as the bearing from a towards b (or its first neighbour). */
-function lay(app: App, s: Spot): { p: P; bearing: number } {
-  const { net } = app.data,
-    b = s.b ?? net.neighbours(s.a)[0],
-    { s: sec, rev } = net.section.get(`${s.a}>${b}`)!,
-    f = s.b ? (s.f ?? 0) : 0.02,
-    r = along(sec.p, rev ? 1 - f : f),
-    k = rev ? -1 : 1;
-  return {
-    p: s.b ? r.p : net.stations.get(s.a)!.p,
-    bearing: (Math.atan2(r.q[0] * k * Math.cos((r.p[1] * Math.PI) / 180), r.q[1] * k) * 180) / Math.PI,
-  };
-}
-export function nameOf(app: App, s: Spot): string {
-  if (!s.b) return `${app.name(s.a)}站`;
-  const len = app.data.net.section.get(`${s.a}>${s.b}`)!.s.m,
-    d = (s.f ?? 0) * len,
-    near = d <= len / 2;
-  return `${app.name(s.a)}與${app.name(s.b)}之間，離${app.name(near ? s.a : s.b)} ${(Math.min(d, len - d) / 1000).toFixed(1)} 公里`;
-}
-/** The pin on the map; null takes it away. */
-export function pin(app: App, s: Spot | null) {
-  put(
-    app.map,
-    'spot',
-    s ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: lay(app, s).p } }] : [],
-  );
-}
-
 export function spotPanel(app: App, start?: string | Spot) {
   const { data } = app,
     known = (c?: string) => !!c && data.net.stations.has(c);
@@ -463,10 +401,3 @@ export function spotPanel(app: App, start?: string | Spot) {
   tick();
   if (!spot && isPhone()) app.sheet(0);
 }
-/** Bearing of the line as it leaves one station for the next. */
-const turnTo = (app: App, a: string, b: string) => {
-  const { s, rev } = app.data.net.section.get(`${a}>${b}`)!,
-    r = along(s.p, rev ? 0.98 : 0.02),
-    k = rev ? -1 : 1;
-  return (Math.atan2(r.q[0] * k * Math.cos((r.p[1] * Math.PI) / 180), r.q[1] * k) * 180) / Math.PI;
-};

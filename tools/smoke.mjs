@@ -1,5 +1,6 @@
 // Uses the built site as a visitor would, on a desktop and on a phone: every page, search, the 3D view, the views from inside a train, all vehicle models, sharing, working offline, trouble on the line, and how much room the interface takes.
 // npm run build, then: npm run smoke [-- desktop|places|models|guides|phone|offline|trouble|closed|extras|measure|parity ...]    OUT=folder keeps pictures. LIVE=address tests a published site instead.
+import { availableParallelism } from 'node:os';
 import { browse, serve } from './browser.mjs';
 import { site } from './smoke/shared.mjs';
 import { desktop } from './smoke/desktop.mjs';
@@ -15,35 +16,39 @@ import { parity } from './smoke/parity.mjs';
 const groups = { desktop, places, models, guides, phone, offline, trouble, closed, extras, measure, parity };
 const wanted = process.argv.slice(2),
   host = process.env.LIVE ? { url: process.env.LIVE, close() {} } : await serve(site, process.env.BASE_PATH ?? '/'),
-  t0 = Date.now();
+  t0 = Date.now(),
+  // a few browsers at a time: with more, each gets too little of the machine and drops pictures
+  todo = Object.entries(groups).filter(([g]) => !wanted.length || wanted.includes(g)),
+  jobs = +(process.env.JOBS ?? Math.max(1, Math.min(4, Math.floor(availableParallelism() / 3))));
 let failed = 0;
+const one = async ([g, run]) => {
+  const lines = [],
+    ok = (name, good, note = '') => {
+      if (!good) failed++;
+      lines.push(
+        `  ${good ? 'ok  ' : 'FAIL'} ${name}${note !== '' && note !== null && note !== undefined ? `（${note}）` : ''}`,
+      );
+    };
+  let p = null;
+  try {
+    p = await browse(host.url, { phone: g === 'phone' || g === 'measure', out: process.env.OUT ?? '' });
+    await run(p, ok);
+  } catch (e) {
+    ok(`中斷：${String(e.message).slice(0, 300)}`, false);
+    await p?.shot(`stopped-${g}`);
+  }
+  const errors = [...new Set(p?.errors ?? [])];
+  if (errors.length) {
+    failed += errors.length;
+    lines.push(...errors.slice(0, 8).map((x) => `  FAIL ${x}`));
+  }
+  await p?.close();
+  console.log(`${g}（${Math.round((Date.now() - t0) / 1000)} 秒）\n${lines.join('\n')}`);
+};
 await Promise.all(
-  Object.entries(groups)
-    .filter(([g]) => !wanted.length || wanted.includes(g))
-    .map(async ([g, run]) => {
-      const lines = [],
-        ok = (name, good, note = '') => {
-          if (!good) failed++;
-          lines.push(
-            `  ${good ? 'ok  ' : 'FAIL'} ${name}${note !== '' && note !== null && note !== undefined ? `（${note}）` : ''}`,
-          );
-        };
-      let p = null;
-      try {
-        p = await browse(host.url, { phone: g === 'phone' || g === 'measure', out: process.env.OUT ?? '' });
-        await run(p, ok);
-      } catch (e) {
-        ok(`中斷：${String(e.message).slice(0, 300)}`, false);
-        await p?.shot(`stopped-${g}`);
-      }
-      const errors = [...new Set(p?.errors ?? [])];
-      if (errors.length) {
-        failed += errors.length;
-        lines.push(...errors.slice(0, 8).map((x) => `  FAIL ${x}`));
-      }
-      await p?.close();
-      console.log(`${g}（${Math.round((Date.now() - t0) / 1000)} 秒）\n${lines.join('\n')}`);
-    }),
+  Array.from({ length: jobs }, async () => {
+    for (let next = todo.shift(); next; next = todo.shift()) await one(next);
+  }),
 );
 host.close();
 console.log(failed ? `${failed} 項沒過` : '全部通過');

@@ -22,7 +22,8 @@ const small = () => {
   for (const e of document.querySelectorAll('#ui button, #ui select, #ui input, #ui summary, #ui a[href]')) {
     const b = at(e).getBoundingClientRect(),
       s = getComputedStyle(at(e));
-    if (!b.width || !at(e).checkVisibility() || s.visibility === 'hidden' || s.opacity === '0' || e.closest('.sr')) continue;
+    if (!b.width || !at(e).checkVisibility() || s.visibility === 'hidden' || s.opacity === '0' || e.closest('.sr'))
+      continue;
     if (e.matches('p a, p button.link, li a, td a, dd a, p .link, input[type=range]')) continue;
     if (Math.min(b.width, b.height) < 43.5)
       out.add(

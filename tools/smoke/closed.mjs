@@ -69,7 +69,7 @@ export async function closed(p, ok) {
       window.__still = false;
       return {
         ...out,
-        text: a.control.status().text,
+        text: document.querySelector('.freshness').title,
         late: Object.fromEntries(
           a.data.active(a.clock.date, a.clock.sec, a.delayOf).map((x) => [x.run.train.no, Math.round(x.delay / 60)]),
         ),

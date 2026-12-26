@@ -2,7 +2,7 @@
 import { h } from '../core/dom.ts';
 import { basis, type App } from '../core/app.ts';
 import { kindInfo } from '../core/data.ts';
-import { iconSvg } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
 import { shortDate } from '../core/clock.ts';
 import { hms } from '../../../shared/model/engine.ts';
 import { stationNotices } from '../live/noticenotes.ts';

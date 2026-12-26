@@ -11,7 +11,7 @@ import { asks, cameraOf, clockOf, openLink, saver } from './core/link.ts';
 import { Pace } from './core/pace.ts';
 import { startPwa } from './core/pwa.ts';
 import { revive } from './core/revive.ts';
-import { backGesture } from './core/back.ts';
+import { keyboard } from './core/keyboard.ts';
 import { applyTheme, dark, scene as colours } from './core/theme.ts';
 import type { App } from './core/app.ts';
 import { Camera } from './map/camera.ts';
@@ -369,34 +369,7 @@ function run(map: App['map']) {
 
   openLink(app, cab);
   if (pages.shown) map.jumpTo({ center: map.getCenter(), padding: camera.padding() }); // a shared link keeps its subject in the part no page covers
-  // Esc closes the page; the back gesture of a phone goes back one step, and leaves the site only when nothing is open.
-  const stepBack = (step: boolean) => {
-      if (cab.run) cab.leave();
-      else if (pages.shown) {
-        if (step) pages.back();
-        else app.close();
-      } else if (step) diagram.toggle(false);
-    },
-    backKey = backGesture(
-      () => !!cab.run || pages.shown || diagram.open,
-      () => stepBack(true),
-      [document.body, pages.el, diagram.el],
-    );
-  addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement;
-    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
-    if (e.key === 'Escape') {
-      if (!backKey.on) stepBack(false);
-    } else if (t.matches('input, select, textarea')) return;
-    else if (cab.run && cab.turn(e.key)) e.preventDefault();
-    else if (e.key === '/') {
-      e.preventDefault();
-      search.querySelector('input')!.focus();
-    } else if (e.key === ' ' && !t.matches('button, summary, a')) {
-      e.preventDefault();
-      clock.toggle();
-    }
-  });
+  keyboard(app, pages, cab, search);
   Object.assign(window, { __app: app, __macro: macro, __diagram: diagram, __here: here, __cab: cab });
   void askClock();
   document.addEventListener('visibilitychange', () => {

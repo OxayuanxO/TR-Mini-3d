@@ -2,7 +2,7 @@
 import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import type { Active } from '../core/data.ts';
-import { iconSvg } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
 import { briefOf } from '../core/doing.ts';
 import type { Crossing } from '../../../shared/crossing.ts';
 import { platformOf } from '../../../shared/model/yard.ts';

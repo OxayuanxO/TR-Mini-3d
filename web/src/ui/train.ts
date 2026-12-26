@@ -3,7 +3,7 @@ import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import type { Run } from '../core/data.ts';
 import { doingOf, dueOf, type Doing } from '../core/doing.ts';
-import { iconSvg } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
 import { trainNotices } from '../live/noticenotes.ts';
 import { special } from './parts.ts';
 import { pinKey } from './pins.ts';

@@ -1,7 +1,8 @@
 // How late the trains are, at a glance: a small "+minutes" beside the number of a late train on the map, a count on a button beside 我的位置, and the list behind it.
 // A train on time shows nothing. On an ordinary day none to six trains are ten minutes late, so the map stays as empty as it was.
 import { h } from '../core/dom.ts';
-import { iconSvg, VERY } from '../map/macro.ts';
+import { iconSvg } from '../map/shapes.ts';
+import { VERY } from '../map/trains.ts';
 import { icon } from '../ui/icons.ts';
 import { basis, type App } from '../core/app.ts';
 import type { Active, Run } from '../core/data.ts';
