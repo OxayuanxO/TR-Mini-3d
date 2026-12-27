@@ -90,13 +90,8 @@ const chrome = () =>
     'chromium-browser',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ].find((x) => (x.startsWith('/') ? existsSync(x) : spawnSync('which', [x]).status === 0));
-/** A page of its own in a browser of its own. `errors` collects everything the page complains about. */
-export async function browse(
-  base,
-  { phone = false, w = phone ? 390 : 1280, h = phone ? 780 : 760, dpr = phone ? 2 : 1, out = '', seen = true } = {},
-) {
-  const bin = chrome();
-  if (!bin) throw new Error('no Chrome found: set CHROME to its path');
+/** A browser with a folder of its own: where it listens, and how to end it. null when it does not come up. */
+async function start(bin, size) {
   const profile = mkdtempSync(join(tmpdir(), 'tra-check-')),
     child = spawn(
       bin,
@@ -104,7 +99,7 @@ export async function browse(
         '--headless=new',
         '--remote-debugging-port=0',
         `--user-data-dir=${profile}`,
-        `--window-size=${w},${h}`,
+        `--window-size=${size}`,
         '--no-first-run',
         '--hide-scrollbars',
         '--ignore-gpu-blocklist',
@@ -121,17 +116,28 @@ export async function browse(
     await sleep(200);
     rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
   };
-  let port = '';
-  for (let i = 0; i < 100 && !port; i++) {
+  for (let i = 0; i < 200 && child.exitCode === null; i++) {
     await sleep(100);
     try {
-      port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      if (port) return { port, close };
     } catch {}
   }
-  if (!port) {
-    await close();
-    throw new Error('Chrome does not start');
-  }
+  await close();
+  return null;
+}
+/** A page of its own in a browser of its own. `errors` collects everything the page complains about. */
+export async function browse(
+  base,
+  { phone = false, w = phone ? 390 : 1280, h = phone ? 780 : 760, dpr = phone ? 2 : 1, out = '', seen = true } = {},
+) {
+  const bin = chrome();
+  if (!bin) throw new Error('no Chrome found: set CHROME to its path');
+  // now and then it does not come up on GitHub's machines (2026-12-27): that says nothing about the site
+  let up = null;
+  for (let i = 0; i < 3 && !up; i++) up = await start(bin, `${w},${h}`);
+  if (!up) throw new Error('Chrome does not start');
+  const { port, close } = up;
   let page;
   for (let i = 0; i < 50 && !page; i++) {
     page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
