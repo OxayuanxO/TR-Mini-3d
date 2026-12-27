@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "fetch": "node src/fetch-ods.ts",
-    "osm": "node src/osm-extract.ts && node src/station-audit.ts && node src/build-network.ts && node src/check-network.ts",
+    "osm": "node src/osm-extract.ts && node src/station-audit.ts && node src/build-network.ts && node ../tests/scene/network.ts",
     "osm:extract": "node src/osm-extract.ts",
     "osm:audit": "node src/station-audit.ts",
     "typecheck": "tsc --noEmit -p .",

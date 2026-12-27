@@ -1,0 +1,136 @@
+# Every day: TRA's timetable, looked over, put into the archive and on the site. Whatever fails leaves the site as it was.
+# GitHub runs schedules from the default branch only.
+name: 每日更新
+on:
+  schedule:
+    - cron: '20 20 * * *' # 台灣時間每天 04:20；臺鐵約 03:40 更新
+    - cron: '10 5 * * *' # 台灣時間 13:10 補跑：早上那次成功就什麼都不做
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: update
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+jobs:
+  due:
+    name: 今天還需要更新嗎
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - id: due
+        run: |
+          run=true
+          if [ '${{ github.event.schedule }}' = '10 5 * * *' ]; then
+            last=$(gh run list -R "$REPO" -w update.yml -e schedule -s success -L 1 --json createdAt -q '.[0].createdAt // "2000-01-01"' || echo 2000-01-01)
+            [ $(( $(date +%s) - $(date -d "$last" +%s) )) -lt 43200 ] && run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"; echo "需要更新：$run"
+      - name: 讓排程不因久未改動而停用
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: gh api -X PUT "repos/$REPO/actions/workflows/update.yml/enable"
+  make:
+    name: 抓取、檢查、存檔
+    needs: due
+    if: needs.due.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: 抓取時刻表
+        run: |
+          # the open-data site sometimes fails for a few minutes: try three times before giving up
+          for i in 1 2 3; do npm run update && break; [ "$i" = 3 ] && exit 1; echo "第 $i 次失敗，10 分鐘後重試"; sleep 600; done
+      - name: 每週重抓票價
+        continue-on-error: true # last week's fares stay in use
+        timeout-minutes: 12
+        run: |
+          age=$(( ( $(date +%s) - $(date -d "$(node -p "require('./data/fare-rates.json').checked")" +%s) ) / 86400 ))
+          if [ "$age" -ge 7 ]; then npm run fares -- --fresh || { git checkout -- data/fares data/fare-rates.json; exit 1; }; else echo "票價表是 $age 天前的，還不用重抓"; fi
+      - run: npm run build
+      # formats, numbers, against yesterday, and a whole day of trains: only data that pass replace what is up
+      - run: npm run check:data
+      - run: npm run check:build
+      - run: npm run check:secrets
+      - name: 存檔
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/archive data/plans.json data/fares data/fare-rates.json
+          git diff --cached --quiet || { git commit -m "時刻表存檔 $(TZ=Asia/Taipei date +%F)"; git pull --rebase --autostash; git push; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: web/dist
+          include-hidden-files: true
+          retention-days: 7
+  deploy:
+    name: 正式站
+    needs: make
+    uses: ./.github/workflows/deploy.yml
+    with:
+      where: production
+    secrets: inherit
+  # the update goes out on the checks above; the long ones look at it afterwards and stop nothing
+  audit:
+    name: 事後完整檢查
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run data
+      - run: npm run check
+        continue-on-error: true
+        id: check
+      - run: |
+          if [ '${{ steps.check.outcome }}' = success ]; then tools/tell.sh close '每日檢查發現差異' '已恢復正常。'
+          else tools/tell.sh open '每日檢查發現差異' "網站已照常更新，不處理也能繼續運作。新的時刻表和原本的檢查有出入，多半是臺鐵改點後推估的準確度變了。紀錄：$RUN_URL"; fi
+  tell:
+    name: 通知
+    needs: [due, make, deploy]
+    # the first try of the day may fail quietly: the one at 13:10 follows
+    if: always() && needs.due.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: 更新成功或失敗
+        run: |
+          now=$(TZ=Asia/Taipei date '+%F %H:%M')
+          if [ '${{ needs.deploy.result }}' = success ]; then tools/tell.sh close '每日更新或部署失敗' "$now 已恢復，網站已更新。"
+          elif [ '${{ github.event.schedule }}' = '20 20 * * *' ]; then echo '早上這次失敗，13:10 再試'
+          else tools/tell.sh open '每日更新或部署失敗' "$now 執行失敗，網站維持上一版。紀錄：$RUN_URL"; fi
+      - name: 金鑰
+        if: needs.deploy.result == 'success'
+        env:
+          CARE: ${{ needs.deploy.outputs.care }}
+        run: |
+          if [ -z "$CARE" ]; then tools/tell.sh close 'TDX 金鑰需要處理' '已恢復正常。'
+          else tools/tell.sh open 'TDX 金鑰需要處理' "$CARE"; fi
