@@ -193,7 +193,8 @@ export function nowCard(app: App, run: Run) {
               ? 'none'
               : ''
           : '';
-    put.why(`${say}|${plain}`, () => [
+    const wins = on && !say && told ? c.winsBack(run) : null;
+    put.why(`${say}|${plain}|${wins?.i}/${wins?.late}`, () => [
       say ? h('span.alarm', {}, say) : null,
       plain === 'none'
         ? h(
@@ -205,6 +206,7 @@ export function nowCard(app: App, run: Run) {
         : plain
           ? '臺鐵看板還沒有這班車的回報，先依時刻表推算。'
           : null,
+      wins ? h('span', {}, `正在追晚點，順利的話到${name(wins.i)}約晚 ${wins.late} 分 `, basis('estimate')) : null,
       d.cut > 0 && on && d.phase !== 'stop' && !d.nexts.length ? '後面的車站今天停駛。' : null,
     ]);
   };

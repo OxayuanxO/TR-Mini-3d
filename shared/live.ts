@@ -1,6 +1,7 @@
 // What /api answers. The service (worker/) writes it, the page reads it; a page that finds another version goes on by the timetable.
 import type { Board } from './tdx.ts';
 import type { LineItem, NewsItem } from './notice.ts';
+import type { Slip } from './slips.ts';
 
 export const VERSION = 1;
 /** Train, station, status (0 approaching, 1 at the station, 2 departed), minutes late, time of the report "20:30:12". */
@@ -41,6 +42,7 @@ export interface Answer {
   got: number;
   every: number;
   /** null: the page has this board already. */ trains: Row[] | null;
+  /** With a board: which trains fell further behind in the twenty minutes before it, and where. */ slips?: Slip[];
   /** Trains the station boards cancel: train → stations. null: never read. */ cancels: Record<string, string[]> | null;
   lines: Read<LineItem>;
   news: Read<NewsItem>;

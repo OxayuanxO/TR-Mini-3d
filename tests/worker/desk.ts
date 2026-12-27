@@ -38,6 +38,7 @@ const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
   const late = await w.ask();
   assert.ok(late.at * 1000 > w.now - 60_000);
   await w.settle();
+  assert.deepEqual(late.slips, [], 'nobody fell behind: the board of an hour ago says nothing about now');
   // nobody there: nothing asked
   const n = w.calls.length;
   w.now += 8 * 3600e3;
@@ -48,6 +49,31 @@ const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
   assert.equal((await w.ask()).trains!.length > 100, true);
   assert.ok(usage);
   assert.ok(JSON.parse(w.shelf.get('usage-main')!).calls > JSON.parse(usage).calls);
+}
+{
+  // who fell further behind, and where, comes along with the board: a page just opened knows it too
+  const w = setup('2026-12-26T12:00:00'),
+    more = (min: number) => (_: unknown, __: unknown, now: number) =>
+      [
+        200,
+        boardAt(now, (rows) =>
+          rows.slice(0, 3).forEach((r, i) => (r.DelayTime = Number(r.DelayTime) + (i < 2 ? min : 1))),
+        ),
+      ] as [number, string];
+  w.reply.board = more(0);
+  const first = await w.ask();
+  await w.settle();
+  assert.deepEqual(first.slips, []);
+  w.now += 6 * 60_000;
+  w.reply.board = more(6);
+  await w.ask(first.at);
+  await w.settle();
+  w.restart();
+  const a = await w.ask();
+  await w.settle();
+  assert.equal(a.slips?.length, 2, JSON.stringify(a.slips));
+  assert.ok(a.slips!.every(([no, station, t]) => a.trains!.some((x) => x[0] === no && x[1] === station) && t <= a.at));
+  assert.equal((await w.ask(a.at)).slips, undefined, 'only with a board');
 }
 {
   // the rhythm of an ordinary hour, and the night

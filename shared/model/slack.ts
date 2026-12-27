@@ -42,18 +42,21 @@ export interface Gain {
   t: Float64Array;
   g: Float64Array;
 }
-export function gainOf(t: Train, f: Floors[string] | undefined): Gain {
+/** `rough`: stations where trains are losing time at the moment. Nothing is won back there, nor on a run that touches one of them. */
+export function gainOf(t: Train, f: Floors[string] | undefined, rough?: (station: string) => boolean): Gain {
   const n = t.legs.length * 2,
     out: Gain = { t: new Float64Array(n), g: new Float64Array(n) };
   let sum = 0;
   t.legs.forEach((l, i) => {
     const from = t.calls[l.from],
       T = l.t1 - l.t0,
+      bad = rough && t.calls.slice(l.from, l.to + 1).some((c) => rough(c.c)),
       best = f?.run[`${from.c}>${t.calls[l.to].c}`] ?? T * (1 - ANY);
-    if (i) sum += USED.stand * Math.max(0, from.dep - from.arr - Math.max(STAND, f?.stand[from.c] ?? 0));
+    if (i && !rough?.(from.c))
+      sum += USED.stand * Math.max(0, from.dep - from.arr - Math.max(STAND, f?.stand[from.c] ?? 0));
     out.t[i * 2] = l.t0;
     out.g[i * 2] = sum;
-    sum += USED.run * Math.max(0, Math.min(T * MOST, T - best));
+    if (!bad) sum += USED.run * Math.max(0, Math.min(T * MOST, T - best));
     out.t[i * 2 + 1] = l.t1;
     out.g[i * 2 + 1] = sum;
   });

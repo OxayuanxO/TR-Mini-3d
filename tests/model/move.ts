@@ -46,16 +46,23 @@ for (const [name, dates, every] of [
 // T2: how late a train will be later on
 {
   const worst = { x: -Infinity, at: '' };
-  console.log('誤點預測誤差（分）  10 分後  20 分後  30 分後  45 分後（v1→v2）');
+  console.log(
+    '誤點預測誤差（分）  10 分後  20 分後  30 分後  45 分後（v1→v2，知道附近的車有沒有在變晚；括號是錄影剛開始、還不知道的時候）',
+  );
   for (const d of days) {
     const line = [d.date];
     for (const h of [10, 20, 30, 45]) {
-      const p = foretell(d, h);
-      if (p.length < 60) continue;
-      const a = mean(p.map((x) => Math.abs(x.v1 - x.real))),
-        b = mean(p.map((x) => Math.abs(x.v2 - x.real)));
-      line.push(`${f2(a)}→${f2(b)}`);
-      if (b - a > worst.x) Object.assign(worst, { x: b - a, at: `${d.date} +${h}` });
+      const all = foretell(d, h),
+        told: string[] = [];
+      for (const blind of [false, true]) {
+        const p = all.filter((x) => x.blind === blind);
+        if (p.length < 60) continue;
+        const a = mean(p.map((x) => Math.abs(x.v1 - x.real))),
+          b = mean(p.map((x) => Math.abs(x.v2 - x.real)));
+        told.push(blind ? `（${f2(a)}→${f2(b)}）` : `${f2(a)}→${f2(b)}`);
+        if (!blind && b - a > worst.x) Object.assign(worst, { x: b - a, at: `${d.date} +${h}` });
+      }
+      if (told.length) line.push(told.join(''));
     }
     console.log(line.join('  '));
   }
@@ -148,6 +155,7 @@ assert.equal(skewOf(1e12, 1e12 - 90_000, 1e12 - 70_000), 0, 'an answer that took
 // how sure a time far ahead is
 assert.equal(range(1, 60, true), null, 'on time: one time will do');
 assert.deepEqual(range(10, 35, true), { before: 2, after: 7 });
+assert.deepEqual(range(1, 35, true, 12), { before: 2, after: 7 }, 'late now, hardly by then: that is not sure');
 assert.equal(range(10, 5, true), null, 'soon: one time will do');
 assert.equal(range(40, 30, false)!.after, Infinity, 'in the middle of trouble nobody can say');
 {
@@ -156,14 +164,14 @@ assert.equal(range(40, 30, false)!.after, Infinity, 'in the middle of trouble no
   for (const d of days)
     for (const h of [10, 20, 30, 45])
       for (const x of foretell(d, h)) {
-        const r = range(x.v2, h, x.calm);
+        const r = range(x.v2, h, x.calm, x.v1);
         if (!r) continue;
         const k =
           r.after === Infinity
             ? '某時刻以後'
             : x.calm
               ? '平常，晚點的車'
-              : x.v2 < 3
+              : Math.max(x.v1, x.v2) < 3
                 ? '附近有事，準點的車'
                 : '事故中，晚點的車';
         (hit.get(k) ?? hit.set(k, []).get(k)!).push(x.real >= x.v2 - r.before - 0.5 && x.real <= x.v2 + r.after + 0.5);

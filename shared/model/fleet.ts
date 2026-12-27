@@ -51,6 +51,10 @@ export class Fleet<R extends Runner> {
     if (!g) this.gains.set(r.train, (g = gainOf(r.train, this.rules.floor(r))));
     return g;
   }
+  /** Stations on its way where trains are losing time now: it makes none up there. Without `at`: nowhere. */
+  rough(r: R, at?: (station: string) => boolean) {
+    this.gains.set(r.train, gainOf(r.train, this.rules.floor(r), at));
+  }
   /** What the board says of a train, and when TRA saw it. An older report than the last one says nothing. */
   report(r: R, x: Report) {
     const old = this.facts.get(r.key);

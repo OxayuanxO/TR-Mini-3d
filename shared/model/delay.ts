@@ -18,6 +18,9 @@ export interface Known {
 /** A train this late uses the slack of its timetable; it is content with being one minute late. */
 const WORTH = 120,
   CONTENT = 60;
+/** For so many seconds a late train wins back what its timetable has to spare; further on something else comes up again, and it is this part of it. */
+const SOON = 1200,
+  PART = 0.5;
 /** The board counts whole minutes, so its delay is nudged by up to this many seconds to agree with where it says the train is. */
 const ROUND = 90;
 
@@ -36,7 +39,10 @@ export function known(tr: Train, x: Report): Known {
 /** Seconds late when it is at second `t` of its timetable. `free`: nothing on the line is in its way, so it makes up time. */
 export function lateAt(k: Known, g: Gain, t: number, free: boolean): number {
   if (!free || k.late < WORTH || t <= k.t) return k.late;
-  return Math.max(CONTENT, k.late - gained(g, t) + gained(g, k.t));
+  const at = gained(g, k.t),
+    soon = gained(g, Math.min(t, k.t + SOON)) - at,
+    won = soon + PART * (gained(g, t) - at - soon);
+  return Math.max(CONTENT, k.late - won);
 }
 /** The second of its timetable a train is at when its day is `sec` seconds old: the t for which t + lateAt(t) = sec. */
 export function timeOf(k: Known, g: Gain, sec: number, free: boolean): number {

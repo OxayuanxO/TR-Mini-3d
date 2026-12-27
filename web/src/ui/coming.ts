@@ -83,7 +83,7 @@ export function comingTo(app: App, code: string, on: string): Row[] {
                 delay = told
                   ? (app.control.reportedMinutes(run) ?? 0) * 60
                   : seen || held || guess
-                    ? app.control.lateAt(run, i)
+                    ? app.control.lateAt(run, i, !end)
                     : 0,
                 est = t + (quiet && !app.control.leftBehind(run, i) ? Math.max(delay, app.delayOf(run)) : delay);
               return est >= now - 60

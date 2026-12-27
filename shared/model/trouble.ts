@@ -1,56 +1,43 @@
-// Whether trains are losing time around a place: then a late one does not make any up there. Seen from the board alone, before any notice.
+// Where trains are losing time at the moment: there a late one does not make any up. Seen from the board alone, before any notice. How many trains are
+// late says nothing about it: hours after the line was open again on 2026-12-27 a third of all still were, and by then they were gaining.
+import { LASTS, Slips, type Slip } from '../slips.ts';
 import type { Net } from './engine.ts';
 
-/** Minutes a train loses to count; how many others have to, how near (stations), and for how long it is remembered (seconds). */
-const LOST = 3,
-  OTHERS = 2,
-  NEAR = 3,
-  LASTS = 1200,
-  /** So many of all trains this many minutes late: trouble on the whole line, nobody makes up time. */ SHARE = 0.2,
-  LATE = 5;
+/** How many others have to lose time, and how near (stations). */
+const OTHERS = 2,
+  NEAR = 3;
+/** Whether a train of this number would lose time at this station. */
+export type Rough = (no: string, station: string) => boolean;
 export class Trouble {
   private net: Net;
-  private lost: { no: string; station: string; t: number }[] = [];
-  private last = new Map<string, { t: number; delay: number }>();
-  private now = new Map<string, { t: number; delay: number }>();
+  /** What this page has seen itself, and what the service says it has. */
+  private own = new Slips();
+  private told: Slip[] = [];
   private around = new Map<string, Set<string>>();
   constructor(net: Net) {
     this.net = net;
   }
   /** A report of a train, in the order they come; `t` in seconds, any clock as long as it is the same one. */
   add(no: string, station: string, delay: number, t: number) {
-    this.now.set(no, { t, delay });
-    const was = this.last.get(no);
-    if (was && t < was.t) return;
-    if (was && t - was.t <= LASTS && delay - was.delay >= LOST) this.lost.push({ no, station, t });
-    if (!was || delay < was.delay || t - was.t > LASTS || delay - was.delay >= LOST) this.last.set(no, { t, delay });
-    if (this.lost.length > 400) this.lost.splice(0, 200);
+    this.own.add(no, station, delay, t);
   }
-  /** Trains near this station that lost time in the last twenty minutes, not counting `no` itself. */
-  at(station: string, t: number, no = ''): number {
-    const near = this.wide(station),
-      out = new Set<string>();
-    for (const x of this.lost) if (t - x.t <= LASTS && x.t <= t && x.no !== no && near.has(x.station)) out.add(x.no);
-    return out.size;
+  hear(told: Slip[]) {
+    this.told = told;
   }
-  /** Part of the trains reported in the last twenty minutes that are late. */
-  share(t: number): number {
-    let n = 0,
-      late = 0;
-    for (const x of this.now.values())
-      if (t - x.t <= LASTS && x.t <= t) {
-        n++;
-        if (x.delay >= LATE) late++;
-      }
-    return n > 20 ? late / n : 0;
-  }
-  calm(station: string, t: number, no = ''): boolean {
-    return this.at(station, t, no) < OTHERS && this.share(t) < SHARE;
-  }
-  clear() {
-    this.lost = [];
-    this.last.clear();
-    this.now.clear();
+  /** Where it is rough going at `t`: around a station where two trains or more, not counting the one asked about, lost time in the last twenty minutes. null: nowhere. */
+  rough(t: number): Rough | null {
+    const by = new Map<string, Set<string>>();
+    this.own.save(t);
+    for (const [no, station, at] of [...this.own.lost, ...this.told])
+      if (t - at <= LASTS && at <= t)
+        for (const c of this.wide(station)) (by.get(c) ?? by.set(c, new Set()).get(c)!).add(no);
+    for (const [c, l] of by) if (l.size < OTHERS) by.delete(c);
+    return by.size
+      ? (no, station) => {
+          const l = by.get(station);
+          return !!l && l.size - Number(l.has(no)) >= OTHERS;
+        }
+      : null;
   }
   private wide(c: string): Set<string> {
     let s = this.around.get(c);

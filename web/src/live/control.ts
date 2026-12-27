@@ -11,7 +11,7 @@ import { askTrain, savedKey, saveKey, type LiveState, type Notices } from './liv
 import { keepNewer, type History } from '../../../shared/tdx.ts';
 import type { Fleet } from '../../../shared/model/fleet.ts';
 import { range } from '../../../shared/model/range.ts';
-import { Trouble } from '../../../shared/model/trouble.ts';
+import { Trouble, type Rough } from '../../../shared/model/trouble.ts';
 import { HUB, LIVE } from '../../../shared/config.ts';
 import { Incidents } from './incident.ts';
 import { Marks } from './marks.ts';
@@ -242,13 +242,14 @@ export class LiveControl {
   lateMinutes(r: Run): number {
     return this.reportedMinutes(r) ?? (this.later(r) && !this.likely(r) ? 0 : Math.round(this.delayOf(r) / 60));
   }
-  /** Seconds late it is likely to be when it gets to call `i`: it makes up time where its timetable has some to spare. */
-  lateAt(r: Run, i: number): number {
+  /** Seconds late it is likely to be when it gets to call `i`, or when it leaves there: it makes up time where its timetable has some to spare, most of all by standing no longer than it must. */
+  lateAt(r: Run, i: number, leaving = false): number {
     if (!this.knows(r)) {
       if (!this.later(r)) return this.lateMinutes(r) * 60;
       if (!this.likely(r)) return 0;
     }
-    return Math.round(this.fleet.lateAt(r, r.train.calls[i].arr) / 60) * 60;
+    const c = r.train.calls[i];
+    return Math.round(this.fleet.lateAt(r, leaving ? c.dep : c.arr) / 60) * 60;
   }
   /** Between how many minutes before and after that it is likely to come, when this is too far ahead to give one time; null when one will do. `after` is Infinity when nobody can say. */
   rangeAt(r: Run, i: number): { before: number; after: number } | null {
@@ -256,7 +257,18 @@ export class LiveControl {
       return null; // one that waits for its cars is told by one time, called an estimate
     const late = this.lateAt(r, i),
       ahead = r.train.calls[i].arr + late - this.secOf(r);
-    return range(late / 60, ahead / 60, this.free(r));
+    return range(late / 60, ahead / 60, this.free(r) && !this.roughTo(r, i), this.lateMinutes(r));
+  }
+  /** The last stop within an hour and how many minutes late the train is likely to be there, if it wins back two or more until then. Further ahead the boards have not been compared. */
+  winsBack(r: Run): { i: number; late: number } | null {
+    const { calls } = r.train,
+      now = this.secOf(r),
+      late = this.reportedMinutes(r) ?? 0;
+    if (!this.app.clock.live || !this.today(r) || late < 5 || this.cutAt(r) >= 0 || !this.free(r)) return null;
+    const i = calls.findLastIndex((c) => !c.pass && c.arr + late * 60 > now && c.arr + late * 60 <= now + 3600);
+    if (i < 0 || this.openAt(r, i)) return null;
+    const then = this.lateAt(r, i) / 60;
+    return late - then >= 2 ? { i, late: then } : null;
   }
   /**
    * Why nobody can say when this train gets to call `i` (or, with `beyond`, to a point after it): '' when its time stands.
@@ -324,10 +336,19 @@ export class LiveControl {
       ...data.day(today).map((run) => ({ run, add: 0 })),
     ]);
   }
-  /** Trains near which nothing is wrong, by number, as of the newest board. */
-  private calm = new Map<string, boolean>();
+  /** Where trains are losing time, as of the newest board. */
+  private rough: Rough | null = null;
+  /** Nothing announced is in its way, so it makes up time, but for where others are losing some. */
   private free(r: Run): boolean {
-    return (this.calm.get(r.train.no) ?? true) && !(this.noticesOn() && this.incidents.meet(r));
+    return !(this.noticesOn() && this.incidents.meet(r));
+  }
+  /** Whether trains are losing time anywhere between where it is and call `i`. */
+  private roughTo(r: Run, i: number): boolean {
+    const { rough } = this,
+      { no, calls } = r.train;
+    if (!rough) return false;
+    for (let j = Math.max(0, this.incidents.seen(r)); j <= i; j++) if (rough(no, calls[j].c)) return true;
+    return false;
   }
   /** A new board: every train's report goes to the model. */
   private take(s: LiveState) {
@@ -346,9 +367,10 @@ export class LiveControl {
       this.fleet.report(r, { t: (at - msOf(r.date, 0)) / 1000, station: x.station, status: x.status, delay: x.delay });
       trouble.add(r.train.no, x.station, x.delay, at / 1000);
     }
-    this.calm = new Map(
-      runs.map((r) => [r.train.no, trouble.calm(s.trains[r.train.no].station, s.at / 1000, r.train.no)]),
-    );
+    if (s.slips) trouble.hear(s.slips);
+    const was = this.rough,
+      now = (this.rough = trouble.rough(s.at / 1000));
+    if (was || now) for (const r of runs) this.fleet.rough(r, now ? (c) => now(r.train.no, c) : undefined);
     if (first) this.fleet.clear(); // first word on the delays: to their places at once, not waiting there until the timetable catches up
     app.data.liveShift = (r, i) => (this.reported(r) || this.later(r) ? this.fleet.lateAt(r, r.train.calls[i].arr) : 0);
     app.data.refreshLive();

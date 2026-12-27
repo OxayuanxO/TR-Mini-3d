@@ -38,6 +38,10 @@ export const days: Day[] = Object.entries(file.days).map(([date, d]) => {
     (reports.get(no) ?? reports.set(no, []).get(no)!).push({ t, station, status, delay });
   return { date, trains, reports };
 });
+/** What TRA had announced while the boards were recorded: between these stations trains took turns on one track. */
+export const told: Record<string, { between: string[]; from: string; to: string }> = {
+  '20261226': { between: ['4120', '4130', '4140'], from: '15:08', to: '31:14' },
+};
 /** Stretches of time recorded about once a minute. */
 export const windows: [string, string, string][] = [
   ['20261220', '08:35', '09:01'],
@@ -45,6 +49,7 @@ export const windows: [string, string, string][] = [
   ['20261224', '13:57', '14:18'],
   ['20261225', '20:31', '21:22'],
   ['20261226', '18:47', '19:33'],
+  ['20261227', '10:48', '12:04'],
 ];
 export const secOf = (s: string) => {
   const [h, m] = s.split(':').map(Number);

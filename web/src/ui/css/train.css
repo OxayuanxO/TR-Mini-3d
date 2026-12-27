@@ -119,7 +119,7 @@
 .now-waits .link {
   font-weight: 600;
 }
-.now-why {
+.now .now-why {
   margin-top: 8px;
   color: var(--muted);
 }

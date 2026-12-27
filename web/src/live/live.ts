@@ -4,12 +4,14 @@ import { nowMs, setClock } from '../core/now.ts';
 import { isAnswer, toBoard, type Answer, type Hint, type Page } from '../../../shared/live.ts';
 import { parseAlerts, readLines, readNews, type AlertFeed, type Origin } from '../../../shared/notice.ts';
 import { FREE_POINTS, keepNewer, points, Tdx, type Board, type Store, type Usage } from '../../../shared/tdx.ts';
+import type { Slip } from '../../../shared/slips.ts';
 import { LIVE } from '../../../shared/config.ts';
 
 export interface LiveState extends Board {
   got: number;
   /** Milliseconds until the next board, at the present pace. */ every: number;
   /** With a visitor's own key: what it has used this month. */ usage?: Usage;
+  /** From the service: trains that fell further behind lately. */ slips?: Slip[];
 }
 export interface Notices extends AlertFeed {
   got: number;
@@ -55,7 +57,7 @@ export async function askTrain(no: string, date: string): Promise<{ state: strin
 const by = (a: Answer) => nowMs() - a.now * 1000;
 export function boardOf(a: Answer, had: LiveState | null): LiveState | null {
   const got = { got: a.got * 1000 + by(a), every: a.every * 1000 };
-  if (a.trains?.length) return { ...toBoard(a.trains, a.at), ...got };
+  if (a.trains?.length) return { ...toBoard(a.trains, a.at), ...got, slips: a.slips ?? [] };
   return !a.trains && had ? { ...had, ...got } : null;
 }
 export function noticesOf(a: Answer): Notices {

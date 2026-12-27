@@ -4,7 +4,9 @@ import { strict as assert } from 'node:assert';
 import { performance } from 'node:perf_hooks';
 import type { Fleet } from '../../shared/model/fleet.ts';
 import { clash, fleetOf, runsOf, type At, type Run } from './lib/all.ts';
-import { days, pct, secOf, windows } from './lib/boards.ts';
+import { Trouble } from '../../shared/model/trouble.ts';
+import { gainOf } from '../../shared/model/slack.ts';
+import { days, floor, kind, net, pct, secOf, windows } from './lib/boards.ts';
 
 // The recorded hours, every train of the day (T9 on real reports; time for one picture)
 for (const [date, a, b] of windows) {
@@ -93,6 +95,56 @@ for (const [date, a, b] of windows) {
   assert.ok(top > 5 && last > train.calls[stop].m + 2000, 'it leaves');
   assert.ok(Math.abs(fleet.lateAt(r, train.calls[stop].dep + 1) - 2400) < 90, 'as late as it waited');
   console.log('復駛：從等候的車站開出，沒有瞬移，晚 40 分照實保留');
+}
+
+// T19: how late the others are does not keep a train from making up time, only that they are losing more where it goes
+{
+  const day = days.find((d) => d.date === '20261224')!,
+    // one with some slack, but not so much that it is on time again whatever happens
+    train = [...day.trains.values()].find((t) => {
+      const { g } = gainOf(t, floor[kind(t)]);
+      return t.legs.length > 20 && g.at(-1)! > 600 && g.at(-1)! < 1200 && g[Math.floor(g.length / 2)] > 200;
+    })!,
+    r = { key: train.no, train },
+    fleet = fleetOf([r]),
+    trouble = new Trouble(net),
+    { calls } = train,
+    step = (i: number) => (i > 5 ? g[i * 2] - g[i * 2 - 1] : 0),
+    at = (i: number) => fleet.lateAt(r, calls[i].arr) / 60,
+    end = calls.length - 1,
+    // where its timetable has the most to spare
+    { g } = gainOf(train, floor[kind(train)]),
+    mid = train.legs[train.legs.map((_, i) => i).sort((a, b) => step(b) - step(a))[0]].from,
+    now = calls[2].dep + 1800;
+  fleet.report(r, { t: now, station: calls[2].c, status: 2, delay: 30 });
+  for (let i = 0; i < 40; i++) {
+    trouble.add(`x${i}`, calls[mid].c, 40, now - 600);
+    trouble.add(`x${i}`, calls[mid].c, 40, now - 60);
+  }
+  assert.equal(trouble.rough(now), null, 'forty others very late, but no later than before');
+  const free = at(end);
+  assert.ok(free < 28, `wins back some: ${free}`);
+  trouble.add('x1', calls[mid].c, 44, now - 30);
+  assert.equal(trouble.rough(now), null, 'one alone may have its own reasons');
+  trouble.add('x2', calls[mid].c, 45, now - 20);
+  const rough = trouble.rough(now)!;
+  assert.ok(rough(train.no, calls[mid].c) && !rough('x1', calls[mid].c));
+  fleet.rough(r, (c) => rough(train.no, c));
+  const near = calls.flatMap((c, i) => (rough(train.no, c.c) ? [i] : []));
+  assert.ok(near.length >= 3 && Math.abs(at(near[0]) - at(near.at(-1)!)) < 1e-6, 'nothing is won back there');
+  assert.ok(at(end) > free && at(end) < 30, 'but before and after it');
+  // told by the service instead of seen
+  const other = new Trouble(net);
+  other.hear([
+    ['x1', calls[mid].c, now - 30],
+    ['x2', calls[mid].c, now - 20],
+    ['x3', calls[0].c, now - 3000],
+  ]);
+  assert.ok(other.rough(now)!(train.no, calls[mid].c) && !other.rough(now)!(train.no, calls[0].c));
+  assert.equal(other.rough(now + 1300), null, 'forgotten after twenty minutes');
+  console.log(
+    `追晚點：${train.no} 次晚 30 分，到終點剩 ${free.toFixed(1)} 分；途中 ${near.length} 站附近有車正在變晚時剩 ${at(end).toFixed(1)} 分`,
+  );
 }
 
 // T5, T11: no more reports: every train goes on as late as it was; a new page that knows the last board puts them in the same places

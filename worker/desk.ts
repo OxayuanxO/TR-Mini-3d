@@ -3,6 +3,7 @@
 import { HUB, URLS } from '../shared/config.ts';
 import { toRows, VERSION, type Answer, type Hint, type Mode, type Page, type State } from '../shared/live.ts';
 import { time, type LineItem } from '../shared/notice.ts';
+import { Slips, type Saved } from '../shared/slips.ts';
 import { dayNow, type Board } from '../shared/tdx.ts';
 import { ahead, daysLeft, pace, seen, type Pace, type Watched } from './budget.ts';
 import { Keys, TdxTrouble, type Outside, type Secrets, type Shelf } from './keys.ts';
@@ -25,7 +26,7 @@ type Raw = Record<string, unknown>;
 type Kept = Page & { was: number };
 interface Values {
   lines: LineItem[];
-  board: Board & { got: number };
+  board: Board & { got: number; slips?: Saved };
   news: ask.Told[];
   cancels: Record<string, string[]>;
   alerts: Raw[];
@@ -112,8 +113,11 @@ export class Desk {
     const s = now / 1000,
       put = <K extends keyof Values>(k: K, v: Values[K]) => this.shelf.put(k, v);
     if (n === 'board') {
-      const b = await ask.board(this.keys, this.value('board'));
-      put('board', { ...b, got: this.out.now() });
+      const had = this.value('board'),
+        b = await ask.board(this.keys, had),
+        slips = new Slips(had?.slips);
+      for (const [no, x] of Object.entries(b.trains)) slips.add(no, x.station, x.delay, (x.seen ?? b.at) / 1000);
+      put('board', { ...b, got: this.out.now(), slips: slips.save(b.at / 1000) });
     } else if (n === 'cancels') put(n, await ask.cancels(this.keys));
     else if (n === 'lines') {
       const was = this.value(n),
@@ -255,6 +259,7 @@ export class Desk {
       got: b ? Math.round(b.got / 1000) : 0,
       every: Math.round((p.board ?? HUB.board.slowest) / 1000),
       trains: b && have === at ? null : b ? toRows(b) : [],
+      ...(b?.slips && have !== at ? { slips: b.slips.lost } : {}),
       cancels: this.value('cancels') ?? null,
       lines: read('lines', this.value('lines')),
       news:

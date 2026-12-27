@@ -115,8 +115,11 @@ export function journey(app: App, x: Found, o: Options) {
     pct = (t: number) => ((t - o.t0) / Math.max(1, o.t1 - o.t0)) * 100,
     over = (t: number) =>
       t >= 86400 ? h('sup', { title: '隔天' }, '隔天') : t < 0 ? h('sup', { title: '前一天' }, '前一天') : '';
-  const lateness = (i: number, at = g.rides[i].i) =>
-      app.data.liveOn && app.control.likely(x.runs[i]) ? Math.round(app.control.lateAt(x.runs[i], at) / 60) : null,
+  // of ride `i` when it leaves, or when it gets to call `at`
+  const lateness = (i: number, at = -1) =>
+      app.data.liveOn && app.control.likely(x.runs[i])
+        ? Math.round(app.control.lateAt(x.runs[i], at < 0 ? g.rides[i].i : at, at < 0) / 60)
+        : null,
     cut = g.rides.some((r, i) => app.control.incidents.crossing(x.runs[i], r.i, r.j)?.blocked),
     d0 = lateness(0),
     lost = app.data.liveOn ? app.control.openAt(x.runs[0], g.rides[0].i) : '',

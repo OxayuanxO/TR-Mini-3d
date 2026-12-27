@@ -20,7 +20,7 @@ export interface Seen {
     unsure(r: Run): number;
     stuckNow(r: Run): boolean;
     speedOf(r: Run): number | undefined;
-    lateAt(r: Run, i: number): number;
+    lateAt(r: Run, i: number, leaving?: boolean): number;
     rangeAt(r: Run, i: number): { before: number; after: number } | null;
     lateMinutes(r: Run): number;
     reported(r: Run): boolean;
@@ -96,14 +96,15 @@ export function dueOf(app: Seen, run: Run, d: Doing, i: number, what: 'arr' | 'd
   if (!ahead || i < d.from || (d.cut >= 0 && i >= d.cut))
     return { plan: hms(t), est: null, open: false, left: t - d.now };
   if (app.control.openAt(run, i, what === 'dep')) return { plan: hms(t), est: null, open: true, left: NaN };
-  const late = app.control.lateAt(run, i),
+  const late = app.control.lateAt(run, i, what === 'dep'),
     about = app.control.rangeAt(run, i),
-    likely = t + late;
-  // far ahead for a late train nobody can give one time: from when to when it is likely to come
+    likely = t + late,
+    early = about ? Math.max(t, likely - about.before * 60) : t;
+  // far ahead for a late train nobody can give one time: from when to when it is likely to come, never before its timetable
   const est = about
     ? about.after === Infinity
-      ? `${hms(likely - about.before * 60)} 後`
-      : `${hms(likely - about.before * 60)}～${hms(likely + about.after * 60)}`
+      ? `${hms(early)} 後`
+      : `${hms(early)}～${hms(likely + about.after * 60)}`
     : late >= 60
       ? hms(likely)
       : null;
