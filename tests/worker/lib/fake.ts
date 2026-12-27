@@ -27,8 +27,7 @@ export type Source =
   | 'newsList'
   | 'newsText'
   | 'train'
-  | 'warnings'
-  | 'roads';
+  | 'warnings';
 const which = (url: string): Source =>
   /openid-connect\/token/.test(url)
     ? 'token'
@@ -50,9 +49,7 @@ const which = (url: string): Source =>
                     ? 'newsText'
                     : /querybytrainno/.test(url)
                       ? 'train'
-                      : /ncdr/.test(url)
-                        ? 'warnings'
-                        : 'roads';
+                      : 'warnings';
 /** The board with every time in it moved to `now`, as if recorded then; `change` may alter it. */
 export function boardAt(now: number, change: (rows: Record<string, unknown>[]) => void = () => undefined): string {
   const j = JSON.parse(saved.board),
@@ -139,7 +136,6 @@ export function setup(start: string, secrets: Secrets = KEYS) {
       return [200, saved[`train${no}`] ?? '<input id="trainNo">'];
     },
     warnings: () => [200, saved.warnings],
-    roads: () => [200, saved.roads],
   };
   async function go(url: string, init: RequestInit = {}): Promise<Response> {
     const source = which(url),

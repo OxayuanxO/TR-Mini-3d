@@ -10,9 +10,9 @@ import { asleep, crowded, mood, told, type Mood, type Places } from './mode.ts';
 import { trainPage } from './pages.ts';
 import * as ask from './sources.ts';
 
-type Name = 'lines' | 'board' | 'news' | 'cancels' | 'alerts' | 'copy' | 'highSpeed' | 'warnings' | 'roads';
+type Name = 'lines' | 'board' | 'news' | 'cancels' | 'alerts' | 'copy' | 'highSpeed' | 'warnings';
 /** In the order of importance: TDX takes only a few calls a minute. */
-const NAMES: Name[] = ['lines', 'board', 'news', 'cancels', 'alerts', 'copy', 'highSpeed', 'warnings', 'roads'],
+const NAMES: Name[] = ['lines', 'board', 'news', 'cancels', 'alerts', 'copy', 'highSpeed', 'warnings'],
   PAID = new Set<Name>(['board', 'cancels', 'alerts', 'copy', 'highSpeed']);
 /** How a source is doing: last read well, last tried, failures in a row. */
 interface Health {
@@ -31,7 +31,6 @@ interface Values {
   alerts: Raw[];
   highSpeed: string;
   warnings: Hint[];
-  roads: Hint[];
 }
 const NEW: Health = { at: 0, tried: 0, fails: 0 };
 
@@ -93,7 +92,6 @@ export class Desk {
     if (n === 'lines') return HUB.lines * (night ? 5 : 1);
     if (n === 'news') return HUB.news * slow;
     if (n === 'warnings') return HUB.warnings * slow;
-    if (n === 'roads') return (mode === 'trouble' ? HUB.roads.trouble : HUB.roads.calm) * slow;
     if (!this.keys.usable) return null;
     if (n === 'copy') return this.lost('news') ? p.copy : null;
     if (n === 'highSpeed') return mode === 'trouble' && p.board !== null ? HUB.highSpeed : null;
@@ -142,8 +140,7 @@ export class Desk {
         ask.keepGone(this.value(n) ?? [], await ask.alerts(this.keys), (a) => String(a.AlertID), sections, s),
       );
     } else if (n === 'highSpeed') put(n, await ask.highSpeed(this.keys));
-    else if (n === 'warnings') put(n, await ask.weather(this.out, now));
-    else put(n, await ask.road(this.out, now));
+    else put(n, await ask.weather(this.out, now));
   }
   private async fetchOne(n: Name): Promise<void> {
     const now = this.out.now(),
@@ -251,9 +248,7 @@ export class Desk {
           ? { at: Math.round(this.health('copy').at / 1000), ok: !this.health('copy').fails, list: news }
           : read('news', news),
       alerts: read('alerts', this.value('alerts')),
-      hints: (['warnings', 'roads'] as const).flatMap((n) =>
-        now - this.health(n).at < HUB.stale ? (this.value(n) ?? []) : [],
-      ),
+      hints: now - this.health('warnings').at < HUB.stale ? (this.value('warnings') ?? []) : [],
       highSpeed:
         now - this.health('highSpeed').at < HUB.stale
           ? {

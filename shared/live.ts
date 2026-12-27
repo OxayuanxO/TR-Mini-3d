@@ -11,9 +11,9 @@ export interface Read<T> {
   ok: boolean;
   list: T[];
 }
-/** Warnings and road reports: hints only, they never stop a train. */
+/** Warnings of all authorities: hints only, they never stop a train. */
 export interface Hint {
-  from: 'warning' | 'road';
+  from: 'warning';
   kind: string;
   text: string;
   at: number;

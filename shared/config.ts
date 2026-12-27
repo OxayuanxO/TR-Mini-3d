@@ -12,8 +12,6 @@ export const URLS = {
   tdxSignUp: 'https://tdx.transportdata.tw/register',
   /** Warnings of every authority: earthquakes, wind, rain. */
   warnings: 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeed.ashx',
-  /** Road reports of the police radio: level crossings that are blocked. The address registered at data.gov.tw/dataset/15221. */
-  roads: 'https://rtr.pbs.gov.tw/NMP103_PbsWS/resources/roadData/opendata',
   tiles: 'https://tiles.openfreemap.org',
   hills: 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/',
 } as const;
@@ -94,11 +92,10 @@ export const HUB = {
   /** TDX's copy of the news, only when TRA's own page cannot be read. */
   copy: 10 * MIN,
   highSpeed: 10 * MIN,
-  /** TRA's page of closed lines, its news, warnings, road reports: none of them costs points. */
+  /** TRA's page of closed lines, its news, warnings: none of them costs points. */
   lines: 2 * MIN,
   news: 5 * MIN,
   warnings: 5 * MIN,
-  roads: { calm: 10 * MIN, trouble: 5 * MIN },
   /** After this many failures in a row TDX is asked instead of TRA's pages, and the page again once an hour. */
   giveUp: 3,
   tryAgain: 60 * MIN,

@@ -3,11 +3,11 @@ import { HUB, URLS } from '../shared/config.ts';
 import type { Hint } from '../shared/live.ts';
 import { mayMatter, newsItems, parseCancels, type LineItem, type NewsItem } from '../shared/notice.ts';
 import { keepNewer, PATHS, readBoard, type Board } from '../shared/tdx.ts';
-import { roads, warnings } from './hints.ts';
+import { warnings } from './hints.ts';
 import type { Keys, Outside } from './keys.ts';
 import { lineList, newsList, newsText, Unreadable } from './pages.ts';
 
-/** A plain name: these sites get to know nothing about the visitors or about this project. The police radio answers with nothing at all when `accept` is missing. */
+/** A plain name: these sites get to know nothing about the visitors or about this project. */
 export const AGENT = { 'user-agent': 'tw-rail-map/2.0', accept: '*/*', 'accept-language': 'zh-TW' };
 export async function page(out: Outside, url: string): Promise<string> {
   const r = await out.fetch(url, { headers: AGENT, signal: AbortSignal.timeout(HUB.timeout) });
@@ -103,8 +103,6 @@ export function together(was: Told[], fresh: Told[], s: number): Told[] {
 }
 export const weather = async (out: Outside, now: number): Promise<Hint[]> =>
   warnings(await json(out, URLS.warnings), now / 1000);
-export const road = async (out: Outside, now: number): Promise<Hint[]> =>
-  roads(await json(out, URLS.roads), now / 1000);
 
 /**
  * What was listed before and is not any more stays for a while, marked: on 2026-12-26 TDX dropped the notice of a derailment when another train

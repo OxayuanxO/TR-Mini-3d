@@ -30,7 +30,6 @@ createServer(async (q, r) => {
     [/newsDtl/, 'newsText', () => saved.news132],
     [/querybytrainno/, 'train', () => saved[`train${/trainNo=(\w+)/.exec(url)?.[1]}`] ?? '<input id="trainNo">'],
     [/ncdr/, 'warnings', () => saved.warnings],
-    [/pbs/, 'roads', () => saved.roads],
   ];
   const hit = table.find(([re]) => re.test(url));
   if (!hit) return void r.writeHead(404).end();
@@ -38,6 +37,5 @@ createServer(async (q, r) => {
   hits[name] = (hits[name] ?? 0) + 1;
   if (how[name] === 'silent') return;
   if (typeof how[name] === 'number') return void r.writeHead(how[name]).end('no');
-  if (name === 'roads' && !q.headers.accept) return void r.end(); // as the real one does
   r.end(say());
 }).listen(port, '127.0.0.1', () => console.log(`upstream on ${port}`));

@@ -227,22 +227,16 @@ export function noticePanel(app: App, focus?: string) {
   if (focus)
     requestAnimationFrame(() => document.getElementById(`notice-${focus}`)?.scrollIntoView({ block: 'nearest' }));
 }
-/** Warnings, road reports and the high-speed line: for people to know, never a reason for the map to stop a train. */
+/** Warnings and the high-speed line: for people to know, never a reason for the map to stop a train. */
 function around(app: App) {
   const n = app.control.noticesOn() ? app.control.notices! : null;
   if (!n || (!n.hints.length && !n.highSpeed)) return null;
   const row = (x: Hint) =>
-    h(
-      'li',
-      {},
-      h('b', {}, x.kind),
-      ` ${x.text}`,
-      h('small', {}, ` ${clock(x.at * 1000)}，${x.from === 'road' ? '警廣路況' : '民生示警'}`),
-    );
+    h('li', {}, h('b', {}, x.kind), ` ${x.text}`, h('small', {}, ` ${clock(x.at * 1000)}，民生示警`));
   return h(
     'details.notice.hints',
     { open: !!n.highSpeed },
-    h('summary', {}, h('b', {}, '天氣、路況與高鐵')),
+    h('summary', {}, h('b', {}, '天氣與高鐵')),
     n.highSpeed
       ? h('p', {}, n.highSpeed.ok ? '台灣高鐵全線正常營運，可考慮改搭。' : `台灣高鐵：${n.highSpeed.text}`)
       : null,

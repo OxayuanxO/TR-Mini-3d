@@ -120,9 +120,7 @@ async function day() {
   }
   ok('答案不留在快取', (await get('/api/live')).head.get('cache-control') === 'no-store');
   // everything fails at once: the last answer stands, quickly, and nothing breaks
-  await set(
-    Object.fromEntries(['board', 'cancels', 'alerts', 'lines', 'newsList', 'warnings', 'roads'].map((k) => [k, 500])),
-  );
+  await set(Object.fromEntries(['board', 'cancels', 'alerts', 'lines', 'newsList', 'warnings'].map((k) => [k, 500])));
   const y = await get('/api/live');
   ok('上游全壞仍有上一份', y.status === 200 && y.j.trains.length > 100 && y.ms < 5500, `${Math.round(y.ms)} ms`);
   ok('沒有程式錯誤', !/"event":"error"|Uncaught|exceeded/.test(dev.said));
