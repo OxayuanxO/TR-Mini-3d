@@ -5,11 +5,13 @@ import { kindInfo, type Active, type Run } from '../../core/data.ts';
 import { hms } from '../../../../shared/model/engine.ts';
 import type { Diagram } from '../diagram.ts';
 import type { Stop } from './axes.ts';
-import { GUT, HEAD, type Piece, type View } from './view.ts';
+import { cut as lines, GUT, HEAD, type Piece, type View } from './view.ts';
 
 const NUM = '"Barlow Semi Condensed","Arial Narrow","Noto Sans TC",sans-serif',
   TEXT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif',
   DASH: Partial<Record<string, number[]>> = { chukuang: [9, 3], other: [3, 3] };
+/** A line that goes so many km at more than so many km a second is left out. */
+const LEAP = { km: 2, speed: 200 / 3600 };
 /** What every part of the picture needs. */
 interface Paper {
   d: Diagram;
@@ -89,33 +91,42 @@ function trains({ d, g, v, w, hh, perMin, perKm }: Paper) {
       for (let j = a * 2; j < b * 2; j += 2) {
         const x = v.x(p.p[j]),
           y = v.y(p.p[j + 1]);
-        if (j > a * 2) g.lineTo(x, y);
+        // no train is that fast: what TRA told of the two places does not fit together
+        const leap =
+          j > a * 2 &&
+          Math.abs(p.p[j + 1] - p.p[j - 1]) > LEAP.km &&
+          Math.abs(p.p[j + 1] - p.p[j - 1]) > (p.p[j] - p.p[j - 2]) * LEAP.speed;
+        if (j > a * 2 && !leap) g.lineTo(x, y);
         else g.moveTo(x, y);
       }
     };
   g.lineJoin = 'round';
+  const planned = (p: Piece) => {
+    g.globalAlpha = 0.9;
+    g.strokeStyle = pal.ghost;
+    g.lineWidth = 1.4;
+    g.setLineDash([5, 4]);
+    trace(p);
+    g.stroke();
+  };
   for (const p of d.ghosts)
     if (visible(p) && !app.hidden.has(p.run.kind)) {
       const ch = d.overlay!.changed.has(p.run.train.no);
-      if (!ch) continue;
-      g.globalAlpha = 0.9;
-      g.strokeStyle = pal.ghost;
-      g.lineWidth = 1.4;
-      g.setLineDash([5, 4]);
-      trace(p);
-      g.stroke();
+      if (ch) planned(p);
     }
   const list = d.pieces.filter((p) => visible(p) && !app.hidden.has(p.run.kind)),
     on = (p: Piece) => p.run.key === app.selected || d.highlight.has(p.run.key),
     gap = perKm * 4;
   list.sort((a, b) => Number(on(a)) - Number(on(b)));
   const dots = perMin >= 3 && gap >= 8;
+  // behind the chosen ones, where the timetable has them
+  if (d.ran) for (const p of list) if (on(p)) for (const q of lines(d.axis, [p.run], p.add)) if (visible(q)) planned(q);
   for (const p of list) {
     const k = kindInfo.get(p.run.kind)!,
       strong = on(p),
       off = app.control.cancelled(p.run),
       cut = off ? 0 : app.control.cutAt(p.run),
-      n = cut > 0 ? p.i.findIndex((i) => i >= cut) : -1,
+      n = p.i.findIndex((i) => (cut > 0 && i >= cut) || (!app.clock.live && app.control.past.breaks(p.run, i))), // cancelled from there, or no record of it any more
       from = off ? 0 : app.control.fromAt(p.run),
       h0 = from > 0 ? p.i.findIndex((i) => i >= from) : 0,
       h = h0 < 0 ? p.i.length : h0; // h: where it begins, when the start of the run is cancelled; n: where in d piece the cancelled part starts

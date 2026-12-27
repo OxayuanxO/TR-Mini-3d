@@ -358,9 +358,18 @@
   .dock-bar .head-key {
     margin-left: auto;
   }
-  .diagram-note,
   .dock .big-key {
     display: none;
+  }
+  .diagram-note {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    max-width: calc(100% - 62px);
+    padding: 2px 8px;
+    background: var(--sheet);
+    font-size: var(--t14);
+    z-index: 1;
   }
   .has-dock .timebar,
   .has-dock .keys,

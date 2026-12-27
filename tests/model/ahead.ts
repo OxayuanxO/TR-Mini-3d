@@ -1,7 +1,7 @@
 // Late trains among each other, on two days of trouble as TDX has them minute by minute: with the look-ahead (who waits for whom, and where) the trains
 // drawn must be nearer to where they really were than by their delays alone. And going back in time shows them where they were reported. (T22, T23)
 import { strict as assert } from 'node:assert';
-import { lastCall, wasAt, wasLate } from '../../shared/model/past.ts';
+import { lastCall, least, wasAt, wasLate, wayOf } from '../../shared/model/past.ts';
 import { stands } from '../../shared/model/outlook.ts';
 import { clash } from './lib/all.ts';
 import { mean } from './lib/boards.ts';
@@ -71,6 +71,25 @@ for (const [date, from, to] of [
     }
   }
   assert.equal(off, 0, 'none leaves before it came');
+  // nothing tells the board of a train that leaves on the wrong track: "still there", until it turns up further on. It left in time to be there.
+  const r = runs.find((x) => x.train.calls.length > 20)!,
+    c = r.train.calls,
+    a = c.findIndex((x, i) => i > 4 && !x.pass),
+    b = c.findIndex((x) => x.arr > c[a].dep + 1200),
+    need = least(r.train, c[a].dep, c[b].arr),
+    say = (t: number, i: number) => ({
+      t,
+      station: c[i].c,
+      status: 2,
+      delay: Math.max(0, Math.round((t - (i === a ? c[a].dep : c[b].arr)) / 60)),
+    }),
+    came = c[a].arr,
+    there = came + 3600,
+    w = wayOf(r.train, [...Array.from({ length: 60 }, (_, m) => say(came + m * 60, a)), say(there, b)])!,
+    left = c[a].dep + wasLate(w, gain(r.train), c[a].dep, true);
+  assert.ok(need > 900 && need < c[b].arr - c[a].dep, 'faster than the timetable, but not by much');
+  assert.ok(Math.abs(left - (there - need)) < 60, 'left as late as it could have');
+  assert.ok(Math.abs(c[b].arr + wasLate(w, gain(r.train), c[b].arr) - there) < 60, 'and came when it was reported');
   assert.ok(day.trains.size > 700);
   console.log(`往回看：${runs.length} 班、${n} 個到開時刻與臺鐵當天的回報一致`);
 }

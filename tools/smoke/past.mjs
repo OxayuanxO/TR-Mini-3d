@@ -69,6 +69,29 @@ export async function past(p, ok) {
   ok('沒有行駛的車不畫', await p.ev((no) => !window.__app.active().some((x) => x.run.train.no === no), off));
   await p.shot('past-train');
 
+  await at(day, '11:20:00', '&g=west');
+  const lines = () => {
+    const d = window.__diagram,
+      p = d.pieces.filter(
+        (x) => x.run.date === d.date && x.t0 > 32400 && x.t1 < 40000 && !window.__app.control.cancelled(x.run),
+      ),
+      late = p
+        .map((x) => Math.round((x.t0 - x.run.train.calls[x.i[0]][x.i[0] ? 'arr' : 'dep']) / 60))
+        .sort((a, b) => a - b);
+    return {
+      ran: d.ran,
+      n: p.length,
+      mid: late[Math.floor(late.length / 2)],
+      note: document.querySelector('.diagram-note').textContent,
+    };
+  };
+  await said('當天實際紀錄');
+  await p.until(() => window.__diagram?.ran, 5000);
+  await sleep(400);
+  const drawn = await p.ev(lines);
+  ok('運行圖照當天的紀錄畫', drawn.ran && drawn.n > 10 && drawn.mid === LATE, JSON.stringify(drawn));
+  await p.shot('past-diagram');
+
   await at(day, '12:10:00', `&train=${lost}`);
   await said('當天實際紀錄');
   ok(

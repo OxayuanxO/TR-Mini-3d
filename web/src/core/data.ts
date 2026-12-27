@@ -336,6 +336,13 @@ export class Data {
     this.replays.set(run.date, { key: w.key, hour, of });
     return of.get(run.key);
   }
+  /** The trains of a day by the times at which they really came and went, or are likely to; one that did not run keeps its timetable. null: nothing but the timetable is known. */
+  asRun(date: string): Train[] | null {
+    const w = this.went?.(date);
+    if (!w) return null;
+    const runs = this.day(date);
+    return this.moved(runs, w).map((t, i) => (w.gone(runs[i]) ? runs[i].train : t));
+  }
   /** The trains with the times at which they really come and go. */
   private moved(runs: Run[], w: Went): Train[] {
     return runs.map((r) => {

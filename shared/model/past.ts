@@ -12,7 +12,42 @@ export interface Way {
 }
 /** The last word of a stop comes when the train is on its way out: seconds after it began to move. */
 const OUT = 35,
-  /** The report and the timetable agree on where it is to so many seconds. */ NEAR = 150;
+  /** The report and the timetable agree on where it is to so many seconds. */ NEAR = 150,
+  /** No train runs in less than this part of its timetabled time, nor stands shorter than so many seconds where it stops. */ BEST = 0.85,
+  STOP = 30,
+  /** Reports come to the minute: faster than that by up to so many seconds means nothing. */ ROUND = 120;
+/** The least seconds a train needs from second `a` of its timetable to second `b`. */
+export function least(tr: Train, a: number, b: number): number {
+  let run = b - a,
+    stand = 0;
+  for (const c of tr.calls) {
+    const d = Math.min(b, c.dep) - Math.max(a, c.arr);
+    if (d <= 0) continue;
+    run -= d;
+    if (!c.pass && c.arr > a && c.dep < b) stand += Math.min(d, STOP);
+  }
+  return run * BEST + stand;
+}
+/**
+ * On the wrong track, as with single-line working, nothing tells the board that a train has left: it says "still there" with a growing delay
+ * until the train turns up further on. By then it had long been on its way: it left as late as it could have to be there in time.
+ */
+function unseen(tr: Train, w: Way) {
+  const { sec: S, t: T } = w;
+  for (let j = S.length - 2; j > 0; j--) {
+    const need = least(tr, T[j], T[j + 1]);
+    if (need - (S[j + 1] - S[j]) < ROUND) continue;
+    const left = S[j + 1] - need,
+      c = tr.calls.find((x) => T[j] >= x.arr && T[j] <= x.dep + OUT);
+    if (!c) continue;
+    let k = j; // back over the words that had it still there, to the first one at the most
+    while (k > 0 && S[k] > left && T[k - 1] >= c.arr) k--;
+    if (S[k] > left || k === j) continue;
+    S.splice(k + 1, j - k, left);
+    T.splice(k + 1, j - k, T[j]);
+    j = k + 1;
+  }
+}
 /** `reports` in the order they came, seconds of the train's own day. null without any that fit it. */
 export function wayOf(tr: Train, reports: Report[]): Way | null {
   const w: Way = { sec: [], t: [], last: { t: 0, late: 0, seen: 0 } },
@@ -40,6 +75,7 @@ export function wayOf(tr: Train, reports: Report[]): Way | null {
       put(x.t, c.dep + OUT);
     } else put(x.t, first ? c.arr : Math.min(Math.max(t, c.arr), c.dep));
   }
+  unseen(tr, w);
   return w.t.length ? w : null;
 }
 /** The second of its timetable it was at when its day was `sec` seconds old. */

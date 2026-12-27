@@ -9,7 +9,8 @@ import { isPhone } from '../core/frame.ts';
 import { headKey } from './parts.ts';
 import type { App } from '../core/app.ts';
 import { kindInfo, type Active, type Run } from '../core/data.ts';
-import { msOf, shift, shortDate } from '../core/clock.ts';
+import { dateOf, msOf, shift, shortDate } from '../core/clock.ts';
+import { nowMs } from '../core/now.ts';
 import { hms } from '../../../shared/model/engine.ts';
 
 /** A second timetable drawn on top, for comparing. */
@@ -41,6 +42,8 @@ export class Diagram {
   pieces: Piece[] = [];
   ghosts: Piece[] = [];
   private drawn = '';
+  /** Whether the lines are those of the trains as they ran, and by which state of the record. */ ran = false;
+  private ranBy = '';
   dirty = true;
   constructor(app: App) {
     this.app = app;
@@ -222,8 +225,11 @@ export class Diagram {
     const best = [...this.axes].sort((a, b) => share(b) - share(a))[0];
     if (share(best) >= 2) this.setAxis(best.id);
   }
-  private load(date: string) {
+  private load(date: string, by: string) {
+    const { data } = this.app;
     this.date = date;
+    this.ranBy = by;
+    this.ran = !!by;
     this.pieces = [];
     this.ghosts = [];
     for (const [d, add] of [
@@ -231,7 +237,9 @@ export class Diagram {
       [date, 0],
       [shift(date, 1), 86400],
     ] as const)
-      this.pieces.push(...cut(this.axis, this.app.data.day(d), add).filter((p) => p.t1 > -5400 && p.t0 < 91800));
+      this.pieces.push(
+        ...cut(this.axis, data.day(d), add, by ? data.asRun(d) : null).filter((p) => p.t1 > -5400 && p.t0 < 91800),
+      );
     if (this.overlay) this.ghosts = cut(this.axis, this.overlay.runs, 0);
     const rank = (p: Piece) => kindInfo.get(p.run.kind)!.rank;
     this.pieces.sort((a, b) => rank(a) - rank(b));
@@ -255,7 +263,10 @@ export class Diagram {
       }
       this.dirty = true;
     }
-    if (app.clock.date !== this.date) this.load(app.clock.date);
+    // two timetables laid over each other are compared as they were made; otherwise the lines are as the trains ran, as far as that is known
+    const { date } = app.clock,
+      by = this.overlay ? '' : (app.data.went?.(date)?.key ?? '');
+    if (date !== this.date || by !== this.ranBy) this.load(date, by);
     if (this.following) {
       const span = v.t1 - v.t0,
         px = span / (w - GUT) / dpr,
@@ -273,7 +284,7 @@ export class Diagram {
       paint(this);
     }
     this.followBtn.hidden = this.following;
-    const ov = this.overlay ? `${shortDate(this.date)} 與 ${this.overlay.label} 疊圖` : shortDate(this.date);
+    const ov = `${shortDate(this.date)}${this.overlay ? ` 與 ${this.overlay.label} 疊圖` : !this.ran ? '，依時刻表' : date === dateOf(nowMs()) ? '，已過的照回報，之後推估' : app.control.past.whole(date) ? '，依當天實際紀錄' : '，有紀錄的時段照實際'}`;
     if (this.note.textContent !== ov) this.note.textContent = ov;
     paintNow(this, trains, sec);
   }

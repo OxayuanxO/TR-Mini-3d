@@ -166,6 +166,10 @@ export class Past {
   version(date: string): string {
     return `${this.days.get(date)?.n ?? 0}.${this.days.get(shift(date, 1))?.n ?? 0}`;
   }
+  /** Whether the record is of the whole day. */
+  whole(date: string): boolean {
+    return !!this.days.get(date)?.full;
+  }
   /** Whether anything at all is known of that day. */
   has(date: string): boolean {
     const d = this.days.get(date);

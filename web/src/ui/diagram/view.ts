@@ -1,5 +1,6 @@
 // The paper of the working diagram: which hours and kilometres are in view, and the trains cut to the line shown.
 import type { Run } from '../../core/data.ts';
+import type { Train } from '../../../../shared/model/engine.ts';
 import type { Axis } from './axes.ts';
 
 /** Width of the names on the left, height of the hours on top. */
@@ -68,12 +69,12 @@ export class View {
     this.t1 = this.t0 + st;
   }
 }
-/** The parts of these runs that lie on the line. `add` moves them to the day shown. */
-export function cut(axis: Axis, runs: Run[], add: number): Piece[] {
+/** The parts of these runs that lie on the line. `add` moves them to the day shown; `as`: the same trains with other times than the timetable's. */
+export function cut(axis: Axis, runs: Run[], add: number, as?: Train[] | null): Piece[] {
   const out: Piece[] = [],
     { at, stops } = axis;
-  for (const run of runs) {
-    const { calls } = run.train;
+  for (const [n, run] of runs.entries()) {
+    const { calls } = as?.[n] ?? run.train;
     for (let a = 0; a < calls.length - 1;) {
       let b = a;
       const s = at.get(calls[a].c);

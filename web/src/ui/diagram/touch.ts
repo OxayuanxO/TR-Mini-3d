@@ -54,8 +54,15 @@ function hover(d: Diagram, x: number, y: number) {
     call = run.train.calls[hit.i],
     next = run.train.calls[hit.i + 1],
     k = kindInfo.get(run.kind)!;
-  const part = (q: typeof call, lead: string) =>
-    `${lead}${d.app.name(q.c)} ${hms(q.arr, q.pass)}${q.pass ? ' 通過（推估）' : ''}`;
+  const { p } = hit;
+  const part = (q: typeof call, lead: string) => {
+    const i = run.train.calls.indexOf(q),
+      j = p.i.indexOf(i),
+      plan = i ? q.arr : q.dep,
+      at = j < 0 ? plan : p.p[j * 4] - p.add,
+      late = Math.abs(at - plan) >= 60;
+    return `${lead}${d.app.name(q.c)} ${hms(late ? at : q.arr, q.pass)}${q.pass ? ' 通過（推估）' : ''}${late ? `，原訂 ${hms(plan, q.pass)}` : ''}`;
+  };
   d.tip.replaceChildren(
     h('i', { style: `background:var(--k-${run.kind})` }),
     h('b.no', {}, run.train.no),
@@ -81,14 +88,11 @@ function click(d: Diagram, x: number, y: number, reach: number) {
     d.dirty = true;
     return;
   }
-  const { run, add } = hit.p,
-    now = app.clock.sec - add,
+  const { run, t0, t1 } = hit.p,
     small = isPhone(),
     again = app.selected === run.key;
-  if (now < run.train.start || now > run.train.end)
-    app.clock.set(
-      msOf(d.date, Math.max(run.train.calls[0].dep + add - 10, Math.min(run.train.calls.at(-1)!.arr + add - 5, hit.t))),
-    ); // not running now: go to the moment that was clicked
+  if (!app.active().some((x) => x.run.key === run.key))
+    app.clock.set(msOf(d.date, Math.max(t0 - 10, Math.min(t1 - 5, hit.t)))); // not running now: go to the moment that was clicked
   app.selectRun(run, { fly: true, panel: !small || again });
   if (small && !again) app.toast(`跟著 ${run.train.no} 次，再點一下看停靠時刻`);
 }

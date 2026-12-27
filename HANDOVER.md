@@ -187,7 +187,7 @@ npm run data && npm run check
 - 追晚點的規則在 `shared/model/delay.ts`（追多少）、`shared/model/slack.ts`（哪裡有餘裕）、`shared/model/trouble.ts`（哪裡有車正在變晚，不追）。不要再用「全臺有多少車晚點」當條件：恢復後好幾個小時晚點的車還是很多，用它當條件就誰都不會追。改數字前用 `node tests/model/move.ts` 看八天紀錄的誤差。
 - 誰先走、在哪裡待避由 `shared/model/ahead.ts` 從現在的誤點往後跑一個半小時決定，不看時刻表原定的待避站；需要的東西由 `outlook.ts` 從看板讀出（停了多久、放行間隔）。時刻、待避清單、站內股道都用它的結果。改規則或數字前後都要跑 `node tests/model/ahead.ts`，它拿 TDX 事後的逐分鐘紀錄當實際位置來量，不要只用一班車的例子調。沒有任何車次或車站寫在裡面，也不要加。
 - 看板的狀態欄（`TrainStationStatus`）永遠是 2，進站或離站只能看時間：第一筆約在到站時，最後一筆約在離站後一分鐘（`shared/model/delay.ts` 的 `known`）。
-- 往回看由 `web/src/live/past.ts` 管：哪個時刻有紀錄（`covers`）決定用紀錄還是時刻表，兩者不混用。新增會顯示時刻的面板時，用 `control.tells()` 判斷要不要帶誤點，不要用 `clock.live`，否則往回看會變成時刻表。
+- 往回看由 `web/src/live/past.ts` 管：哪個時刻有紀錄（`covers`）決定用紀錄還是時刻表，兩者不混用。新增會顯示時刻的面板時，用 `control.tells()` 判斷要不要帶誤點，不要用 `clock.live`，否則往回看會變成時刻表。運行圖用 `data.asRun(日期)` 取得當天實際的到開時刻。
 - 事故的規則不寫死任何一件：`npm run smoke -- kinds1 kinds2 kinds3` 用 13 種假事故（各路線、死傷、電車線、號誌、落石、地震、只寫一站、跨過半夜、兩處同時）從公告前走到全部準點，公告的收尾方式也各不相同。改規則一定要跑這組，並把新遇到的類型加進 `tools/smoke/kinds.mjs`。
 - 事故發生的時間讀自消息內文的「發生時間：115年12月26日15時09分」（`beganOf`），沒寫就用最早一則公告的時間（同一處換了新公告時，後端把第一則的時間留在 `first`）。
 - 東正線走逆行（單數車次），西正線走順行（雙數），東部也一樣。單線行車時 `zone.ts` 的 `turned` 把另一方向的路徑倒過來用。
