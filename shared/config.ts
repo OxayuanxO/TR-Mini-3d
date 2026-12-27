@@ -81,6 +81,8 @@ export const LIVE = {
  * calm: an ordinary day; trouble: a line is closed or many trains are late (see worker/mode.ts).
  */
 export const HUB = {
+  /** Days for which the service keeps what the boards said, for going back in time. */
+  record: 8,
   /** Points of TDX a month that this site may use: 3 come with the free plan. Less if the same account serves something else. */
   points: 3,
   /** The board of delays; TDX itself has a new one every minute. */
@@ -121,4 +123,22 @@ export const HUB = {
   calm: { boards: 3, after: 15 * MIN },
   /** Points: never above `most` of the month's; up to `keep` of what is left stays for days with trouble, `aDay` of it for each day still to come. */
   brake: { most: 0.95, keep: 0.35, aDay: 0.0158, trouble: 0.5, hours: 3 },
+} as const;
+
+/** How trains ran on past days, bought from TDX's history of the board (pipeline/src/fetch-ran.ts). */
+export const HISTORY = {
+  /** Points of a call, and of each day in it. */
+  call: 0.1,
+  day: 0.1,
+  /** What part of the month's points may go there at most, how many days at once, and for how many it is worth a call. */
+  most: 0.4,
+  atOnce: 5,
+  together: 3,
+  /** How many days back it looks for missing ones, and for how many they stay on the site. */
+  back: 8,
+  keep: 30,
+  /** With this part of a day taken down by the service nothing is bought. */
+  enough: 0.8,
+  /** A whole day has more rows than this. */
+  rows: 20_000,
 } as const;

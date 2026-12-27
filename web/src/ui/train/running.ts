@@ -15,9 +15,16 @@ export function running(app: App, run: Run) {
     facts = h('dl.facts'),
     put = filler(facts),
     key = run.key.slice(run.key.indexOf('/') + 1),
-    { runs, of } = run.key.includes('#') ? { runs: [], of: new Map<string, never[]>() } : app.data.events(run.date),
-    own = [...(of.get(key) ?? [])].sort((a, b) => a.t - b.t),
-    list = own.map((e) => {
+    list = h('div');
+  let had: unknown = null;
+  /** With the delays of the moment others go first, and elsewhere, than the timetable has it. */
+  const fill = () => {
+    const got = run.key.includes('#') ? { runs: [], of: new Map<string, never[]>() } : app.data.events(run.date);
+    if (got === had) return;
+    had = got;
+    const { runs, of } = got,
+      own = [...(of.get(key) ?? [])].sort((a, b) => a.t - b.t);
+    const rows = own.map((e) => {
       const waits = runs[e.wait].key === run.key,
         other = runs[waits ? e.go : e.wait];
       return h(
@@ -27,20 +34,25 @@ export function running(app: App, run: Run) {
           'button',
           {
             type: 'button',
-            title: `${e.sure ? '依官方時刻' : '通過時刻為推估'}，點一下看現場`,
+            title: `${e.sure ? '依官方時刻' : '時刻或順序為推估'}，點一下看現場`,
             onclick: () => jump(app, diagram, run.date, e),
           },
           h('span.t', {}, hms(e.t).slice(0, 5)),
           h(
             'span',
             {},
-            `在${app.name(e.c)}${e.kind === 'meet' ? (waits ? '等' : '與') : waits ? '讓' : '超越'} ${other.train.no} 次${e.kind === 'meet' ? '交會' : waits ? '先走' : ''}`,
+            `在${app.name(e.c)}${e.kind === 'meet' ? (waits ? '等' : '與') : waits ? '讓' : '超越'} ${other.train.no} 次${e.kind === 'meet' ? '交會' : waits ? '先走' : ''}${e.was ? `（原訂在${app.name(e.was)}）` : ''}`,
           ),
           basis(e.sure ? 'official' : 'estimate'),
         ),
       );
     });
+    list.replaceChildren(
+      rows.length ? h('ul.yield-list', {}, ...rows) : h('p.note', {}, '途中沒有待避、越行或單線交會。'),
+    );
+  };
   const tick = (d: Doing) => {
+    fill();
     const c = app.control,
       on = d.phase === 'run' || d.phase === 'stop',
       end = calls[(d.cut > 0 ? d.cut : calls.length) - 1],
@@ -62,7 +74,7 @@ export function running(app: App, run: Run) {
       {},
       facts,
       h('h3', {}, '待避、越行與交會'),
-      list.length ? h('ul.yield-list', {}, ...list) : h('p.note', {}, '途中沒有待避、越行或單線交會。'),
+      list,
       h(
         'button.second',
         {

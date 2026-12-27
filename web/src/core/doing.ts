@@ -4,18 +4,21 @@ import type { Run } from './data.ts';
 import { shift, shortDate } from './clock.ts';
 import { hms, locate } from '../../../shared/model/engine.ts';
 import type { Event } from '../../../shared/model/events.ts';
+import type { Real } from './data.ts';
 
 /** The part of the app these look at. */
 export interface Seen {
   clock: { date: string; sec: number };
   name(code: string): string;
   delayOf(r: Run): number;
-  data: { events(date: string): { runs: Run[]; of: Map<string, Event[]> } };
+  data: { events(date: string): { runs: Run[]; of: Map<string, Real[]>; plan?: Event[] } };
   control: {
     fromAt(r: Run): number;
     cutAt(r: Run): number;
     cancelled(r: Run): boolean;
     ended(r: Run): boolean;
+    /** The call at which the record of a past day breaks off, once that is behind it; -1 otherwise. */
+    lostAt?(r: Run): number;
     held(r: Run): boolean;
     unsure(r: Run): number;
     stuckNow(r: Run): boolean;
@@ -25,6 +28,8 @@ export interface Seen {
     lateMinutes(r: Run): number;
     reported(r: Run): boolean;
     openAt(r: Run, i: number, beyond?: boolean): string;
+    /** Seconds late it really was when it came to a call behind it, or left there; null if TRA did not tell. */
+    was?(r: Run, i: number, leaving: boolean): number | null;
   };
 }
 export interface Doing {
@@ -47,35 +52,57 @@ export interface Doing {
   cut: number;
   /** First call it makes: more than 0 when the beginning of its run is cancelled. */
   from: number;
+  /** Nobody took down what became of it after `at`. */
+  lost: boolean;
 }
 export function doingOf(app: Seen, run: Run): Doing {
   const { control: c, clock } = app,
     { calls } = run.train,
     cut = c.cutAt(run),
-    from = c.fromAt(run),
-    start = from ? calls[from].arr : run.train.start,
+    first = c.fromAt(run),
+    start = first ? calls[first].arr : run.train.start,
     day = run.date === clock.date ? 0 : run.date === shift(clock.date, -1) ? 86400 : NaN,
     now = clock.sec + day;
-  const stops = calls.flatMap((x, i) => (x.pass || i < from || (cut >= 0 && i >= cut) ? [] : [i])),
-    d: Doing = { phase: 'off', at: -1, m: 0, kmh: 0, hold: false, nexts: [], now, late: 0, still: false, cut, from };
+  const stops = calls.flatMap((x, i) => (x.pass || i < first || (cut >= 0 && i >= cut) ? [] : [i])),
+    d: Doing = {
+      phase: 'off',
+      at: -1,
+      m: 0,
+      kmh: 0,
+      hold: false,
+      nexts: [],
+      now,
+      late: 0,
+      still: false,
+      cut,
+      from: first,
+      lost: false,
+    };
   if (c.cancelled(run)) return d;
   if (c.ended(run)) return { ...d, phase: 'done', at: stops.at(-1) ?? 0 };
   if (Number.isNaN(day)) return { ...d, phase: 'other', nexts: stops };
+  const lost = c.lostAt?.(run) ?? -1;
+  if (lost >= 0) return { ...d, phase: 'done', at: lost, lost: true };
   const t = now - app.delayOf(run),
     w = locate(run.train, t),
     late = c.lateMinutes(run) * 60;
-  if (!w || (from > 0 && t < start))
+  if (!w || (first > 0 && t < start))
     return t < start ? { ...d, phase: 'before', nexts: stops, late } : { ...d, phase: 'done', at: calls.length - 1 };
   const still = c.held(run) || c.unsure(run) > 0 || c.stuckNow(run),
-    at = w.kind === 'run' ? w.from : w.at,
-    m = calls[at].m + (w.kind === 'run' ? (calls[at + 1].m - calls[at].m) * w.frac : 0);
+    from = w.kind === 'run' ? w.from : w.at,
+    m = calls[from].m + (w.kind === 'run' ? (calls[from + 1].m - calls[from].m) * w.frac : 0),
+    speed = w.kind === 'run' ? (c.speedOf(run) ?? w.speed) : 0,
+    // standing at a station it would run through: another train goes first there
+    held = w.kind === 'run' && speed < 0.3 ? [from, from + 1].find((i) => Math.abs(calls[i].m - m) < 120) : undefined,
+    at = held ?? from,
+    stands = w.kind === 'stop' || held !== undefined;
   return {
     ...d,
-    phase: w.kind,
+    phase: stands ? 'stop' : 'run',
     at,
     m,
-    kmh: w.kind === 'run' && !still ? (c.speedOf(run) ?? w.speed) * 3.6 : 0,
-    hold: w.kind === 'stop' && calls[at].pass,
+    kmh: stands || still ? 0 : speed * 3.6,
+    hold: stands && calls[at].pass,
     nexts: stops.filter((i) => i > at),
     late,
     still,
@@ -87,14 +114,22 @@ export interface Due {
   plan: string;
   est: string | null;
   open: boolean;
+  /** `est` is what TRA reported when it was there, not an estimate. */ real?: boolean;
   /** Seconds from now, by the estimate if there is one. */ left: number;
 }
 export function dueOf(app: Seen, run: Run, d: Doing, i: number, what: 'arr' | 'dep'): Due {
   const t = run.train.calls[i][what],
     on = d.phase === 'run' || d.phase === 'stop',
-    ahead = d.phase === 'before' || (on && (i > d.at || (i === d.at && d.phase === 'stop' && what === 'dep')));
-  if (!ahead || i < d.from || (d.cut >= 0 && i >= d.cut))
-    return { plan: hms(t), est: null, open: false, left: t - d.now };
+    ahead =
+      d.phase === 'before' ||
+      (d.lost && i > d.at) ||
+      (on && (i > d.at || (i === d.at && d.phase === 'stop' && what === 'dep')));
+  if (i < d.from || (d.cut >= 0 && i >= d.cut)) return { plan: hms(t), est: null, open: false, left: t - d.now };
+  if (!ahead) {
+    // behind it: when it really came and went, as far as TRA told
+    const was = d.phase === 'other' || d.phase === 'off' ? 0 : (app.control.was?.(run, i, what === 'dep') ?? 0);
+    return { plan: hms(t), est: was >= 60 ? hms(t + was) : null, real: true, open: false, left: t + was - d.now };
+  }
   if (app.control.openAt(run, i, what === 'dep')) return { plan: hms(t), est: null, open: true, left: NaN };
   const late = app.control.lateAt(run, i, what === 'dep'),
     about = app.control.rangeAt(run, i),
@@ -129,49 +164,76 @@ export interface Wait {
   text: [string, string, string];
   sure: boolean;
 }
-/** Waiting where it stands now; while it runs, what awaits it up to its next stop. Delays of both trains are taken into account. */
+/** Waiting where it stands now; while it runs, what awaits it up to its next stop. With the delays of the moment another train may go first, or in another place, than the timetable has it. */
 export function waitsOf(app: Seen, run: Run, d: Doing): Wait[] {
   if ((d.phase !== 'run' && d.phase !== 'stop') || run.key.includes('#')) return [];
-  const { runs, of } = app.data.events(run.date),
+  const { runs, of, plan } = app.data.events(run.date),
     { calls } = run.train,
     c = app.control,
-    to = d.nexts[0] ?? d.at;
-  return (of.get(run.train.no) ?? []).flatMap((e): Wait[] => {
-    if (runs[e.wait].train.no !== run.train.no || (d.phase === 'stop' ? e.wi !== d.at : e.wi <= d.at || e.wi > to))
-      return [];
+    to = d.nexts[0] ?? d.at,
+    here = d.phase === 'stop',
+    mine = (e: Event) => runs[e.wait].train.no === run.train.no,
+    near = (e: Event) => (here ? e.wi === d.at : e.wi > d.at && e.wi <= to),
+    makes = (r: Run, i: number) => {
+      const cut = c.cutAt(r);
+      return !c.cancelled(r) && !c.ended(r) && (cut < 0 || i < cut) && i >= c.fromAt(r);
+    },
+    list = of.get(run.train.no) ?? [],
+    out = list.flatMap((e): Wait[] => {
+      if (!mine(e) || !near(e)) return [];
+      const other = runs[e.go];
+      if (!makes(other, e.gi)) return [];
+      const x = other.train.calls[e.gi],
+        min = c.lateMinutes(other),
+        comes = x.arr + c.lateAt(other, e.gi),
+        goes = x.dep + c.lateAt(other, e.gi, true),
+        leaves = calls[e.wi].dep + c.lateAt(run, e.wi, true),
+        meet = e.kind === 'meet',
+        no = `${other.train.no} 次`,
+        verb = x.pass ? '通過' : '到',
+        sure = e.sure && !min && !d.late,
+        place = `在${app.name(e.c)}`,
+        was = e.was ? `，原訂在${app.name(e.was)}` : '';
+      const say = (a: string, b: string): Wait[] => [{ e, other, text: [a, no, b], sure }];
+      if (here ? d.now > (meet ? comes : goes) + 15 : (meet ? comes : goes) < calls[e.wi].arr + c.lateAt(run, e.wi))
+        return here ? say('', meet ? '已經到了，交會完成' : '已經先走') : [];
+      if (c.openAt(other, e.gi)) return say(here ? '正在等 ' : `原訂${place}等 `, '，它什麼時候到還不知道');
+      if (comes > leaves + 60 && min * 60 > d.late)
+        return say(
+          `原訂${here ? '在這裡' : place}${meet ? '等 ' : '讓 '}`,
+          `${meet ? '交會' : '先走'}，但它晚 ${min} 分，實際順序由臺鐵調度`,
+        );
+      if (here)
+        return say(
+          meet ? '正在等 ' : '正在待避 ',
+          comes <= d.now ? '，它正停在這一站' : `${meet ? '交會' : ''}，預計 ${hms(comes)} ${verb}${was}`,
+        );
+      return say(
+        `接著${place}${meet ? '等 ' : '待避 '}`,
+        `${meet ? '交會' : ''}，約停 ${Math.max(1, Math.round(e.secs / 60))} 分${was}`,
+      );
+    });
+  // what the timetable has in this place and is not likely to happen here any more
+  for (const e of plan ?? []) {
+    if (!mine(e) || !near(e) || out.some((w) => w.other.key === runs[e.go].key) || out.length > 1) continue;
     const other = runs[e.go],
-      cut = c.cutAt(other);
-    if (c.cancelled(other) || c.ended(other) || (cut >= 0 && e.gi >= cut) || e.gi < c.fromAt(other)) return [];
-    const x = other.train.calls[e.gi],
-      min = c.lateMinutes(other),
-      comes = x.arr + min * 60,
-      goes = x.dep + min * 60,
-      leaves = calls[e.wi].dep + d.late,
-      meet = e.kind === 'meet',
-      no = `${other.train.no} 次`,
-      verb = x.pass ? '通過' : '到',
-      sure = e.sure && !min && !d.late,
-      here = d.phase === 'stop',
-      place = `在${app.name(e.c)}`;
-    const say = (a: string, b: string): Wait[] => [{ e, other, text: [a, no, b], sure }];
-    if (here ? d.now > (meet ? comes : goes) + 15 : (meet ? comes : goes) < calls[e.wi].arr + d.late)
-      return here ? say('', meet ? '已經到了，交會完成' : '已經先走') : [];
-    if (c.openAt(other, e.gi)) return say(here ? '正在等 ' : `原訂${place}等 `, '，它什麼時候到還不知道');
-    if (comes > leaves + 60 && min * 60 > d.late)
-      return say(
-        `原訂${here ? '在這裡' : place}${meet ? '等 ' : '讓 '}`,
-        `${meet ? '交會' : '先走'}，但它晚 ${min} 分，實際順序由臺鐵調度`,
-      );
-    if (here)
-      return say(
-        meet ? '正在等 ' : '正在待避 ',
-        comes <= d.now ? '，它正停在這一站' : `${meet ? '交會' : ''}，預計 ${hms(comes)} ${verb}`,
-      );
-    return say(
-      `接著${place}${meet ? '等 ' : '待避 '}`,
-      `${meet ? '交會' : ''}，約停 ${Math.max(1, Math.round(e.secs / 60))} 分`,
-    );
-  });
+      now = list.find((x) => mine(x) && x.go === e.go),
+      min = c.lateMinutes(other);
+    if (now?.c === e.c || !makes(other, e.gi) || (!now && min < 1 && d.late < 60)) continue;
+    // long gone, or it has been overtaken elsewhere
+    if (other.train.calls[e.gi].dep + c.lateAt(other, e.gi, true) < d.now) continue;
+    out.push({
+      e,
+      other,
+      sure: false,
+      text: [
+        `原訂${here ? '在這裡' : `在${app.name(e.c)}`}${e.kind === 'meet' ? '等 ' : '讓 '}`,
+        `${other.train.no} 次`,
+        `${e.kind === 'meet' ? '交會' : '先走'}${min > 0 ? `，它晚 ${min} 分` : ''}，${now ? `可能改在${app.name(now.c)}` : '可能不等它'}`,
+      ],
+    });
+  }
+  return out;
 }
 
 /** One line that says it all, for the hover tip. */
@@ -184,8 +246,9 @@ export function briefOf(app: Seen, run: Run, d = doingOf(app, run)): string {
     };
   const late = d.late >= 60 ? `晚 ${Math.round(d.late / 60)} 分` : app.control.reported(run) ? '準點' : '',
     wait = waitsOf(app, run, d)[0];
-  if (d.phase === 'off') return '今天停駛';
+  if (d.phase === 'off') return '停駛';
   if (d.phase === 'other') return `${shortDate(run.date)} 的班次`;
+  if (d.lost) return '之後沒有紀錄';
   if (d.phase === 'done') return d.cut > 0 ? `${name(d.cut)}起取消，已提前結束` : '已抵達終點';
   const main =
     d.phase === 'before'

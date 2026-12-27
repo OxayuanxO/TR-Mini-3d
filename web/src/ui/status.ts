@@ -11,6 +11,7 @@ export const OPEN: Record<string, string> = {
   前方不通: '前方路線不通',
   沒有更新: '臺鐵看板沒有它的新回報',
   等待回報: '等臺鐵看板回報',
+  沒有紀錄: '沒有紀錄',
 };
 /** "晚 5 分", or "推估晚 5 分" for a train the board has not reported yet. */
 export const lateText = (app: App, run: Run, min: number) =>
@@ -27,7 +28,7 @@ export function stateOf(app: App, run: Run): RunState {
     cut = c.cutAt(run),
     from = c.fromAt(run),
     name = (i: number) => app.name(calls[i].c);
-  if (c.cancelled(run)) return { phase: 'off', text: '停駛', tone: 'off' };
+  if (c.cancelled(run)) return { phase: 'off', text: c.past.note(run) ? '當天沒有行駛' : '停駛', tone: 'off' };
   if (c.ended(run)) return { phase: 'done', text: `${name(cut)}起取消，已提前結束`, tone: 'off' };
   const short = cut > 0 ? `${name(cut)}起取消` : from > 0 ? `今天從${name(from)}開始行駛` : '',
     day = run.date === clock.date ? 0 : run.date === shift(clock.date, -1) ? 86400 : NaN;
@@ -48,6 +49,7 @@ export function stateOf(app: App, run: Run): RunState {
               ? '停車中'
               : '',
     late = min > 0 ? lateText(app, run, min) : c.reported(run) && !stood ? '準點' : '';
+  if (!clock.live && c.past.lost(run)) return { phase: 'done', text: '之後沒有紀錄', tone: 'muted' };
   if (!w || c.early(run))
     return sec < (from ? calls[from].arr : start)
       ? {

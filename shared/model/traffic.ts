@@ -54,7 +54,8 @@ export class Traffic {
   /** Stretches of single track: for each section the ones on it as [from, to, block], metres from its first station. */
   private one = new Map<string, [number, number, number][]>();
   private ways = new WeakMap<Train, Pass[]>();
-  private plan = new Map<number, { run: Runner; p: Pass; add: number }[]>();
+  /** `t`: when it is likely to go onto it, seconds of today. */
+  private plan = new Map<number, { run: Runner; p: Pass; add: number; t: number }[]>();
   private on = new Map<number, Map<string, { dir: number; now: number }>>();
   private seen = new Map<string, Seen>();
   private lines = new Map<string, Seen[]>();
@@ -159,8 +160,20 @@ export class Traffic {
     this.plan.clear();
     for (const { run, add } of runs)
       for (const p of this.way(run.train))
-        (this.plan.get(p.block) ?? this.plan.set(p.block, []).get(p.block)!).push({ run, p, add });
-    for (const l of this.plan.values()) l.sort((a, b) => a.p.t0 + a.add - b.p.t0 - b.add);
+        (this.plan.get(p.block) ?? this.plan.set(p.block, []).get(p.block)!).push({ run, p, add, t: p.t0 + add });
+    this.order();
+  }
+  /** Who is likely to come first on each stretch: `when` gives the second of today a train goes onto it, undefined where only the timetable says. */
+  order(when?: (run: Runner, p: Pass, add: number) => number | undefined) {
+    for (const l of this.plan.values()) {
+      for (const x of l) x.t = when?.(x.run, x.p, x.add) ?? x.p.t0 + x.add;
+      l.sort((a, b) => a.t - b.t);
+    }
+  }
+  /** Metres along its way of a train that is drawn now. */
+  where(key: string, now: number): number | undefined {
+    const s = this.seen.get(key);
+    return s && this.fresh(s.now, now) ? s.m : undefined;
   }
   clear() {
     this.on.clear();
@@ -186,9 +199,9 @@ export class Traffic {
     const since = this.waited.get(run.key) ?? now;
     if (now - since > WAIT * 1000) return true;
     const own = this.plan.get(p.block)?.find((x) => x.run.key === run.key),
-      first = own ? own.p.t0 + own.add : p.t0;
+      first = own ? own.t : p.t0;
     for (const o of this.plan.get(p.block) ?? []) {
-      if (o.p.t0 + o.add >= first) break;
+      if (o.t >= first) break;
       if (o.p.dir === p.dir || o.run.key === run.key) continue;
       const s = this.seen.get(o.run.key),
         out = s && this.fresh(s.now, now);

@@ -61,6 +61,15 @@ jobs:
         run: |
           age=$(( ( $(date +%s) - $(date -d "$(node -p "require('./data/fare-rates.json').checked")" +%s) ) / 86400 ))
           if [ "$age" -ge 7 ]; then npm run fares -- --fresh || { git checkout -- data/fares data/fare-rates.json; exit 1; }; else echo "票價表是 $age 天前的，還不用重抓"; fi
+      # past days as they really ran, as far as this month's points of TDX allow; the site goes on without
+      - name: 過去的實際運行
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SITE: ${{ vars.SITE || 'https://tra-mini-3d.oxayuanxo.workers.dev' }}
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+        run: npm run ran
       - run: npm run build
       # formats, numbers, against yesterday, and a whole day of trains: only data that pass replace what is up
       - run: npm run check:data
@@ -70,7 +79,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/archive data/plans.json data/fares data/fare-rates.json
+          git add data/archive data/plans.json data/fares data/fare-rates.json data/ran
           git diff --cached --quiet || { git commit -m "時刻表存檔 $(TZ=Asia/Taipei date +%F)"; git pull --rebase --autostash; git push; }
       - uses: actions/upload-artifact@v7
         with:

@@ -2,6 +2,7 @@
 import { spot, type Train } from '../../../shared/model/engine.ts';
 import { known, timeOf, type Known, type Report } from '../../../shared/model/delay.ts';
 import { follow, put, type Drawn } from '../../../shared/model/follow.ts';
+import { stands } from '../../../shared/model/outlook.ts';
 import { gainOf, type Gain } from '../../../shared/model/slack.ts';
 import { late, step, type Step } from './pace-v1.ts';
 import { days, floor, kind, secOf, windows } from './boards.ts';
@@ -15,6 +16,7 @@ export interface Played {
   /** m/s², over a second. */ bump: number[];
   top: number;
   /** Trains taken to another place: kilometres. */ moved: number[];
+  /** How many of them after the last answer, when nothing new was known. */ blind: number;
   back: number;
   trains: number;
 }
@@ -22,7 +24,7 @@ const gains = new Map<Train, Gain>();
 export const gain = (t: Train) => gains.get(t) ?? gains.set(t, gainOf(t, floor[kind(t)])).get(t)!;
 /** `every`: seconds between two questions; `cut`: seconds after which there are no more answers. */
 export function play(mode: 'v1' | 'v2', every: number, cut = Infinity, only?: string[]): Played {
-  const out: Played = { place: [], late: [], bump: [], top: 0, moved: [], back: 0, trains: 0 };
+  const out: Played = { place: [], late: [], bump: [], top: 0, moved: [], blind: 0, back: 0, trains: 0 };
   for (const [date, a, b] of windows) {
     if (only && !only.includes(date)) continue;
     const day = days.find((d) => d.date === date)!,
@@ -72,7 +74,7 @@ function one(
       if (n) {
         const y = reps[n - 1];
         if (y !== x) {
-          still = !!x && x.station === y.station && y.delay > x.delay;
+          still = stands(reps.slice(0, n), y.t);
           x = y;
           has = facts[n - 1];
         }
@@ -118,6 +120,7 @@ function one(
     }
     if (moved) {
       out.moved.push(Math.abs(m1 - m0) / 1000);
+      if (t - t0 > cut + every) out.blind++;
       speed = [];
     } else out.top = Math.max(out.top, v);
     speed.push(v);

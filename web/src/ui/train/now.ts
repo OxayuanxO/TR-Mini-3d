@@ -57,13 +57,17 @@ export function nowCard(app: App, run: Run) {
       t = at >= 0 && d.phase !== 'off' ? dueOf(app, run, d, at, what) : null;
     const head =
       d.phase === 'off'
-        ? '今天停駛'
+        ? app.clock.live
+          ? '今天停駛'
+          : '停駛'
         : d.phase === 'other'
           ? shortDate(run.date)
           : d.phase === 'done'
-            ? d.cut > 0
-              ? '提前結束'
-              : '已抵達'
+            ? d.lost
+              ? '之後沒有紀錄'
+              : d.cut > 0
+                ? '提前結束'
+                : '已抵達'
             : d.phase === 'before'
               ? '還沒發車'
               : d.phase === 'stop' && !d.hold
@@ -166,7 +170,10 @@ export function nowCard(app: App, run: Run) {
       wait = c.unsure(run),
       still = c.stillFor(run),
       say = [
-        d.phase === 'off' ? `依${d.cut === 0 ? app.control.marks.source(run) : '臺鐵公告'}，今天停駛。` : '', // where it is cut short, the notice below has TRA's words
+        c.past.note(run),
+        d.phase === 'off' && !c.past.note(run)
+          ? `依${d.cut === 0 ? app.control.marks.source(run) : '臺鐵公告'}，${app.clock.live ? '今天' : '當天'}停駛。`
+          : '', // where it is cut short, the notice below has TRA's words
         !on
           ? ''
           : quiet
@@ -192,7 +199,9 @@ export function nowCard(app: App, run: Run) {
             : !app.liveState && !c.feed.hope
               ? 'none'
               : ''
-          : '';
+          : on && !app.clock.live && !told && !say && c.past.moment() === 'real'
+            ? 'silent'
+            : '';
     const wins = on && !say && told ? c.winsBack(run) : null;
     put.why(`${say}|${plain}|${wins?.i}/${wins?.late}`, () => [
       say ? h('span.alarm', {}, say) : null,
@@ -204,10 +213,16 @@ export function nowCard(app: App, run: Run) {
             h('button.link', { type: 'button', onclick: () => livePanel(c) }, '資料狀態'),
           )
         : plain
-          ? '臺鐵看板還沒有這班車的回報，先依時刻表推算。'
+          ? plain === 'silent'
+            ? c.past.way(run)
+              ? '這時還沒有這班車的回報，依之後的回報推算。'
+              : '紀錄裡沒有這班車的回報，依時刻表推算。'
+            : '臺鐵看板還沒有這班車的回報，先依時刻表推算。'
           : null,
       wins ? h('span', {}, `正在追晚點，順利的話到${name(wins.i)}約晚 ${wins.late} 分 `, basis('estimate')) : null,
-      d.cut > 0 && on && d.phase !== 'stop' && !d.nexts.length ? '後面的車站今天停駛。' : null,
+      d.cut > 0 && on && d.phase !== 'stop' && !d.nexts.length
+        ? `後面的車站${app.clock.live ? '今天' : '當天'}停駛。`
+        : null,
     ]);
   };
   return { el, tick };

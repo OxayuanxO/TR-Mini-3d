@@ -142,7 +142,7 @@ export function stationPanel(app: App, code: string) {
     return on;
   };
   const fill = () => {
-    const live = app.data.liveOn,
+    const live = app.control.tells(),
       on = choose(),
       date = app.clock.date,
       tone = new Map(here.map((w) => [w.key, w.tone] as const)),
@@ -235,7 +235,7 @@ export function stationPanel(app: App, code: string) {
   const act = (t: string, title: string, f: () => void) => h('button.second', { type: 'button', title, onclick: f }, t);
   // Refilled when the minute moves on, when new live data or notices arrive, and every 20 s while delays glide.
   const tick = () => {
-    const s = `${app.clock.date}|${Math.floor(app.clock.sec / (app.data.liveOn ? 20 : 60))}|${app.liveState?.got}|${app.control.notices?.got}|${app.data.liveOn}`;
+    const s = `${app.clock.date}|${Math.floor(app.clock.sec / (app.control.tells() ? 20 : 60))}|${app.liveState?.got}|${app.control.notices?.got}|${app.control.tells()}|${app.clock.live ? '' : app.control.past.version(app.clock.date)}`;
     if (s !== sig) {
       sig = s;
       fill();

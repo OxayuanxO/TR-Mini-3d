@@ -68,7 +68,7 @@ export function lateKey(
   return {
     el,
     update() {
-      const live = app.control.active();
+      const live = app.control.hears();
       if (el.hidden === live) el.hidden = !live;
       if (!live) return;
       const v = String(trains().filter((a) => lateBy(app, a.run)).length),
@@ -98,10 +98,10 @@ export function latePanel(
     list = h('div.late-list');
   let sig = '';
   const tick = () => {
-    const on = app.control.active(),
+    const on = app.control.hears(),
       all = on ? trains().map((a) => ({ run: a.run, m: lateBy(app, a.run) })) : [],
       late = all.filter((x) => x.m).sort((a, b) => b.m - a.m || +a.run.train.no - +b.run.train.no),
-      s = `${on}${all.length}${app.liveState?.at}${app.control.notices?.got}${late.map((x) => x.run.train.no + x.m).join()}`;
+      s = `${on}${all.length}${app.clock.live}${app.liveState?.at}${app.control.notices?.got}${late.map((x) => x.run.train.no + x.m).join()}`;
     if (s === sig) return;
     sig = s;
     const very = late.filter((x) => x.m >= VERY).length;
@@ -109,12 +109,12 @@ export function latePanel(
       ...(on
         ? [
             `路上 ${all.length} 班車，${late.length ? `${late.length} 班晚 ${LATE} 分以上${very ? `，其中 ${very} 班晚 ${VERY} 分以上` : ''}。` : `沒有一班晚 ${LATE} 分以上。`} `,
-            basis('official'),
+            basis(app.clock.live || app.control.past.moment() === 'real' ? 'official' : 'estimate'),
           ]
-        : [app.clock.live ? '目前沒有誤點資料，列車依時刻表推測。' : '把時間軸拉回現在，才看得到實際誤點。']),
+        : [app.clock.live ? '目前沒有誤點資料，列車依時刻表推測。' : '這段時間沒有紀錄，看不到當時的誤點。']),
     );
     why.replaceChildren(
-      ...(on ? app.control.current() : []).flatMap((e) => {
+      ...(app.control.active() ? app.control.current() : []).flatMap((e) => {
         const n = app.control.wake.of(e).length;
         return n >= MANY
           ? [
@@ -132,7 +132,7 @@ export function latePanel(
     );
     list.replaceChildren(
       ...late.map(({ run, m }) => {
-        const x = app.liveState!.trains[run.train.no],
+        const at = app.control.lastStation(run),
           name = app.data.typeName(run.train.cls).replace(/\(.*/, '');
         return h(
           'button',
@@ -141,7 +141,7 @@ export function latePanel(
           iconSvg(run.kind, 16),
           h('b.no', {}, run.train.no),
           h('span', {}, `${name}，往${app.name(run.train.calls.at(-1)!.c)}`),
-          h('small', {}, app.name(x.station)),
+          h('small', {}, at ? app.name(at) : ''),
         );
       }),
     );

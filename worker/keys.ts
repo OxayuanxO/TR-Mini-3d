@@ -15,6 +15,9 @@ export class TdxTrouble extends Error {
 export interface Shelf {
   get<T>(key: string): T | undefined;
   put(key: string, value: unknown): void;
+  /** Everything whose name begins so, as it is stored, in order of name. */
+  raw(begin: string): [key: string, text: string][];
+  drop(key: string): void;
 }
 export interface Outside {
   now(): number;

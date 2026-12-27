@@ -36,6 +36,11 @@ export default {
           date = searchParams.get('date') ?? day(0);
         return date === day(0) || date === day(1) ? reply(await hub().train(train[1], date)) : no(400, 'date');
       }
+      const past = /^\/api\/day\/(\d{8})$/.exec(pathname);
+      if (past) {
+        const from = Number(searchParams.get('from') ?? 0);
+        return reply(await hub().day(past[1], Number.isInteger(from) && from > 0 && from < 24 ? from : 0));
+      }
       return pathname.startsWith('/api/train/') ? no(400, 'train number') : no(404, 'not found');
     } catch (e) {
       console.error(

@@ -153,7 +153,7 @@ export async function findTrips(app: App): Promise<Answer> {
   );
   const due = (x: Found) => {
       const r = x.runs.at(-1)!;
-      return x.g.arr + (data.liveOn && app.control.likely(r) ? app.control.lateAt(r, x.g.rides.at(-1)!.j) : 0);
+      return x.g.arr + (app.control.tells() && app.control.likely(r) ? app.control.lateAt(r, x.g.rides.at(-1)!.j) : 0);
     },
     soon = (p: Found, q: Found) =>
       arr ? q.g.dep - p.g.dep || p.g.arr - q.g.arr : due(p) - due(q) || q.g.dep - p.g.dep;

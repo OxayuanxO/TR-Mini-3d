@@ -38,10 +38,10 @@ for (const [name, dates, every] of [
   const a = play('v1', 60, 300),
     b = play('v2', 60, 300);
   console.log(
-    `斷線後 平均 ${f2(mean(a.place))}→${f2(mean(b.place))} 公里，晚點的車 ${f2(mean(a.late))}→${f2(mean(b.late))}，移到別處 ${a.moved.length}→${b.moved.length} 班`,
+    `斷線後 平均 ${f2(mean(a.place))}→${f2(mean(b.place))} 公里，晚點的車 ${f2(mean(a.late))}→${f2(mean(b.late))}，之後還移到別處 ${a.blind}→${b.blind} 班`,
   );
   assert.ok(mean(b.place) <= mean(a.place) / 2, 'half the error of v1 without new reports');
-  assert.ok(b.moved.length <= 10, 'late trains do not jump back to their timetable');
+  assert.ok(b.blind <= 10, 'late trains do not jump back to their timetable');
 }
 // T2: how late a train will be later on
 {
@@ -78,6 +78,7 @@ for (const min of [5, 15, 40]) {
   let moved = 0,
     stops = 0;
   for (const tr of some) {
+    const before = moved;
     let d = put(tr, tr.start),
       from = -1;
     const mid = (tr.start + tr.end) / 2,
@@ -99,6 +100,8 @@ for (const min of [5, 15, 40]) {
         seen.add(from);
       }
     }
+    // it ran on for the two minutes until the board had said so: back to where it stands, and then it stays there
+    assert.ok(moved - before <= 1, `${tr.no} is put elsewhere once at most`);
     assert.equal(d.at, tr.calls.length - 1, `${tr.no} gets to its last stop`);
     for (const [i, c] of tr.calls.entries())
       if (!c.pass || c.hold) {
@@ -106,8 +109,7 @@ for (const min of [5, 15, 40]) {
         stops++;
       }
   }
-  assert.equal(moved, 0, `${min} minutes lost one by one: no train has to be put elsewhere`);
-  console.log(`突然晚 ${min} 分：${some.length} 班，停準 ${stops} 站，沒有倒退`);
+  console.log(`突然晚 ${min} 分：${some.length} 班，停準 ${stops} 站，沒有倒退，${moved} 班移回它停著的地方一次`);
 }
 {
   // a delay that comes all at once: small ones are run in, big ones are put right with a fade

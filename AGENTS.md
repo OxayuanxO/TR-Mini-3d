@@ -2,4 +2,4 @@
 
 - 回覆與介面文字用臺灣繁體中文，提交訊息用英文。
 - 推送前 `tools/checks.sh`、`npm run smoke`、`npm run smoke:api`、`npm run check:secrets` 都要通過，改過畫面要看截圖。
-- `data/archive` 與 `data/plans.json` 由每日更新提交，不要放進自己的提交。
+- `data/archive`、`data/plans.json` 與 `data/ran` 由每日更新提交，不要放進自己的提交。

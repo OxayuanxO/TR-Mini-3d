@@ -4,6 +4,7 @@ import { nowMs, setClock } from '../core/now.ts';
 import { isAnswer, toBoard, type Answer, type Hint, type Page } from '../../../shared/live.ts';
 import { parseAlerts, readLines, readNews, type AlertFeed, type Origin } from '../../../shared/notice.ts';
 import { FREE_POINTS, keepNewer, points, Tdx, type Board, type Store, type Usage } from '../../../shared/tdx.ts';
+import type { Ran } from '../../../shared/ran.ts';
 import type { Slip } from '../../../shared/slips.ts';
 import { LIVE } from '../../../shared/config.ts';
 
@@ -47,6 +48,12 @@ export async function askSite(have: number): Promise<Answer> {
   const j = await api(`live?have=${have}`);
   if (!isAnswer(j)) throw new Error('即時服務的回應格式不同');
   return j;
+}
+/** What the boards said on a day, from hour `from` on, as far as somebody looked. */
+export async function askDay(date: string, from = 0): Promise<Ran> {
+  const j = (await api(`day/${date}?from=${from}`)) as Partial<Ran>;
+  if (j.day !== date || typeof j.hours !== 'object') throw new Error('即時服務的回應格式不同');
+  return { v: 1, day: date, hours: j.hours, off: j.off ?? {} };
 }
 export async function askTrain(no: string, date: string): Promise<{ state: string; page: Page | null }> {
   const j = (await api(`train/${no}?date=${date}`)) as { state?: string; page?: Page | null };

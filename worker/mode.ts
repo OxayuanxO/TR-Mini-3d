@@ -9,6 +9,8 @@ const T = HUB.trouble;
 export interface Places {
   /** Station → [longitude, latitude]. */ at: Record<string, [number, number]>;
   /** YYYYMMDD → stretches of that day without any train, in minutes. */ quiet: Record<string, [number, number][]>;
+  /** Points of this month that went into the record of past days (pipeline/src/fetch-ran.ts): they are gone for the live data. */
+  spent?: { month: string; points: number };
 }
 const km = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * 101.5, (a[1] - b[1]) * 111);
 

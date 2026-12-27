@@ -250,10 +250,13 @@ export async function walk(p, each, only = KINDS) {
                 .active(a.clock.date, a.clock.sec, a.delayOf)
                 .map((x) => x.run)
                 .filter((r) => (c.reportedMinutes(r) ?? 0) >= 10 && r.train.end - c.secOf(r) > 3600),
-              wins = far.filter((r) => c.lateAt(r, r.train.calls.length - 1) / 60 < c.reportedMinutes(r));
+              wins = far.filter((r) => c.lateAt(r, r.train.calls.length - 1) / 60 < c.reportedMinutes(r)),
+              // one that has to wait for others on its way loses there what it wins back elsewhere
+              waits = far.filter((r) => !wins.includes(r) && c.fleet.course(r)?.waits.length);
             return {
               far: far.length,
               wins: wins.length,
+              waits: waits.length,
               card: far.filter((r) => c.winsBack(r)).length,
               bound: wins.filter((r) => c.incidents.meet(r)).map((r) => r.train.no),
             };
@@ -309,8 +312,8 @@ const judge = (ok) => (k, s) => {
     );
   ok(
     `${k.id}：還沒通過的車不追，恢復後開始追`,
-    !s.during.bound.length && (s.later.far < 4 || s.later.wins >= s.later.far * 0.75),
-    `恢復後 20 分 ${s.after.wins}/${s.after.far} 班在追，1 小時 ${s.later.wins}/${s.later.far} 班，其中 ${s.later.card} 班一小時內追回 2 分以上${s.during.bound.length ? `；還沒通過就追：${s.during.bound}` : ''}`,
+    !s.during.bound.length && (s.later.far < 4 || s.later.wins + s.later.waits >= s.later.far * 0.75),
+    `恢復後 20 分 ${s.after.wins}/${s.after.far} 班在追，1 小時 ${s.later.wins}/${s.later.far} 班，另有 ${s.later.waits} 班途中要等別班車，其中 ${s.later.card} 班一小時內追回 2 分以上${s.during.bound.length ? `；還沒通過就追：${s.during.bound}` : ''}`,
   );
   ok(
     `${k.id}：都準點後收起來`,

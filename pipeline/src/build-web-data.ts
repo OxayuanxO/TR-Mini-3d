@@ -1,5 +1,5 @@
 // Packs the archive and rail data into web/public/data. Nothing here reads keys or .env.
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { loadDays, loadPatterns, type DayVersion } from './archive.ts';
 import { net, overrides, planOf, savePlans, settleAll, solve, solved, stock, trainOf, unsettled } from './plan.ts';
 import { tracksText } from '../../shared/model/yard.ts';
@@ -65,7 +65,16 @@ for (const f of ['fares', 'platform-history.json'])
     }),
   );
 }
-writeFileSync(`${out}hub.json`, JSON.stringify(hubData(recent)));
+{
+  // how the trains of past days really ran, and what that cost this month
+  const dir = `${root}data/ran/`,
+    known = existsSync(dir) ? readdirSync(dir).filter((f) => /^\d{8}\.json$/.test(f) && f.slice(0, 8) >= oldest) : [],
+    spent = existsSync(`${dir}spent.json`) ? (read('data/ran/spent.json') as { month: string; points: number }) : null;
+  mkdirSync(`${out}ran`);
+  for (const f of known) cpSync(dir + f, `${out}ran/${f}`);
+  writeFileSync(`${out}ran/index.json`, JSON.stringify({ days: known.map((f) => f.slice(0, 8)).sort() }));
+  writeFileSync(`${out}hub.json`, JSON.stringify({ ...hubData(recent), ...(spent && { spent }) }));
+}
 writeFileSync(`${out}formations.json`, JSON.stringify(stock()));
 {
   // how fast each kind of train can go between two stops, and how short it can stand: what a late one can win back

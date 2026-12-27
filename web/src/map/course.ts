@@ -98,13 +98,14 @@ export class CourseLine {
       { calls } = run.train,
       zoom = app.map.getZoom();
     const late = `${app.control.lateMinutes(run)}/${app.control.lateAt(run, calls.length - 1)}`,
-      wait = app.control.openAt(run, calls.length - 1),
+      then = !app.clock.live, // of a past day each stop has its own record, or none
+      wait = then ? '' : app.control.openAt(run, calls.length - 1),
       open = !wait ? Infinity : wait === '前方不通' ? app.control.incidents.meet(run)!.i0 : c.at;
     // the stop it has just left is done with; standing at one, the next is the one after
     const more = c.at < c.last,
       left = more && c.frac > 0 ? c.at + 1 : c.at,
       coming = more && trains.some((x) => x.run.key === key) ? c.at + 1 : c.at,
-      mk = `${key}|${left}|${coming}|${c.first}|${c.last}|${late}|${open}`;
+      mk = `${key}|${left}|${coming}|${c.first}|${c.last}|${late}|${open}|${then ? app.control.past.version(run.date) : ''}`;
     if (mk !== this.marked) {
       this.marked = mk;
       this.marks = new Map();
@@ -115,7 +116,13 @@ export class CourseLine {
         const off = i > c.last || i < c.first || (c.last === 0 && i === 0),
           first = i === c.first;
         this.marks!.set(s.c, {
-          text: off ? '停駛' : i <= open ? hms((first ? s.dep : s.arr) + app.control.lateAt(run, i)) : '時間未定',
+          text: off
+            ? '停駛'
+            : then && app.control.openAt(run, i)
+              ? '無紀錄'
+              : i <= open
+                ? hms((first ? s.dep : s.arr) + app.control.lateAt(run, i))
+                : '時間未定',
           end: i === c.last && !off,
           off,
           next: i === next && !off,

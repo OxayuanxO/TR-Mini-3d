@@ -44,7 +44,7 @@ export function install(app: App, diagram: Diagram) {
           waits ? 'button.yield' : 'button.yield.over',
           {
             type: 'button',
-            title: `${e.sure ? '依官方時刻' : '通過時刻為推估'}，點一下看現場`,
+            title: `${e.sure ? '依官方時刻' : '時刻或順序為推估'}${e.was ? `，原訂在${app.name(e.was)}` : ''}，點一下看現場`,
             onclick: (x: globalThis.Event) => {
               x.stopPropagation();
               jump(app, diagram, run.date, e);
@@ -147,9 +147,9 @@ export function yieldPanel(app: App, diagram: Diagram) {
                     },
                   },
                   h('td.t', {}, hms(e.t)),
-                  h('td.at', {}, app.name(e.c)),
+                  h('td.at', {}, app.name(e.c), e.was ? h('small', {}, ` 原訂${app.name(e.was)}`) : null),
                   h('td.pair', {}, name(runs[e.wait]), e.kind === 'meet' ? '等' : '讓', name(runs[e.go])),
-                  h('td.wait', {}, mins(e.secs), e.sure ? null : h('span.est', { title: '通過時刻為推估' }, '推估')),
+                  h('td.wait', {}, mins(e.secs), e.sure ? null : h('span.est', { title: '時刻或順序為推估' }, '推估')),
                 );
               }),
             ),
@@ -178,7 +178,14 @@ export function yieldPanel(app: App, diagram: Diagram) {
       h('p.note', {}, '從現在的時刻往後列。點一筆就跳到那一刻的車站。'),
       h('div.tabs', { role: 'group', 'aria-label': '種類' }, ...tabs),
       pick,
-      h('p.note', {}, basis('official'), ' 兩車都有停靠時刻　', basis('estimate'), ' 其中一車的通過時刻由前後站推算'),
+      h(
+        'p.note',
+        {},
+        basis('official'),
+        ' 兩車都有停靠時刻，也都準點　',
+        basis('estimate'),
+        ' 通過時刻由前後站推算，或依誤點推估誰先走、在哪裡讓',
+      ),
     ),
     {
       id: 'yields',

@@ -7,8 +7,6 @@ import { REPORTING } from '../../../shared/model/board.ts';
 import type { LiveState } from './live.ts';
 import type { LiveControl } from './control.ts';
 
-/** A train that stands is updated every minute; one whose report is older than this has gone on. 288 and 142 had left 竹南 for five minutes and were still said to stand there. */
-const MOVED = 180_000;
 const LOST = 20,
   LOST_TOGETHER = 10,
   WAIT = 14;
@@ -28,12 +26,8 @@ export class Watch {
   }
   /** Stations the board has reported a train at this session. */
   private tracked = new Set<string>();
-  private still = new Map<string, number>();
-  private stuck = new Set<string>();
   clear() {
     this.tracked.clear();
-    this.still.clear();
-    this.stuck.clear();
   }
   /** Whether the board reports trains at this station. */
   follows(code: string): boolean {
@@ -133,36 +127,15 @@ export class Watch {
   }
   /** Minutes the board has shown this train standing at one place with its delay growing; 0 if it is moving, or has not been updated any more. */
   stillFor(r: Run): number {
-    if (!this.c.active() || !this.c.owns(r)) return 0;
-    const { at, trains } = this.app.liveState!,
-      { seen } = trains[r.train.no],
-      from = this.still.get(r.train.no);
-    return from === undefined || (seen && at - seen > MOVED)
-      ? 0
-      : Math.floor((Math.min(at, seen ?? at) - from) / 60_000);
+    return this.c.active() && this.c.owns(r) ? Math.floor(this.c.outlook.stood(r) / 60) : 0;
   }
   /** Trains the board has kept at the same station with a growing delay for two minutes or more. One more minute of delay alone is only a slow run. */
   stuckNow(r: Run) {
-    return this.c.active() && this.c.owns(r) && this.stuck.has(r.train.no) && this.stillFor(r) >= 2;
+    return this.c.active() && this.c.owns(r) && this.c.outlook.stands(r);
   }
-  /** Called with each new board: compares it with the one before. */
-  compare(prev: LiveState | null, next: LiveState) {
-    for (const x of Object.values(next.trains)) this.tracked.add(x.station);
-    if (!prev || prev.at === next.at) return;
-    this.stuck = new Set(
-      Object.entries(next.trains).flatMap(([no, x]) => {
-        const o = prev.trains[no];
-        return o && o.station === x.station && x.delay > o.delay ? [no] : [];
-      }),
-    );
-    // how long each has stood still: kept while it stays at the same place with a delay that does not shrink
-    for (const [no, x] of Object.entries(next.trains)) {
-      const o = prev.trains[no];
-      if (!o || o.station !== x.station || x.delay < o.delay || (x.delay === o.delay && !this.still.has(no)))
-        this.still.delete(no);
-      else if (this.stuck.has(no) && !this.still.has(no)) this.still.set(no, prev.at);
-    }
-    for (const no of this.still.keys()) if (!next.trains[no]) this.still.delete(no);
+  /** Called with each new board: where it reports trains at all. */
+  hear(s: LiveState) {
+    for (const x of Object.values(s.trains)) this.tracked.add(x.station);
   }
   /** "臺鐵看板 06:05 回報它離開嘉義後就沒有再更新", or '' while it is still being reported. */
   lastSeen(r: Run): string {

@@ -19,7 +19,8 @@ const START = 0.8,
 const STAND = 25;
 /** Seconds of its timetable it may be behind its reported place and still run there, and ahead of it and still wait for it. */
 export const FAR = 240,
-  JUMP = 420;
+  JUMP = 420,
+  /** The same for one that the board says is standing: it will not be coming on to where it is drawn for a while. */ STANDS = 90;
 /** Longest step in one go, seconds. */ const TICK = 0.5;
 
 export interface Drawn {
@@ -49,7 +50,7 @@ const canStop = (d: number, a: number, dt: number, v: number) => {
 
 export function follow(tr: Train, from: Drawn, aim: Aim, gap: number): Drawn | null {
   const off = aim.t - (aim.hold ? 0 : gap) - from.t;
-  if (off > FAR || -off > JUMP) return null;
+  if (off > FAR || -off > (aim.still ? STANDS : JUMP)) return null;
   const n = Math.max(1, Math.ceil(gap / TICK - 1e-6)),
     dt = gap / n,
     d = { ...from };

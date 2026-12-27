@@ -8,13 +8,13 @@ import { platformTag, toggle } from '../parts.ts';
 let showPass = false,
   showGone = false;
 /** A time: the timetable's own, struck out with the new one below it once the train is late. */
-const timeOf = (t: Due) =>
+const timeOf = (t: Due, open: string) =>
   t.open
-    ? [h('span.t-was', {}, t.plan), h('span.t-open', {}, '未定')]
+    ? [h('span.t-was', {}, t.plan), h('span.t-open', {}, open)]
     : t.est
       ? [
           h('del', { title: `原定 ${t.plan}` }, t.plan),
-          h('ins', { title: '原定時刻加上臺鐵回報的誤點，是推估' }, t.est),
+          h('ins', { title: t.real ? '依臺鐵當時的回報' : '原定時刻加上臺鐵回報的誤點，是推估' }, t.est),
         ]
       : [t.plan];
 interface Line {
@@ -68,7 +68,19 @@ export function callList(app: App, run: Run) {
     });
     list.replaceChildren(...rows.map((r) => r.el));
   };
+  /** Who it lets by, and where, changes with the delays. */
+  const others = () => {
+    if (run.key.includes('#')) return '';
+    const { of } = app.data.events(run.date);
+    return (of.get(run.train.no) ?? []).map((e) => `${e.kind}${e.c}${e.wait}/${e.go}`).join();
+  };
+  let had = '';
   const tick = (d: Doing) => {
+    const now = others();
+    if (now !== had) {
+      had = now;
+      fill();
+    }
     const on = d.phase === 'run' || d.phase === 'stop',
       next = d.nexts[0],
       s = [
@@ -83,12 +95,17 @@ export function callList(app: App, run: Run) {
         app.control.openAt(run, n),
         app.control.openAt(run, d.at, true),
         app.clock.live,
+        app.clock.live ? app.liveState?.at : app.control.past.version(run.date),
       ].join('|');
     if (s !== sig) {
       sig = s;
       const gone = (i: number) =>
           i >= d.from &&
-          (d.phase === 'done' ? d.cut < 0 || i < d.cut : on && (d.phase === 'run' ? i <= d.at : i < d.at)),
+          (d.phase === 'done'
+            ? d.lost
+              ? i <= d.at
+              : d.cut < 0 || i < d.cut
+            : on && (d.phase === 'run' ? i <= d.at : i < d.at)),
         behind = rows.filter((r) => gone(r.i)),
         last = behind.at(-1),
         stands = d.phase === 'stop' ? rows.find((r) => r.i === d.at) : undefined,
@@ -96,6 +113,8 @@ export function callList(app: App, run: Run) {
       fold.hidden = many < 2;
       fold.textContent = showGone ? '收起已經過的站' : `顯示已經過的 ${many} 站`;
       list.classList.toggle('folded', many >= 2 && !showGone);
+      // of a past day it is not that nobody knows yet, but that nobody took it down
+      const open = app.clock.live || app.control.past.ahead() ? '未定' : '無紀錄';
       for (const r of rows) {
         r.el.classList.toggle('past', gone(r.i));
         r.el.classList.toggle('last', r === last);
@@ -104,8 +123,8 @@ export function callList(app: App, run: Run) {
         r.tag.hidden = r !== stands;
         if (r === stands) r.el.setAttribute('aria-current', 'location');
         else r.el.removeAttribute('aria-current');
-        r.arr?.replaceChildren(...timeOf(dueOf(app, run, d, r.i, 'arr')));
-        r.dep?.replaceChildren(...timeOf(dueOf(app, run, d, r.i, 'dep')));
+        r.arr?.replaceChildren(...timeOf(dueOf(app, run, d, r.i, 'arr'), open));
+        r.dep?.replaceChildren(...timeOf(dueOf(app, run, d, r.i, 'dep'), open));
       }
       if (on && !stands && last) last.el.after(mark);
       else mark.remove();

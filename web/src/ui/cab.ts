@@ -154,7 +154,7 @@ export class Cab {
     const { app } = this,
       { map } = app;
     if (app.control.cancelled(run) || app.control.ended(run)) {
-      app.toast(`${run.train.no} 次${app.control.cancelled(run) ? '今天停駛' : '已經提前結束'}，沒有車內畫面`);
+      app.toast(`${run.train.no} 次${app.control.cancelled(run) ? '停駛' : '已經提前結束'}，沒有車內畫面`);
       return;
     }
     app.selectRun(run, { fly: true, panel: false });
@@ -381,7 +381,7 @@ export class Cab {
       this.next.replaceChildren(h('span', {}, '下一站'), app.name(n.x.c));
       this.away.textContent = off(n.k)
         ? '這一站起取消'
-        : `還有 ${d >= 1000 ? `${(d / 1000).toFixed(1)} 公里` : `${Math.round(d / 10) * 10} 公尺`}${still ? '，到站時間未定' : c.openAt(run, n.k) ? '，前方路線不通' : `，${when(n.k)} 到${s < 90 ? `，${Math.max(0, Math.round(s / 5) * 5)} 秒後` : ''}`}`;
+        : `還有 ${d >= 1000 ? `${(d / 1000).toFixed(1)} 公里` : `${Math.round(d / 10) * 10} 公尺`}${still ? '，到站時間未定' : c.openAt(run, n.k) ? (app.clock.live ? '，前方路線不通' : '，之後沒有紀錄') : `，${when(n.k)} 到${s < 90 ? `，${Math.max(0, Math.round(s / 5) * 5)} 秒後` : ''}`}`;
     }
     const from = standing ? i : Math.max(0, prev),
       to = n?.k ?? i,
@@ -390,7 +390,7 @@ export class Cab {
     this.track.style.setProperty('--done', `${B > A ? Math.max(0, Math.min(100, ((m - A) / (B - A)) * 100)) : 0}%`);
     const rest = (standing ? nexts : nexts.slice(1)).slice(0, 2);
     this.then.textContent = rest.length
-      ? `再來 ${rest.map(({ x, k }) => `${app.name(x.c)} ${off(k) ? '停駛' : still ? '' : c.openAt(run, k) ? '時間未定' : when(k)}`.trim()).join('，')}`
+      ? `再來 ${rest.map(({ x, k }) => `${app.name(x.c)} ${off(k) ? '停駛' : still ? '' : c.openAt(run, k) ? (app.clock.live ? '時間未定' : '無紀錄') : when(k)}`.trim()).join('，')}`
       : '';
     const quiet = c.silentText(run),
       min = c.lateMinutes(run),

@@ -3,8 +3,9 @@
 import { HUB, URLS } from '../shared/config.ts';
 import { toRows, VERSION, type Answer, type Hint, type Mode, type Page, type State } from '../shared/live.ts';
 import { time, type LineItem } from '../shared/notice.ts';
+import { noteBoard, type Hour } from '../shared/ran.ts';
 import { Slips, type Saved } from '../shared/slips.ts';
-import { dayNow, type Board } from '../shared/tdx.ts';
+import { dayNow, monthNow, type Board } from '../shared/tdx.ts';
 import { ahead, daysLeft, pace, seen, type Pace, type Watched } from './budget.ts';
 import { Keys, TdxTrouble, type Outside, type Secrets, type Shelf } from './keys.ts';
 import { asleep, crowded, mood, told, type Mood, type Places } from './mode.ts';
@@ -75,9 +76,15 @@ export class Desk {
   private lost(n: 'lines' | 'news') {
     return this.health(n).fails >= HUB.giveUp;
   }
+  /** Points of the month and what is used of them, those spent on past days taken off. */
+  private purse() {
+    const { used, of } = this.keys.purse(),
+      past = this.where?.spent;
+    return { used, of: past?.month === monthNow(this.out.now()) ? Math.max(0, of - past.points) : of };
+  }
   private pace(): Pace {
     const day = dayNow(this.out.now()),
-      { used, of } = this.keys.purse(),
+      { used, of } = this.purse(),
       spent = this.shelf.get<{ day: string; calm: number }>('spent');
     return pace(
       this.mood.mode,
@@ -118,8 +125,19 @@ export class Desk {
         slips = new Slips(had?.slips);
       for (const [no, x] of Object.entries(b.trains)) slips.add(no, x.station, x.delay, (x.seen ?? b.at) / 1000);
       put('board', { ...b, got: this.out.now(), slips: slips.save(b.at / 1000) });
-    } else if (n === 'cancels') put(n, await ask.cancels(this.keys));
-    else if (n === 'lines') {
+      this.record(b);
+    } else if (n === 'cancels') {
+      const list = await ask.cancels(this.keys),
+        k = `off/${dayNow(now).replaceAll('-', '')}`,
+        had = this.shelf.get<Record<string, string[]>>(k) ?? {},
+        more = Object.entries(list).filter(([no, at]) => at.some((c) => !had[no]?.includes(c)));
+      put(n, list);
+      if (more.length)
+        this.shelf.put(k, {
+          ...had,
+          ...Object.fromEntries(more.map(([no, at]) => [no, [...new Set([...(had[no] ?? []), ...at])]])),
+        });
+    } else if (n === 'lines') {
       const was = this.value(n),
         list = await ask.lines(this.out),
         id = (x: LineItem) => `${x.line}|${x.place}|${x.at}|${x.text}`,
@@ -159,6 +177,20 @@ export class Desk {
       );
     } else if (n === 'highSpeed') put(n, await ask.highSpeed(this.keys));
     else put(n, await ask.weather(this.out, now));
+  }
+  /** Takes down what the board says, hour by hour, so that a page can show the day as it went. What nobody asked for is not there. */
+  private record(b: Board) {
+    const day = dayNow(b.at),
+      hour = `ran/${day.replaceAll('-', '')}/${new Date(b.at + 288e5).toISOString().slice(11, 13)}`,
+      had = this.shelf.get<Hour>(hour),
+      h = had ?? {};
+    noteBoard(h, b, Date.parse(`${day}T00:00:00+08:00`));
+    if (!had) {
+      const oldest = dayNow(b.at - HUB.record * 864e5).replaceAll('-', '');
+      for (const kind of ['ran', 'off'])
+        for (const [k] of this.shelf.raw(`${kind}/`)) if (k.slice(4, 12) < oldest) this.shelf.drop(k);
+    }
+    this.shelf.put(hour, h);
   }
   private async fetchOne(n: Name): Promise<void> {
     const now = this.out.now(),
@@ -284,6 +316,15 @@ export class Desk {
     };
   }
 
+  /** What was taken down on a day from hour `from` on: the stored texts side by side. */
+  day(date: string, from: number): string {
+    const hours = this.shelf.raw(`ran/${date}/`).filter(([k]) => +k.slice(13) >= from),
+      [off] = this.shelf.raw(`off/${date}`);
+    return `{"v":${VERSION},"now":${Math.round(this.out.now() / 1000)},"day":"${date}","hours":{${hours
+      .map(([k, text]) => `"${k.slice(13)}":${text}`)
+      .join()}},"off":${off?.[1] ?? '{}'}}`;
+  }
+
   // --- the pages of single trains
   private pages(): Record<string, Kept> {
     return this.shelf.get<Record<string, Kept>>('pages') ?? {};
@@ -374,7 +415,7 @@ export class Desk {
   /** For the daily check and for people who look after the site. Says nothing about the keys but which one is in use. */
   report() {
     const p = this.pace(),
-      { used, of } = this.keys.purse();
+      { used, of } = this.purse();
     return {
       v: VERSION,
       now: Math.round(this.out.now() / 1000),

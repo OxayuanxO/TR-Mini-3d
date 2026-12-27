@@ -60,6 +60,7 @@
 | 新增車站、新車種 | 自動加入。新站先放在所屬路線的對應位置，沒有股道圖 | 不會漏車、不會壞掉 |
 | 票價與費率 | 每 7 天重抓（約 171 MB），費率由票價表反推 | 沿用上一次的，畫面註明日期 |
 | 即時誤點、公告、停駛、事故 | 有人開著網頁時，由後端向 TDX、臺鐵網站與示警平台查詢，所有訪客共用同一份。來源見 [docs/v2/sources.md](docs/v2/sources.md) | 換下一個來源；全部失敗就依最後的誤點推測，再久就依時刻表推測，畫面會註明 |
+| 過去各天的實際運行（往回看用） | 有人開著網頁時由後端記下，保留 8 天；沒記到的日子由每日更新向 TDX 歷史資料補，點數不夠就不補（`npm run ran`，存在 `data/ran`，保留 30 天） | 畫面註明沒有紀錄，依時刻表 |
 | 底圖 | OpenFreeMap 線上圖磚 | 列車、軌道、海岸線照常顯示 |
 | 日出日落 | 依日期計算 | 不會過期 |
 | 網站本身 | 訪客離開 30 分鐘以上再回來會自動換新版，其餘時候出現「更新」提示 | 舊分頁找不到檔案時會自己重新整理 |
@@ -76,6 +77,7 @@ pipeline/src/   資料：抓取、存檔、建路網、推估、把關
   build-web-data.ts plan.ts      算出網頁要的資料（web/public/data，不進儲存庫）
   check-data.ts shapes.ts        發布前的把關：格式、筆數、和上一版比較、整天的列車
   track-graph.ts build-network.ts grade.ts   從 OpenStreetMap 建出 data/rail
+  ran.ts fetch-ran.ts            過去各天的實際運行，在點數內向 TDX 歷史資料補
   curves.ts cant.ts overhead.ts tunnels.ts   彎道、超高、電車線、隧道
   use.ts platform-use.ts         月台用途表與股道的對應
 shared/         網頁、後端與資料處理共用
@@ -110,7 +112,7 @@ npm run smoke:api            # 後端：來源失敗、額度用完、換備用�
 
 - `npm run smoke` 用電腦與手機尺寸操作：所有頁面、3D、平交道、車內視角、42 組車輛模型、新手引導、分享連結、離線、過期的時刻表、封閉與復駛、版面量測，以及 v1 的 84 項功能。`OUT=資料夾` 會留下截圖，**改過畫面一定要看截圖**，檢查程式看不出「醜」。
 - 推送到 `main` 就會跑全部檢查，通過才部署正式站。機器人每天會提交存檔，推送前先 `git pull --rebase`。
-- `npm run data` 會改動 `data/plans.json` 與 `data/archive`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
+- `npm run data` 會改動 `data/plans.json` 與 `data/archive`，`npm run ran` 會改動 `data/ran`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
 - 看線上的網站是否完整：`npm run check:site -- <網址>`。完整操作一遍：`LIVE=<網址> npm run smoke`。
 - 手動部署：`npm run deploy -- preview` 或 `npm run deploy -- production`，和工作流用同一支程式，一樣會自動退回。 這臺電腦上的本專案資料夾綁定名為 `tra-mini-3d` 的 wrangler 登入（`npx wrangler auth list` 查看），和其他專案用的帳號不同；登入過期時執行 `npx wrangler auth create tra-mini-3d`。短時間連續部署，Cloudflare 會要求等 60 秒，不要自己加時限。手動退回：`npx wrangler rollback --env ""`。
 - 新增或移除 Durable Object 類別的那次部署，不能跨過去退回。
@@ -183,6 +185,9 @@ npm run data && npm run check
 - 事故的連鎖延誤分兩塊：`web/src/live/wake.ts` 判斷哪些晚點的車和某件事故有關，`web/src/live/chain.ts`（算式在 `shared/model/chain.ts`）推估還沒發車的下一班會晚多少。兩者都是推估，畫面一定要標，也不能混進臺鐵的誤點數字；地圖車次旁的「+分鐘」只用看板的。
 - 接續只採用運用表寫明的（`Turns.sure`）。2026-12-27 早上，本站猜的 191 接 172 不成立，172 準點開車。
 - 追晚點的規則在 `shared/model/delay.ts`（追多少）、`shared/model/slack.ts`（哪裡有餘裕）、`shared/model/trouble.ts`（哪裡有車正在變晚，不追）。不要再用「全臺有多少車晚點」當條件：恢復後好幾個小時晚點的車還是很多，用它當條件就誰都不會追。改數字前用 `node tests/model/move.ts` 看八天紀錄的誤差。
+- 誰先走、在哪裡待避由 `shared/model/ahead.ts` 從現在的誤點往後跑一個半小時決定，不看時刻表原定的待避站；需要的東西由 `outlook.ts` 從看板讀出（停了多久、放行間隔）。時刻、待避清單、站內股道都用它的結果。改規則或數字前後都要跑 `node tests/model/ahead.ts`，它拿 TDX 事後的逐分鐘紀錄當實際位置來量，不要只用一班車的例子調。沒有任何車次或車站寫在裡面，也不要加。
+- 看板的狀態欄（`TrainStationStatus`）永遠是 2，進站或離站只能看時間：第一筆約在到站時，最後一筆約在離站後一分鐘（`shared/model/delay.ts` 的 `known`）。
+- 往回看由 `web/src/live/past.ts` 管：哪個時刻有紀錄（`covers`）決定用紀錄還是時刻表，兩者不混用。新增會顯示時刻的面板時，用 `control.tells()` 判斷要不要帶誤點，不要用 `clock.live`，否則往回看會變成時刻表。
 - 事故的規則不寫死任何一件：`npm run smoke -- kinds1 kinds2 kinds3` 用 13 種假事故（各路線、死傷、電車線、號誌、落石、地震、只寫一站、跨過半夜、兩處同時）從公告前走到全部準點，公告的收尾方式也各不相同。改規則一定要跑這組，並把新遇到的類型加進 `tools/smoke/kinds.mjs`。
 - 事故發生的時間讀自消息內文的「發生時間：115年12月26日15時09分」（`beganOf`），沒寫就用最早一則公告的時間（同一處換了新公告時，後端把第一則的時間留在 `first`）。
 - 東正線走逆行（單數車次），西正線走順行（雙數），東部也一樣。單線行車時 `zone.ts` 的 `turned` 把另一方向的路徑倒過來用。
@@ -191,6 +196,8 @@ npm run data && npm run check
 
 ## 九、已知限制
 
+- 往回看只有兩種日子有實際紀錄：當時有人開著網頁，或每日更新有點數去補。免費額度一個月大約補得了 9 天。
+- 前瞻是推估，調度員不一定照規則走；猜錯時那幾分鐘會差好幾公里。量測結果在 [docs/v2/model.md](docs/v2/model.md)。
 - 開發時只在模擬的手機上測（Chrome、CPU 放慢 4 倍、4G 網速）。實機只有 iPhone 13 的使用回報（2026-12-25）：連玩 10 分鐘不卡，但是很燙，因此加了上面的省電規則；加了之後還沒有實機回報。
 - 竹田、歸來、麟洛的月台只有 3 至 4 公尺寬，樓梯在月台外側，沒有畫；約 70 座平面島式月台在圖資裡查不到怎麼進出，也沒有畫。
 - DR1000、DR3100 與觀光列車查不到車內顯示器的資料，借用 EMU800 的版面並註明。

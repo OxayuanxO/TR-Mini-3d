@@ -33,6 +33,15 @@ export class LiveHub extends DurableObject<Env> {
         );
         memory.set(k, v);
       },
+      raw: (begin) =>
+        sql
+          .exec<{ k: string; v: string }>('SELECT k, v FROM kept WHERE k >= ? AND k < ? ORDER BY k', begin, `${begin}~`)
+          .toArray()
+          .map(({ k, v }) => [k, v]),
+      drop(k) {
+        sql.exec('DELETE FROM kept WHERE k = ?', k);
+        memory.delete(k);
+      },
     };
     this.desk = new Desk(
       {
@@ -58,6 +67,10 @@ export class LiveHub extends DurableObject<Env> {
   }
   async train(no: string, date: string): Promise<string> {
     return JSON.stringify(await this.desk.train(no, date));
+  }
+  /** Text again, put together from what is stored: nothing of it is read here. */
+  day(date: string, from: number): string {
+    return this.desk.day(date, from);
   }
   health(): string {
     return JSON.stringify(this.desk.report());

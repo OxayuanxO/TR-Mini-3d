@@ -24,7 +24,7 @@ export function drawnFleet(control: LiveControl, free: (r: Run) => boolean): Fle
         ),
       guess: (r) => control.later(r)?.late ?? 0,
       free: (r) => free(r),
-      still: (r) => control.watch.stuckNow(r),
+      still: (r) => control.outlook.stands(r),
       aside: (r) => !!control.incidents.broken(r.train.no),
     },
     lanes,

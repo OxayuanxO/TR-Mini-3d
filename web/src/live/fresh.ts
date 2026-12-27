@@ -15,6 +15,7 @@ export function freshness(app: App): () => Fresh {
     const from = data.lent.get(clock.date);
     if (from) return { text: `時刻表只到 ${shortDate(known)}，借用 ${shortDate(from)} 的班次`, on: false, warn: true };
     const s = liveText(control);
+    if (!clock.live) return { ...s, on: control.past.moment() === 'real' };
     if (offline() && !s.warn) return { text: '離線中，依時刻表推測', on: false, warn: true };
     if (old && !s.warn)
       return { text: `${s.text}，時刻表是 ${shortDate(got)} 取得的`, on: control.active(), warn: true };

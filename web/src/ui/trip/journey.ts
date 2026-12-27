@@ -30,7 +30,7 @@ const kindName = ({ data }: App, run: Run) =>
     ? data.rolling.sets[data.rolling.of(run).id].name
     : data.typeName(run.train.cls).replace(/\(.*\)/, '');
 const lostAt = (app: App, run: Run, i: number) => {
-  const w = app.data.liveOn ? app.control.openAt(run, i) : '';
+  const w = app.control.tells() ? app.control.openAt(run, i) : '';
   return w && w !== '前方不通' ? (OPEN[w] ?? w) : '';
 };
 const ride = (app: App, run: Run, r: Ride, late: number | null, date: string) => {
@@ -79,8 +79,12 @@ const ride = (app: App, run: Run, r: Ride, late: number | null, date: string) =>
               'p',
               {},
               late >= 1
-                ? h('span.late', {}, `${app.control.reported(run) ? '目前' : ''}${lateText(app, run, late)}`)
-                : h('span.ok', {}, '目前準點'),
+                ? h(
+                    'span.late',
+                    {},
+                    `${app.clock.live && app.control.reported(run) ? '目前' : ''}${lateText(app, run, late)}`,
+                  )
+                : h('span.ok', {}, app.clock.live ? '目前準點' : '準點'),
             )
           : '',
       h(
@@ -117,12 +121,12 @@ export function journey(app: App, x: Found, o: Options) {
       t >= 86400 ? h('sup', { title: '隔天' }, '隔天') : t < 0 ? h('sup', { title: '前一天' }, '前一天') : '';
   // of ride `i` when it leaves, or when it gets to call `at`
   const lateness = (i: number, at = -1) =>
-      app.data.liveOn && app.control.likely(x.runs[i])
+      app.control.tells() && app.control.likely(x.runs[i])
         ? Math.round(app.control.lateAt(x.runs[i], at < 0 ? g.rides[i].i : at, at < 0) / 60)
         : null,
     cut = g.rides.some((r, i) => app.control.incidents.crossing(x.runs[i], r.i, r.j)?.blocked),
     d0 = lateness(0),
-    lost = app.data.liveOn ? app.control.openAt(x.runs[0], g.rides[0].i) : '',
+    lost = app.control.tells() ? app.control.openAt(x.runs[0], g.rides[0].i) : '',
     tight = g.rides.some(
       (r, i) =>
         i > 0 && (r.dep - g.rides[i - 1].arr) / 60 - (lateness(i - 1, g.rides[i - 1].j) ?? 0) + (lateness(i) ?? 0) < 3,
@@ -266,9 +270,9 @@ export function journey(app: App, x: Found, o: Options) {
             ? h(
                 'span.late',
                 {},
-                `${app.control.reported(x.runs[0]) ? '目前' : ''}${lateText(app, x.runs[0], d0)}，約 ${hms(g.dep + d0 * 60)} 開`,
+                `${app.clock.live && app.control.reported(x.runs[0]) ? '目前' : ''}${lateText(app, x.runs[0], d0)}，約 ${hms(g.dep + d0 * 60)} 開`,
               )
-            : app.data.liveOn && app.control.later(x.runs[0])
+            : app.control.tells() && app.control.later(x.runs[0])
               ? h('span.late', { title: '推估：它要用的車還沒到。臺鐵可能改派別的車，請照原定時間到站' }, '可能晚開')
               : '',
       tight && !cut ? h('span.late', {}, '可能接不上') : '',

@@ -16,8 +16,12 @@ export interface Run {
   train: Train;
 }
 export const runsOf = (trains: Iterable<Train>): Run[] => [...trains].map((train) => ({ key: train.no, train })),
-  fleetOf = (runs: Run[], more: Partial<ConstructorParameters<typeof Fleet<Run>>[0]> = {}) => {
-    const f = new Fleet<Run>({ floor: (r) => floor[kind(r.train)], ...more }, new Traffic(net, loop));
+  fleetOf = (
+    runs: Run[],
+    more: Partial<ConstructorParameters<typeof Fleet<Run>>[0]> = {},
+    track?: ConstructorParameters<typeof Traffic>[2],
+  ) => {
+    const f = new Fleet<Run>({ floor: (r) => floor[kind(r.train)], ...more }, new Traffic(net, loop, track));
     f.expect(runs.map((run) => ({ run, add: 0 })));
     return f;
   };

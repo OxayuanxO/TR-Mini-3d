@@ -107,13 +107,38 @@ export async function closed(p, ok) {
   await p.until(() => !!window.__app?.liveState, 10_000);
   const again = await run(1),
     kept = Object.entries(far.late).filter(([no, d]) => d >= 10 && no in again.late);
-  const word = await p.ev(() =>
-    Object.fromEntries(Object.entries(window.__app.liveState.trains).map(([no, x]) => [no, x.delay])),
-  );
-  // one that had come to follow a slower train in the meantime starts again from TRA's last word
+  // TRA's last word of each, how late it is foreseen to be at that station, and how late when it comes to the next
+  const word = await p.ev(() => {
+    const a = window.__app,
+      c = a.control,
+      runs = new Map(a.active().map((x) => [x.run.train.no, x.run]));
+    return Object.fromEntries(
+      Object.entries(a.liveState.trains)
+        .filter(([no]) => runs.has(no))
+        .map(([no, x]) => {
+          const r = runs.get(no),
+            { calls } = r.train,
+            min = (i) => (i < 0 ? NaN : Math.round(c.lateAt(r, i) / 60)),
+            t = a.clock.sec - c.delayOf(r);
+          return [
+            no,
+            {
+              said: x.delay,
+              there: min(calls.findIndex((y) => y.c === x.station)),
+              next: min(calls.findIndex((y) => y.arr > t)),
+            },
+          ];
+        }),
+    );
+  });
+  // one that had come to follow a slower train in the meantime starts again from TRA's last word; what it wins back since then is what is foreseen, such as a planned wait that falls away
   ok(
     '斷線時重新整理，晚點的車還是晚點',
-    kept.length >= 2 && kept.every(([no, d]) => again.late[no] >= Math.min(d, word[no]) - 3),
-    kept.map(([no, d]) => `${no} ${d}→${again.late[no]}，看板 ${word[no]}`).join('、'),
+    kept.length >= 2 &&
+      kept.filter(([no]) => again.late[no] >= 10).length >= 2 &&
+      kept.every(([no]) => Math.abs(word[no].there - word[no].said) <= 2 && again.late[no] >= word[no].next - 3),
+    kept
+      .map(([no, d]) => `${no} ${d}→${again.late[no]}，看板 ${word[no].said}，推算下一站 ${word[no].next}`)
+      .join('、'),
   );
 }

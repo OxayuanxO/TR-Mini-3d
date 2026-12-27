@@ -11,6 +11,7 @@ const SPEEDS = [1, 10, 60, 300];
 /** `on`: TRA is heard; `warn`: something is amiss that the reader should know of. */
 export interface Fresh {
   text: string;
+  /** The same where there is little room. */ short?: string;
   on: boolean;
   warn: boolean;
 }
@@ -113,17 +114,19 @@ export class TimeBar {
     put(this.time, hms(Math.floor(sec), !shut));
     const f = this.freshness(),
       away = small && !clock.live;
-    // away from the present the freshness of the delays says nothing: the day does
+    // away from the present the day comes first, then what the trains go by; a phone has room for the short word only
     put(
       this.words,
       away
-        ? `${shortDate(date)}${clock.playing ? (clock.speed > 1 ? ` ${clock.speed} 倍速` : '') : ' 暫停'}`
+        ? isPhone()
+          ? `${+date.slice(4, 6)}/${+date.slice(6)} ${f.short ?? f.text.split('，').at(-1)}`
+          : `${shortDate(date)}${clock.playing ? (clock.speed > 1 ? ` ${clock.speed} 倍速` : '') : ' 暫停'} ${f.text.split('，').at(-1)}`
         : isPhone()
           ? f.text.split('，')[0]
           : f.text,
     );
     if (this.fresh.title !== f.text) this.fresh.title = f.text;
-    this.fresh.classList.toggle('on', f.on && !away);
+    this.fresh.classList.toggle('on', f.on);
     this.fresh.classList.toggle('warn', f.warn);
     this.back.hidden = clock.live;
     if (shut) return;

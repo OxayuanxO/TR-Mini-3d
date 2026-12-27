@@ -106,10 +106,19 @@ async function day() {
       .join('、'),
   );
   ok('狀態頁沒有金鑰', !/made-up/.test(x.text) && !/made-up-(id|secret)/.test(dev.said));
+  const today = new Date(Date.now() + 288e5).toISOString().slice(0, 10).replaceAll('-', ''),
+    ran = await get(`/api/day/${today}`);
+  ok(
+    '當天的紀錄讀得回來',
+    ran.j?.day === today && Object.values(ran.j.hours).some((h) => h['']?.length >= 3),
+    `${Object.keys(ran.j?.hours ?? {}).length} 小時，${ran.text.length} 字`,
+  );
+  ok('別天沒有紀錄', Object.keys((await get('/api/day/20200101')).j.hours).length === 0);
   ok('單一車次', /PP替駛/.test((await get('/api/train/132')).text));
   for (const [path, status, o] of [
     ['/api/train/132;ls', 400],
     ['/api/train/132?date=19990101', 400],
+    ['/api/day/2026', 404],
     ['/api/other', 404],
     ['/api/live', 405, { method: 'POST' }],
     ['/api/live', 403, { headers: { 'sec-fetch-site': 'cross-site' } }],

@@ -64,6 +64,24 @@ export interface Active {
   /** Below 1 while it fades out of one place and into another. */ solid?: number;
 }
 
+/** Times that differ from the timetable: `key` changes with them, `sec` is the second of that day the page shows. */
+export interface Went {
+  key: string;
+  sec: number;
+  /** Seconds late when it comes to call `i`, or leaves it. */ late(r: Run, i: number, leaving: boolean): number;
+  gone(r: Run): boolean;
+}
+/** An overtake or a meet as it happens; `was`: where the timetable has the two do this, if that is another station. */
+export interface Real extends Event {
+  was?: string;
+}
+interface Waits {
+  key: string;
+  runs: Run[];
+  list: Real[];
+  of: Map<string, Real[]>;
+  /** The same by the timetable alone. */ plan: Event[];
+}
 export { getJson };
 
 export class Data {
@@ -89,8 +107,10 @@ export class Data {
   learned: () => boolean = () => false;
   /** Live platform of a call, when the board has one. */
   livePlatform: (run: Run, i: number) => string | null = () => null;
-  /** Seconds late of a train when it gets to call `i`, for choosing tracks; `liveOn` says whether the clock shows the present. */
-  liveShift: ((r: Run, i: number) => number) | null = null;
+  /** Seconds late of a train when it gets to call `i` or leaves it, for choosing tracks; `liveOn` says whether the clock shows the present. */
+  liveShift: ((r: Run, i: number, leaving: boolean) => number) | null = null;
+  /** How the trains of a day really ran, or are likely to: null where only the timetable is known. */
+  went: ((date: string) => Went | null) | null = null;
   liveOn = false;
   /** Trains a current notice says do not run: left off the map, the 3D view and the counts. */
   skip: ((r: Run) => boolean) | null = null;
@@ -167,6 +187,7 @@ export class Data {
   }
   forget() {
     this.assigned.clear();
+    this.replays.clear();
     this.liveTracks = null;
   }
   private hint: Hinter = (t, i) => {
@@ -220,9 +241,9 @@ export class Data {
       was = this.liveTracks,
       late = runs.map((r) => {
         const calls = r.train.calls,
-          d = calls.map((_, i) => shiftOf(r, i));
-        return d.some((x) => x)
-          ? { ...r.train, calls: calls.map((c, i) => ({ ...c, arr: c.arr + d[i], dep: c.dep + d[i] })) }
+          d = calls.map((_, i) => [shiftOf(r, i, false), shiftOf(r, i, true)]);
+        return d.some(([a, b]) => a || b)
+          ? { ...r.train, calls: calls.map((c, i) => ({ ...c, arr: c.arr + d[i][0], dep: c.dep + d[i][1] })) }
           : r.train;
       }),
       index = new Map(late.map((t, i) => [t, i]));
@@ -256,6 +277,8 @@ export class Data {
   /** Track of every call of a train, solved for the whole day so that no two trains share one. */
   tracks(run: Run, planned = false): Assigned {
     if (!planned && this.liveOn && this.liveTracks?.has(run.key)) return this.liveTracks.get(run.key)!;
+    const real = planned || this.liveOn ? undefined : this.replayed(run);
+    if (real) return real;
     const day = run.key.slice(0, run.key.indexOf('/'));
     let m = this.assigned.get(day);
     if (!m) {
@@ -276,6 +299,58 @@ export class Data {
       this.assigned.set(day, m);
     }
     return m.get(run.key)!;
+  }
+  private replays = new Map<string, { key: string; hour: number; of: Map<string, Assigned> }>();
+  /** Tracks for a time that is not now, by when the trains came and went: an hour at a time, changing as little as possible. */
+  private replayed(run: Run): Assigned | undefined {
+    if (run.key.includes('#')) return undefined;
+    const w = this.went?.(run.date);
+    if (!w || w.sec < 0 || w.sec > 108000) return undefined;
+    const hour = Math.floor(w.sec / 3600),
+      had = this.replays.get(run.date);
+    if (had?.key === w.key && had.hour === hour) return had.of.get(run.key);
+    const runs = this.day(run.date),
+      moved = this.moved(runs, w),
+      plan = runs.map((r) => (had?.key === w.key && had.of.get(r.key)) || this.tracks(r, true)),
+      index = new Map(moved.map((t, i) => [t, i])),
+      got = assign(
+        this.yards,
+        moved,
+        (t, i) => {
+          const k = plan[index.get(t)!].k[i];
+          return k >= 0 ? { tracks: [k], src: 'estimate', weight: 1500 } : this.hint(t, i);
+        },
+        this.turns(run.date).next,
+        [hour * 3600 - 1800, hour * 3600 + 7200],
+      ),
+      of = new Map(
+        runs.map((r, n) => {
+          const { k, src } = got[n];
+          k.forEach((x, i) => {
+            if (x < 0) [k[i], src[i]] = [plan[n].k[i], plan[n].src[i]];
+          });
+          return [r.key, got[n]];
+        }),
+      );
+    if (this.replays.size > 3) this.replays.delete(this.replays.keys().next().value!);
+    this.replays.set(run.date, { key: w.key, hour, of });
+    return of.get(run.key);
+  }
+  /** The trains with the times at which they really come and go. */
+  private moved(runs: Run[], w: Went): Train[] {
+    return runs.map((r) => {
+      if (w.gone(r)) return { ...r.train, calls: r.train.calls.map((c) => ({ ...c, arr: -1e6, dep: -1e6 })) };
+      let was = -Infinity; // rounded and worked out from different things: never out of order
+      return {
+        ...r.train,
+        calls: r.train.calls.map((c, i) => {
+          const arr = Math.max(was, c.arr + w.late(r, i, false)),
+            dep = Math.max(arr, c.dep + w.late(r, i, true));
+          was = dep;
+          return { ...c, arr, dep };
+        }),
+      };
+    });
   }
   platform(run: Run, i: number): { text: string; src: 'official' | 'estimate' | 'manual' } | null {
     const seen = this.livePlatform(run, i);
@@ -344,24 +419,46 @@ export class Data {
     this.days.set(key, runs);
     return runs;
   }
-  private waits = new Map<string, { runs: Run[]; list: Event[]; of: Map<string, Event[]> }>();
-  /** Overtakes and meets of a day by the timetable (delays not included); indexes point into `runs`. */
-  events(date: string) {
-    let e = this.waits.get(date);
-    if (!e) {
-      const runs = this.day(date),
-        list = events(
-          this.net,
-          runs.map((r) => r.train),
-        ),
-        of = new Map<string, Event[]>();
-      for (const x of list)
-        for (const i of [x.wait, x.go])
-          (of.get(runs[i].train.no) ?? of.set(runs[i].train.no, []).get(runs[i].train.no)!).push(x);
-      e = { runs, list, of };
-      if (this.waits.size > 3) this.waits.delete(this.waits.keys().next().value!);
-      this.waits.set(date, e);
+  private waits = new Map<string, Waits>();
+  /** Overtakes and meets of a day by the timetable alone; indexes point into the day's runs. */
+  planned(date: string): Event[] {
+    const had = this.waits.get(date);
+    return (
+      had?.plan ??
+      events(
+        this.net,
+        this.day(date).map((r) => r.train),
+      )
+    );
+  }
+  /** The same as they really happen: with the delays of today, what has been and what is likely, or by the record of a past day. By the timetable where nothing else is known. */
+  events(date: string): Waits {
+    const w = this.went?.(date) ?? null,
+      key = w?.key ?? '',
+      had = this.waits.get(date);
+    if (had?.key === key) return had;
+    const runs = this.day(date),
+      plan = this.planned(date);
+    let list: Real[] = plan;
+    if (w) {
+      const at = new Map(plan.map((e) => [`${e.kind}${e.wait}/${e.go}`, e])),
+        moved = this.moved(runs, w);
+      list = events(this.net, moved)
+        .filter((e) => !w.gone(runs[e.wait]) && !w.gone(runs[e.go]))
+        .map((e) => {
+          const p = at.get(`${e.kind}${e.wait}/${e.go}`);
+          if (p?.c === e.c && Math.abs(p.t - e.t) < 60 && Math.abs(p.secs - e.secs) < 60) return p;
+          return { ...e, sure: false, ...(p && p.c !== e.c ? { was: p.c } : {}) };
+        });
     }
+    const of = new Map<string, Real[]>();
+    for (const x of list)
+      for (const i of [x.wait, x.go])
+        (of.get(runs[i].train.no) ?? of.set(runs[i].train.no, []).get(runs[i].train.no)!).push(x);
+    const e = { key, runs, list, of, plan };
+    if (this.waits.size > 3) this.waits.delete(this.waits.keys().next().value!);
+    this.waits.delete(date);
+    this.waits.set(date, e);
     return e;
   }
   /** Which of these runs are moving or standing at a station at this second of their day. */

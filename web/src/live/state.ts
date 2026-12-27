@@ -1,5 +1,6 @@
 // How the live data stands, in one sentence, and what a visitor chose for asking with a key of their own.
 import type { LiveControl } from './control.ts';
+import type { Moment } from './past.ts';
 
 const KEY = 'tra-live';
 /** For a visitor's own key: how often to ask for the board, and whether to ask for platforms too. */
@@ -17,12 +18,31 @@ export function ownOptions(): OwnOptions {
 }
 export const setOwnOptions = (x: Partial<OwnOptions>) =>
   localStorage.setItem(KEY, JSON.stringify({ ...ownOptions(), ...x }));
-export function liveText(control: LiveControl): { text: string; warn: boolean } {
+/** Another time than now: what the trains on the map go by. */
+const PAST: Record<Moment, string> = {
+  real: '當天實際紀錄',
+  ahead: '依目前誤點往後推估',
+  asking: '正在讀取當天紀錄',
+  none: '沒有這段時間的紀錄，依時刻表',
+  plan: '依時刻表',
+};
+/** The same on a phone. */
+const BRIEF: Record<Moment, string> = {
+  real: '實際紀錄',
+  ahead: '往後推估',
+  asking: '讀取中',
+  none: '依時刻表',
+  plan: '依時刻表',
+};
+export function liveText(control: LiveControl): { text: string; short?: string; warn: boolean } {
   const { app } = control,
     s = app.liveState,
     { site, own } = control.feed,
     at = (ms: number) => new Date(ms + 288e5).toISOString().slice(11, 16);
-  if (!app.clock.live) return { text: '不是現在的時刻，未套用即時資料', warn: false };
+  if (!app.clock.live) {
+    const m = control.past.moment();
+    return { text: PAST[m], short: BRIEF[m], warn: false };
+  }
   if (!s) {
     if (control.quiet()) return { text: '目前沒有列車行駛', warn: false };
     if (site.fails && !own.key) return { text: '連不上即時資料，依時刻表推測', warn: true };

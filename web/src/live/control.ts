@@ -2,7 +2,7 @@
 import { nowMs } from '../core/now.ts';
 import type { App } from '../core/app.ts';
 import { dateOf, msOf, shift } from '../core/clock.ts';
-import type { Run } from '../core/data.ts';
+import type { Run, Went } from '../core/data.ts';
 import { getJson } from '../core/http.ts';
 import { Chain, type Later } from './chain.ts';
 import { drawnFleet, platformHints } from './drawn.ts';
@@ -15,6 +15,8 @@ import { Trouble, type Rough } from '../../../shared/model/trouble.ts';
 import { HUB, LIVE } from '../../../shared/config.ts';
 import { Incidents } from './incident.ts';
 import { Marks } from './marks.ts';
+import { Outlook } from './outlook.ts';
+import { Past } from './past.ts';
 import { ownOptions } from './state.ts';
 import { Told } from './told.ts';
 import { Wake } from './wake.ts';
@@ -29,6 +31,8 @@ export class LiveControl {
   /** The notices and news that count now. */ readonly told: Told;
   /** Trains that wait for the cars of a late one. */ readonly chain: Chain;
   /** Trains still late from what has happened. */ readonly wake: Wake;
+  /** Who will wait where for whom, by the newest board. */ readonly outlook: Outlook;
+  /** Any other time than now, as it really was. */ readonly past: Past;
   private fleet_: Fleet<Run> | null = null;
   private trouble: Trouble | null = null;
   private history: History | null = null;
@@ -45,6 +49,8 @@ export class LiveControl {
     this.told = new Told(this);
     this.chain = new Chain(this);
     this.wake = new Wake(this);
+    this.outlook = new Outlook(this);
+    this.past = new Past(this);
     this.feed = new Feed({ board: (s) => this.board(s), notices: (n) => this.hear(n), change: () => this.onchange() });
     app.data.hinter = platformHints(this, () => this.history);
     app.data.learned = () => !!this.history && Object.keys(this.history.items ?? {}).length > 0;
@@ -53,7 +59,13 @@ export class LiveControl {
         ? (app.liveState!.platforms[`${run.train.calls[i].c}|${run.train.no}`] ?? null)
         : null;
     app.data.skip = (run) =>
-      this.cancelled(run) || this.ended(run) || this.marks.early(run) || this.marks.gapNow(run) || this.lapsed(run);
+      this.cancelled(run) ||
+      this.ended(run) ||
+      this.marks.early(run) ||
+      this.marks.gapNow(run) ||
+      this.lapsed(run) ||
+      (!app.clock.live && this.past.lost(run));
+    app.data.went = (date) => this.went(date);
     app.data.rolling.instead = (run) => this.marks.insteadNow(run);
     app.data.turned = () => this.incidents.turned();
     app.data.keeps = (calls) =>
@@ -107,6 +119,21 @@ export class LiveControl {
     const { liveState: s, clock } = this.app;
     return !!s && clock.live && nowMs() - s.got < this.fresh;
   }
+  /** Whether anything is known of how late the trains are at the time shown. */
+  hears(): boolean {
+    if (this.app.clock.live) return this.active();
+    const m = this.past.moment();
+    return m === 'real' || m === 'ahead';
+  }
+  /** Whether times are given with delays: now that the board is heard, in a past of which there is a record, and later today. */
+  tells(): boolean {
+    return this.app.clock.live ? this.app.data.liveOn : this.hears();
+  }
+  /** The station TRA last reported it at, by the time shown. */
+  lastStation(r: Run): string | null {
+    if (!this.app.clock.live && !this.past.ahead()) return this.past.station(r);
+    return this.owns(r) ? this.app.liveState!.trains[r.train.no].station : null;
+  }
   /** How long a board stays good: past the next time it is asked for, however slow that is. */
   private fresh: number = LIVE.fresh;
   /**
@@ -147,7 +174,11 @@ export class LiveControl {
   }
   /** A train that a current notice, or TRA's own boards, say does not run today. */
   cancelled(r: Run) {
-    return this.marks.cancelled(r);
+    return this.marks.cancelled(r) || (!this.app.clock.live && this.past.gone(r));
+  }
+  /** Going back in time: the call at which the record of this train broke off, once that is past. */
+  lostAt(r: Run) {
+    return this.app.clock.live ? -1 : this.past.lostAt(r);
   }
   /** Stations where TRA's own boards show this train as cancelled. */
   offAt(r: Run) {
@@ -242,14 +273,57 @@ export class LiveControl {
   lateMinutes(r: Run): number {
     return this.reportedMinutes(r) ?? (this.later(r) && !this.likely(r) ? 0 : Math.round(this.delayOf(r) / 60));
   }
-  /** Seconds late it is likely to be when it gets to call `i`, or when it leaves there: it makes up time where its timetable has some to spare, most of all by standing no longer than it must. */
+  /** Seconds late when it gets to call `i`, or when it leaves there. Behind it, what the record has. Ahead of it, what is likely: it makes up time where its timetable has some to spare, and waits where others go first. */
   lateAt(r: Run, i: number, leaving = false): number {
-    if (!this.knows(r)) {
+    if (this.app.clock.live && !this.knows(r)) {
       if (!this.later(r)) return this.lateMinutes(r) * 60;
       if (!this.likely(r)) return 0;
     }
-    const c = r.train.calls[i];
-    return Math.round(this.fleet.lateAt(r, leaving ? c.dep : c.arr) / 60) * 60;
+    return Math.round(this.exact(r, i, leaving) / 60) * 60;
+  }
+  /** Seconds late it really was at a call it has behind it; null where TRA did not tell. */
+  was(r: Run, i: number, leaving: boolean): number | null {
+    const x = this.past.lateAt(r, i, leaving);
+    return x === null ? null : Math.round(x / 60) * 60;
+  }
+  /** The same as `lateAt`, to the second. */
+  private exact(r: Run, i: number, leaving: boolean): number {
+    const now = !!this.app.liveState && this.today(r),
+      from = now ? (this.fleet.course(r)?.from ?? this.seenAt(r) + 1) : Infinity;
+    if (i < from) {
+      const was = this.past.lateAt(r, i, leaving);
+      if (was !== null) return was;
+    }
+    return now ? this.fleet.lateOn(r, i, leaving) : this.past.guess(r, i, leaving);
+  }
+  /** The call the board has it at, -1 if none. */
+  private seenAt(r: Run): number {
+    const c = this.owns(r) ? this.app.liveState!.trains[r.train.no].station : '';
+    return c ? r.train.calls.findIndex((x) => x.c === c) : -1;
+  }
+  /** How the trains of a day really ran, and those of today are likely to; null for a day of which only the timetable is known. */
+  private went(date: string): Went | null {
+    const { clock, liveState: s } = this.app,
+      now = !!s && (date === dateOf(nowMs()) || (date === shift(dateOf(nowMs()), -1) && this.past.has(date)));
+    if (!now && !this.past.has(date)) return null;
+    // looking back, what is worked out for the time shown stays as it is while new boards come in
+    const key = `${now ? (clock.live || this.past.ahead() ? s.at : 'was') : ''}|${this.notices?.got && now && clock.live ? this.notices.got : 0}|${clock.live ? '' : this.past.version(date)}`;
+    const sec = clock.sec + (msOf(clock.date, 0) - msOf(date, 0)) / 1000;
+    if (this.wentKey !== key + date) {
+      this.wentKey = key + date;
+      this.wentOf = { key, sec, late: (r, i, leaving) => this.exact(r, i, leaving), gone: (r) => this.cancelled(r) };
+    }
+    this.wentOf!.sec = sec;
+    return this.wentOf;
+  }
+  private wentKey = '';
+  private wentOf: Went | null = null;
+  /** The second of its timetable it is likely to be at when its day is `sec` seconds old. */
+  goal(r: Run, sec: number): number {
+    return this.fleet.goal(r, sec);
+  }
+  gain(r: Run) {
+    return this.fleet.gain(r);
   }
   /** Between how many minutes before and after that it is likely to come, when this is too far ahead to give one time; null when one will do. `after` is Infinity when nobody can say. */
   rangeAt(r: Run, i: number): { before: number; after: number } | null {
@@ -275,7 +349,8 @@ export class LiveControl {
    * A delay is a number TRA gives; a closed line or a train that went quiet is not, and no countdown should be shown for it.
    */
   openAt(r: Run, i: number, beyond = false): string {
-    if (this.marks.cancelled(r)) return '';
+    if (this.cancelled(r)) return '';
+    if (!this.app.clock.live) return this.past.breaks(r, i) ? '沒有紀錄' : '';
     const m = this.incidents.meet(r);
     if (this.watch.silent(r) > 0) return '沒有更新';
     if (this.held(r)) return '受阻';
@@ -335,11 +410,12 @@ export class LiveControl {
         .map((run) => ({ run, add: -86400 })),
       ...data.day(today).map((run) => ({ run, add: 0 })),
     ]);
+    this.outlook.order(this.fleet);
   }
   /** Where trains are losing time, as of the newest board. */
   private rough: Rough | null = null;
   /** Nothing announced is in its way, so it makes up time, but for where others are losing some. */
-  private free(r: Run): boolean {
+  free(r: Run): boolean {
     return !(this.noticesOn() && this.incidents.meet(r));
   }
   /** Whether trains are losing time anywhere between where it is and call `i`. */
@@ -355,8 +431,10 @@ export class LiveControl {
     const { app } = this,
       today = dateOf(nowMs()),
       first = !app.liveState;
-    this.watch.compare(app.liveState, s);
+    this.watch.hear(s);
     app.liveState = s;
+    this.outlook.heard(s);
+    this.past.heard(s);
     const trouble = (this.trouble ??= new Trouble(app.data.net)),
       runs = [shift(today, -1), today]
         .flatMap((d) => app.data.day(d))
@@ -372,8 +450,22 @@ export class LiveControl {
       now = (this.rough = trouble.rough(s.at / 1000));
     if (was || now) for (const r of runs) this.fleet.rough(r, now ? (c) => now(r.train.no, c) : undefined);
     if (first) this.fleet.clear(); // first word on the delays: to their places at once, not waiting there until the timetable catches up
-    app.data.liveShift = (r, i) => (this.reported(r) || this.later(r) ? this.fleet.lateAt(r, r.train.calls[i].arr) : 0);
-    app.data.refreshLive();
+    app.data.liveShift = (r, i, leaving) => this.fleet.lateOn(r, i, leaving);
+    this.think();
+    // a train that stands since before this page was opened, and trains let through one by one: the service knows
+    if (first)
+      void this.past.open().then((ran) => {
+        if (!ran) return;
+        this.outlook.older(ran);
+        this.think();
+        this.onchange();
+      });
+  }
+  /** What is likely to happen next, and on which tracks. */
+  private think() {
+    this.plan();
+    this.outlook.work(this.fleet);
+    this.app.data.refreshLive();
   }
   private board(got: LiveState) {
     const had = this.app.liveState;
@@ -397,6 +489,7 @@ export class LiveControl {
     if (!this.noticesOn()) this.fleet.clear(); // the first word on closed lines and cancelled trains: to their places at once
     this.notices = n;
     this.app.data.forget();
+    if (this.app.liveState) this.think();
   }
   private askedFor = new Map<string, number>();
   /** Somebody looks at this train: what TRA's own page says of it today. `done` when there is something new. */
@@ -440,22 +533,27 @@ export class LiveControl {
   }
   /** Seconds late by the last report, nudged to agree with where it says the train is; 0 without one. */
   target(r: Run): number {
-    return this.reported(r) ? (this.fleet.fact(r)?.late ?? 0) : 0;
+    return this.app.clock.live && this.owns(r) ? (this.fleet.fact(r)?.late ?? 0) : 0;
   }
   /** The delay TRA's board gives, in minutes; null if it has not reported this train. */
   reportedMinutes(r: Run): number | null {
-    return this.reported(r) ? this.app.liveState!.trains[r.train.no].delay : null;
+    if (!this.app.clock.live) {
+      if (!this.past.ahead() || !this.today(r)) return this.past.minutes(r);
+      return this.fleet.fact(r) || this.later(r) ? Math.max(0, Math.round(this.past.delayOf(r) / 60)) : null;
+    }
+    return this.owns(r) ? this.app.liveState!.trains[r.train.no].delay : null;
   }
-  /** Has the live board heard of this train today? However long ago: how old the board is, `level` says. */
-  reported(r: Run) {
-    return this.app.clock.live && this.owns(r);
+  /** Has the board heard of this train by the time shown? However long ago: how old the board is, `level` says. */
+  reported(r: Run): boolean {
+    return this.app.clock.live ? this.owns(r) : this.reportedMinutes(r) !== null;
   }
   /**
    * How far behind its timetable a train is drawn, in seconds. It follows the reports the way a train would (see shared/model/follow.ts),
    * never backwards; one far from its reported place is put there, fading out and in.
    */
   delayOf(r: Run): number {
-    if (!this.app.clock.live || !this.app.liveState || !this.today(r)) return this.stoppedBy(r);
+    if (!this.app.clock.live) return this.past.delayOf(r);
+    if (!this.app.liveState || !this.today(r)) return this.stoppedBy(r);
     const { fleet } = this,
       sec = this.secOf(r),
       late = fleet.fact(r)?.late ?? this.later(r)?.late ?? 0;
@@ -468,7 +566,8 @@ export class LiveControl {
   }
   /** m/s as drawn; undefined when it simply runs to its timetable. */
   speedOf(r: Run): number | undefined {
-    return this.app.clock.live && this.app.liveState && this.today(r) ? this.fleet_?.speed(r) : undefined;
+    if (!this.app.clock.live) return this.past.speedOf(r);
+    return this.app.liveState && this.today(r) ? this.fleet_?.speed(r) : undefined;
   }
   /** Until when something is fading, so that the map keeps redrawing. */
   get fadeUntil() {
@@ -483,7 +582,9 @@ export class LiveControl {
     if (now - this.lastCheck > 1000) {
       this.lastCheck = now;
       if (this.app.liveState && this.app.clock.live) this.plan();
-      if (this.app.clock.live)
+      if (!this.app.clock.live) this.past.need();
+      // what is still to come today starts from how late the trains are now
+      if (this.app.clock.live || (!this.app.liveState && this.app.clock.ms > nowMs()))
         this.feed.tick(
           {
             idle: nowMs() - this.lastInput > LIVE.idle && !this.app.follow,

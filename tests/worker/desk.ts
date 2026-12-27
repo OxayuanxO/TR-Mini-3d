@@ -2,9 +2,13 @@
 // single trains, keys that are refused. No real point of TDX is spent. (T14 to T18 of docs/v2/model.md)
 import { strict as assert } from 'node:assert';
 import { isAnswer, toBoard } from '../../shared/live.ts';
+import { HUB } from '../../shared/config.ts';
 import { readLines, readNews, readTrainNote } from '../../shared/notice.ts';
+import { Log, type Ran } from '../../shared/ran.ts';
+import { dayNow } from '../../shared/tdx.ts';
 import { at, boardAt, KEYS, NO_LINES, NO_NEWS, saved, setup, SPARE, type Reply } from './lib/fake.ts';
 
+const dayOf = (ms: number) => dayNow(ms).replaceAll('-', '');
 const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
 {
   // T14: twenty at once are one question
@@ -340,5 +344,26 @@ const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
   for (const x of [w, o, b, c])
     for (const text of [JSON.stringify(x.log), JSON.stringify(x.desk.report()), JSON.stringify(await x.ask())])
       assert.ok(!/key-id|key-secret|token-of/.test(text));
+}
+{
+  // T24: what the boards said is taken down hour by hour, for the page to show a past moment as it was; after some days it goes
+  const w = setup('2026-12-26T12:50:00');
+  await w.watch(30);
+  const read = (day: string, from = 0) => JSON.parse(w.desk.day(day, from)) as Ran,
+    day = read('20261226');
+  assert.deepEqual(Object.keys(day.hours), ['12', '13']);
+  assert.ok(Object.keys(day.hours['12']).length > 100);
+  assert.deepEqual(Object.keys(read('20261226', 13).hours), ['13']);
+  assert.deepEqual(read('20261225').hours, {});
+  const log = new Log();
+  log.hours(day.hours);
+  assert.ok(log.at.length >= 5 && log.at.every((t, i) => !i || t > log.at[i - 1]), 'when a board was read, in order');
+  const row = (await w.ask()).trains!.find(([no]) => log.by.has(no))!;
+  assert.equal(log.by.get(row[0])!.at(-1)!.station, row[1], 'the last word is that of the board');
+  await w.settle();
+  w.now += (HUB.record + 2) * 864e5;
+  await w.watch(5);
+  assert.deepEqual(read('20261226').hours, {}, 'gone after some days');
+  assert.ok(Object.keys(read(dayOf(w.now)).hours).length > 0);
 }
 console.log('desk: ok');

@@ -89,6 +89,8 @@ export function setup(start: string, secrets: Secrets = KEYS) {
       const kept: Shelf = {
         get: <T>(k: string) => (shelf.has(k) ? (JSON.parse(shelf.get(k)!) as T) : undefined),
         put: (k, v) => void shelf.set(k, JSON.stringify(v)),
+        raw: (begin) => [...shelf].filter(([k]) => k.startsWith(begin)).sort(([a], [b]) => (a < b ? -1 : 1)),
+        drop: (k) => void shelf.delete(k),
       };
       w.desk = new Desk(
         { now: () => w.now, fetch: go, log: (e) => void log.push(e) },
