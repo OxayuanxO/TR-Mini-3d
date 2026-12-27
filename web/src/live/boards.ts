@@ -1,6 +1,7 @@
 // What TRA's boards show by themselves, before or without a notice: trains very late around one place, trains standing still, trains marked as cancelled.
 import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
+import { heading } from './aftermath.ts';
 import type { Jam } from './told.ts';
 import { cutText, jamTitle, loose, lost, marked } from './notices.ts';
 
@@ -60,6 +61,7 @@ export function jamList(app: App) {
             '在地圖上看這段',
           ),
         ),
+        ...heading(app, { where: j.where, runs: j.runs.map((x) => x.run), still: false }),
       ),
     ),
     h(
@@ -100,6 +102,7 @@ export function stallList(app: App) {
             `${run.train.no} ${silent ? `${min} 分鐘沒有更新` : `停 ${min} 分，晚 ${app.control.reportedMinutes(run) ?? 0} 分`}`,
           ),
         ),
+        ...(g.runs.length > 1 ? heading(app, { where: g.where, runs: g.runs.map((x) => x.run), still: true }) : []),
       ),
     ),
     h(

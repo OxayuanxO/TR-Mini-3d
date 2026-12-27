@@ -151,6 +151,17 @@ export function sinceOf(text: string, ref: number | null): number | null {
     at = day + (hh * 3600 + mm * 60) * 1000;
   return at > ref + 3 * 3600e3 ? at - 864e5 : at; // a little after the notice is the same day (written ahead); far after is last night
 }
+/** "發生時間：115年12月26日15時09分", as TRA's news gives it below the title. */
+export function beganOf(text: string): number | null {
+  const m =
+    /發生時間\s*[:：]?\s*(\d{2,4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日[^\d\n]{0,6}(\d{1,2})\s*[:：時]\s*(\d{2})/.exec(
+      text,
+    );
+  if (!m) return null;
+  const [y, mo, d, hh, mm] = m.slice(1).map(Number),
+    at = Date.UTC(y < 1911 ? y + 1911 : y, mo - 1, d, hh - 8, mm);
+  return mo > 12 || d > 31 || hh > 23 || mm > 59 ? null : at;
+}
 /** "預計01:30恢復通車" read forward from the notice: the same day, or the next if that time has already passed. */
 export function expectOf(text: string, ref: number | null): number | null {
   const m =

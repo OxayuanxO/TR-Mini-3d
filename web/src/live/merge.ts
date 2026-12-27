@@ -16,6 +16,7 @@ export interface Said {
   url: string;
   at: number;
   updated: number | null;
+  /** When it expected the line back. */ expect: number | null;
   gone?: number;
 }
 export interface Event extends Alert {
@@ -85,6 +86,7 @@ export function merge(list: Alert[], where: (a: Alert) => string[][], ids: Map<s
       ...(({ end, openEnd }) => ({ end, openEnd }))(all.find((a) => a.end !== null) ?? base),
       bridge: speak.some((a) => a.bridge),
       news: g.every((a) => a.news),
+      ...(({ began }) => (began ? { began } : {}))(g.find((a) => a.began) ?? base),
       ...(dropped ? { gone: Math.max(...notices.map((a) => a.gone!)) } : {}),
       said: [...g]
         .sort((a, b) => told(b) - told(a))
@@ -96,6 +98,7 @@ export function merge(list: Alert[], where: (a: Alert) => string[][], ids: Map<s
           url: a.url,
           at: a.published ?? 0,
           updated: a.updated,
+          expect: a.impact === 'restored' ? null : a.expect,
           ...(a.gone ? { gone: a.gone } : {}),
         })),
     };

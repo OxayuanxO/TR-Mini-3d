@@ -5,6 +5,7 @@ import { shortDate } from '../../core/clock.ts';
 import type { Run } from '../../core/data.ts';
 import { dueOf, inText, waitsOf, type Doing } from '../../core/doing.ts';
 import { livePanel } from '../../live/settings.ts';
+import { lateText } from '../status.ts';
 import { platformTag } from '../parts.ts';
 
 /** Puts new children in only when what they say has changed, so that a button is never swapped from under a finger. */
@@ -119,16 +120,18 @@ export function nowCard(app: App, run: Run) {
         d.phase === 'off' || d.phase === 'done' || d.phase === 'other'
           ? ''
           : min > 0
-            ? `晚 ${min} 分`
-            : told && !d.still
-              ? '準點'
-              : '';
+            ? lateText(app, run, min)
+            : c.later(run)
+              ? '可能晚開'
+              : told && !d.still
+                ? '準點'
+                : '';
     const from = calls.slice(0, d.at + 1).findLastIndex((x) => !x.pass),
       between = on && next !== undefined && (d.phase === 'run' || d.hold);
     put.sub([left, state, t?.est, t?.open, t?.plan, head].join('|'), () => [
       left ? h('span', {}, left) : null,
       t?.open ? h('span', {}, `原定 ${t.plan}`) : null,
-      state ? h(min > 0 ? 'span.run-state.late' : 'span.run-state.ok', {}, state) : null,
+      state ? h(min > 0 || state === '可能晚開' ? 'span.run-state.late' : 'span.run-state.ok', {}, state) : null,
       t && !t.open && !end && d.phase !== 'done'
         ? basis(t.est || (at > 0 && calls[at].pass) ? 'estimate' : 'official')
         : null,
@@ -183,7 +186,7 @@ export function nowCard(app: App, run: Run) {
         .filter(Boolean)
         .join(''),
       plain =
-        on && app.clock.live && !told && !say
+        on && app.clock.live && !told && !say && !c.later(run)
           ? c.active()
             ? 'unheard'
             : !app.liveState && !c.feed.hope

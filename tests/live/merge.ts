@@ -1,7 +1,7 @@
 // One event told by several sources (rules 1 to 4 of docs/v2/sources.md, T16) and what TRA's page takes off a run (T17), on the words of 2026-12-26.
 import { strict as assert } from 'node:assert';
 import { newsItems, parseAlerts, readLines, readNews, type Alert } from '../../shared/notice.ts';
-import { datedOff } from '../../shared/words.ts';
+import { beganOf, datedOff } from '../../shared/words.ts';
 import { partsOf } from '../../shared/model/partial.ts';
 import { byWeight, merge } from '../../web/src/live/merge.ts';
 import { lineList, newsList, newsText, trainPage } from '../../worker/pages.ts';
@@ -147,5 +147,38 @@ const now = at('2026-12-26T19:34:00'),
   );
   assert.equal(partsOf(calls('苗栗', '竹南'), { off: [], note: '本列車花蓮-臺東間停駛' }), null);
   assert.deepEqual(partsOf(calls('苗栗', '造橋', '竹南'), { off: [], note: '本列車苗栗-竹南間停駛' })!.cut, 0);
+}
+{
+  // when it happened, and every time the line was hoped to be back: the news of 2026-12-26 and 27
+  const say = (id: string, title: string, at: string) => ({
+      id,
+      title,
+      text: '一. 發生時間：115年12月26日15時09分\n二. 發生地點：縱貫線(新營=林鳳營間)(約K322+700處)',
+      url: '',
+      at: Date.parse(at) / 1000,
+    }),
+    list = readNews(
+      [
+        say(
+          'a',
+          '昨(12/26)日132次新自強號柳營站行車事故，經臺鐵公司連夜全力搶修，預估07時00分完成搶修作業，恢復雙線通車',
+          '2026-12-27T06:00:00+08:00',
+        ),
+        say(
+          'b',
+          '昨(12/26)日132次新自強號柳營站行車事故，臺鐵公司07時14分已先恢復單線雙向通車，並持續全力搶修中，預估09時00分恢復雙線通車',
+          '2026-12-27T07:40:00+08:00',
+        ),
+      ],
+      Date.parse('2026-12-27T08:00:00+08:00'),
+    ),
+    [e] = merge(list, () => [['4110', '4120', '4130']], new Map());
+  assert.equal(e.began, Date.parse('2026-12-26T15:09:00+08:00'));
+  assert.deepEqual(
+    e.said.map((s) => s.expect && new Date(s.expect + 288e5).toISOString().slice(5, 16)),
+    ['12-27T09:00', '12-27T07:00'],
+  );
+  assert.equal(beganOf('發生時間：115年13月26日15時09分'), null);
+  assert.equal(beganOf('今日15時09分發生'), null, 'no day given');
 }
 console.log('one event, many sources: ok');

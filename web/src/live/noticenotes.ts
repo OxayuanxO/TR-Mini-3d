@@ -4,11 +4,19 @@ import type { App } from '../core/app.ts';
 import type { Run } from '../core/data.ts';
 import { hms } from '../../../shared/model/engine.ts';
 import type { Page } from '../../../shared/live.ts';
+import { trailBox, trailOf } from './aftermath.ts';
 import { clock, headline, severity } from './notices.ts';
 import { noticePanel } from './noticepanel.ts';
 
-/** On a train page: whether a notice stops it, and the notices that name it. */
+/** On a train page: what the notices mean for it, and why it is late or is going to be. */
 export function trainNotices(app: App, run: Run): HTMLElement | null {
+  const said = named(app, run),
+    t = trailOf(app, run),
+    trail = t && trailBox(app, t, (id) => noticePanel(app, id));
+  return said && trail ? h('div', {}, said, trail) : (said ?? trail);
+}
+/** Whether a notice stops it, and the notices that name it. */
+function named(app: App, run: Run): HTMLElement | null {
   const c = app.control,
     list = c.forTrain(run),
     at = c.offAt(run),

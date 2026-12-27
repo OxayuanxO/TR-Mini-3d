@@ -39,6 +39,11 @@
 .notice-box p {
   margin: 0 0 4px;
 }
+/* more of a list: it reads as the link it is */
+.rest > summary {
+  color: var(--blue);
+  text-decoration: underline;
+}
 .said {
   margin: 4px 0;
   color: var(--muted);

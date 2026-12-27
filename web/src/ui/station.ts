@@ -28,6 +28,11 @@ function status(app: App, r: Row, live: boolean): Node | string {
   if (r.quiet && r.est >= now) return late('沒有更新', app.control.silentText(r.run));
   if (app.control.stuckNow(r.run) && r.est >= now)
     return late('停車中', `列車停在原地，誤點持續增加，目前晚 ${r.delay / 60} 分`);
+  if (r.guess && r.est >= now)
+    return late(
+      r.delay >= 60 ? `約晚${r.delay / 60}分` : '可能晚開',
+      `推估：它要用的車還沒到${r.delay >= 60 ? `，約 ${at(r.est)}` : '。臺鐵可能改派別的車，請照原定時間到站'}`,
+    );
   if (!r.seen) return live && now < r.begin ? h('span.muted', {}, '未發車') : '';
   if (r.est < now) return h('span.muted', {}, r.c.pass ? '已通過' : '已離站');
   return r.delay >= 60 ? late(`晚${r.delay / 60}分`, `預計 ${at(r.est)}`) : h('span.ok', {}, '準點');
@@ -35,7 +40,7 @@ function status(app: App, r: Row, live: boolean): Node | string {
 function line(app: App, r: Row, tone: string, live: boolean) {
   const { run, c } = r,
     go = () => app.selectRun(run, { fly: true }),
-    moved = live && !r.off && !r.held && !r.ahead && r.seen && r.delay >= 60,
+    moved = live && !r.off && !r.held && !r.ahead && (r.seen || r.guess) && r.delay >= 60,
     plan = hms(r.end ? c.arr : c.dep),
     tr = h(
       `tr${c.pass ? '.pass' : ''}${r.off ? '.cancel' : ''}`,

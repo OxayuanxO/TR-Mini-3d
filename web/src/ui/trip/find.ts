@@ -109,7 +109,7 @@ export async function findTrips(app: App): Promise<Answer> {
   // a late train that should have left already can still be caught
   if (mode === 'now' && app.clock.live)
     runs.forEach(({ run, add }, x) => {
-      const late = app.control.reported(run) ? app.control.lateMinutes(run) * 60 : 0;
+      const late = app.control.likely(run) ? app.control.lateMinutes(run) * 60 : 0;
       if (late < 60) return;
       const calls = callsOf(run),
         i = calls.findIndex((c) => !c.pass && c.c === a),
@@ -153,7 +153,7 @@ export async function findTrips(app: App): Promise<Answer> {
   );
   const due = (x: Found) => {
       const r = x.runs.at(-1)!;
-      return x.g.arr + (data.liveOn && app.control.reported(r) ? app.control.lateAt(r, x.g.rides.at(-1)!.j) : 0);
+      return x.g.arr + (data.liveOn && app.control.likely(r) ? app.control.lateAt(r, x.g.rides.at(-1)!.j) : 0);
     },
     soon = (p: Found, q: Found) =>
       arr ? q.g.dep - p.g.dep || p.g.arr - q.g.arr : due(p) - due(q) || q.g.dep - p.g.dep;

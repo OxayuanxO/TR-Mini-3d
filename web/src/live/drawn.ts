@@ -22,6 +22,7 @@ export function drawnFleet(control: LiveControl, free: (r: Run) => boolean): Fle
           control.watch.frozen(r, sec, late),
           control.watch.pause(r, sec, late),
         ),
+      guess: (r) => control.later(r)?.late ?? 0,
       free: (r) => free(r),
       still: (r) => control.watch.stuckNow(r),
       aside: (r) => !!control.incidents.broken(r.train.no),

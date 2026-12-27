@@ -19,6 +19,7 @@ export interface Rules<R extends Runner> {
     sec: number,
     late: number,
   ) => number;
+  /** Seconds late it is likely to leave while the board has not reported it yet. */ guess?: (r: R) => number;
   /** Nothing is wrong on its line, so it makes up time. */ free?: (r: R) => boolean;
   /** The board says it is standing. */ still?: (r: R) => boolean;
   /** It broke down and stands on the track that is shut: the others pass it. */ aside?: (r: R) => boolean;
@@ -68,6 +69,13 @@ export class Fleet<R extends Runner> {
   fact(r: R): Known | undefined {
     return this.facts.get(r.key);
   }
+  /** The same, or what it is likely to be. */
+  private basis(r: R): Known | undefined {
+    const k = this.facts.get(r.key);
+    if (k) return k;
+    const late = this.rules.guess?.(r) ?? 0;
+    return late > 0 ? { t: r.train.start, late, seen: -Infinity } : undefined;
+  }
   forget(key?: string) {
     if (key) this.facts.delete(key);
     else this.facts.clear();
@@ -89,12 +97,12 @@ export class Fleet<R extends Runner> {
   }
   /** Seconds late when it gets to second `t` of its timetable, by what is known now. */
   lateAt(r: R, t: number): number {
-    const k = this.facts.get(r.key);
+    const k = this.basis(r);
     return k ? lateAt(k, this.gain(r), t, this.rules.free?.(r) ?? true) : 0;
   }
   /** The second of its timetable it is at by what is known of its delay, whatever holds it. */
   private goal(r: R, sec: number): number {
-    const k = this.facts.get(r.key);
+    const k = this.basis(r);
     return k ? timeOf(k, this.gain(r), sec, this.rules.free?.(r) ?? true) : sec;
   }
   /** Where to draw it, when its day is `sec` seconds old and today's `today`. */

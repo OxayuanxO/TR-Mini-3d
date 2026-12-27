@@ -180,6 +180,9 @@ npm run data && npm run check
 - 停著的列車，看板每分鐘更新一次、誤點跟著增加；超過三分鐘沒更新就是已經開走，不能再說它停在原地。
 - 臺鐵有兩個公告來源，TDX 分別是 `TRA/Alert` 與 `v3/Rail/TRA/News`。大事故常常只有後者，而且慢一小時、不會撤下。讀法在 `shared/notice.ts` 的 `parseNews`。消息只用來說明狀況，不會讓列車從地圖上消失。
 - 沒有任何公告的大誤點由 `shared/model/jam.ts` 判斷，門檻用 163 次平日看板量過，不會誤報；調整前先用 `local/delays` 的紀錄重算。
+- 事故的連鎖延誤分兩塊：`web/src/live/wake.ts` 判斷哪些晚點的車和某件事故有關，`web/src/live/chain.ts`（算式在 `shared/model/chain.ts`）推估還沒發車的下一班會晚多少。兩者都是推估，畫面一定要標，也不能混進臺鐵的誤點數字；地圖車次旁的「+分鐘」只用看板的。
+- 接續只採用運用表寫明的（`Turns.sure`）。2026-12-27 早上，本站猜的 191 接 172 不成立，172 準點開車。
+- 事故發生的時間讀自消息內文的「發生時間：115年12月26日15時09分」（`beganOf`），沒寫就用最早一則公告的時間。
 - 東正線走逆行（單數車次），西正線走順行（雙數），東部也一樣。單線行車時 `zone.ts` 的 `turned` 把另一方向的路徑倒過來用。
 - 公告文字的判讀在 `shared/notice.ts` 與 `shared/words.ts`（`impactOf`、`sinceOf`、`expectOf`、`readNotice`）。同一則公告會越寫越長，以最後說的狀態為準，「預計恢復」不算恢復。遇到看錯的公告，把原文加進 `tests/live/notices.ts` 再改。前端不能用正規表示式的 look-behind，舊版 Safari 會整頁打不開。
 - 看板的 `Platform` 欄位一直是空的，所以停靠月台沒有官方答案可以核對。推估和各站公開的月台用途表約 98% 一致。

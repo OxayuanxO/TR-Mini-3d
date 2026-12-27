@@ -6,6 +6,7 @@ import type { Alert } from '../../../shared/notice.ts';
 import { put } from '../map/map.ts';
 import type { Event } from './merge.ts';
 import type { Jam } from './told.ts';
+import { MANY } from './wake.ts';
 import type { Stall } from './watch.ts';
 import { cancelCount, cutText, headline, jamTitle, loose, lost, marked, severity, stallTitle, tag } from './notices.ts';
 import { noticePanel } from './noticepanel.ts';
@@ -18,40 +19,54 @@ export function noticeBar(app: App) {
   const serious = (a: Event) => ['stop', 'heavy'].includes(severity(a).tone),
     // a closed line before a train off the rails, and that before one that broke down
     grave = (a: Alert) => (severity(a).tone === 'stop' ? 0 : a.cause.some((c) => c.what !== '故障') ? 1 : 2);
-  const fill = (list: Event[], n: number, stalls: Stall[], jams: Jam[]) => {
-    const of = (a: Event): [Node, string, string] => [tag(a), headline(app, a), a.id],
-      rows: [Node, string, string?][] = [
-        ...list
-          .filter(serious)
-          .sort((a, b) => grave(a) - grave(b))
-          .map(of),
-        ...jams.map((j): [Node, string, string] => [h('span.sev.heavy', {}, '大誤點'), jamTitle(app, j), 'jams']),
-        ...stalls.map((g): [Node, string, string] => [
-          h('span.sev.heavy', {}, lost(g) ? '失聯' : '停滯'),
-          stallTitle(app, g),
-          'stalls',
-        ]),
-        ...list.filter((a) => !serious(a)).map(of),
-        ...(n
-          ? [
-              [
-                h('span.sev.stop', {}, '取消'),
-                n === 1 ? `臺鐵車站看板：${cutText(app, marked(app)[0])}` : `臺鐵車站看板標示 ${n} 班車取消或部分取消`,
-              ] as [Node, string],
-            ]
-          : []),
-      ],
-      [sign, text, id] = rows[0];
-    el.replaceChildren(
-      h(
-        'button',
-        { type: 'button', title: text, onclick: () => noticePanel(app, id) },
-        sign,
-        h('span.notice-title', {}, text),
-        rows.length > 1 ? h('span.notice-more', {}, `共 ${rows.length} 則`) : '',
-      ),
-    );
-  };
+  /** Over, but many trains are still late from it. */
+  const wakes = (a: Event) => {
+      const n = a.impact === 'restored' ? app.control.wake.of(a).length : 0;
+      return n >= MANY ? n : 0;
+    },
+    fill = (list: Event[], n: number, stalls: Stall[], jams: Jam[]) => {
+      const of = (a: Event): [Node, string, string] => [tag(a), headline(app, a), a.id],
+        rows: [Node, string, string?][] = [
+          ...list
+            .filter(serious)
+            .sort((a, b) => grave(a) - grave(b))
+            .map(of),
+          ...list
+            .filter(wakes)
+            .map((a): [Node, string, string] => [
+              h('span.sev.heavy', {}, '仍有誤點'),
+              `還有 ${wakes(a)} 班車晚點，${headline(app, a)}已恢復`,
+              a.id,
+            ]),
+          ...jams.map((j): [Node, string, string] => [h('span.sev.heavy', {}, '大誤點'), jamTitle(app, j), 'jams']),
+          ...stalls.map((g): [Node, string, string] => [
+            h('span.sev.heavy', {}, lost(g) ? '失聯' : '停滯'),
+            stallTitle(app, g),
+            'stalls',
+          ]),
+          ...list.filter((a) => !serious(a) && !wakes(a)).map(of),
+          ...(n
+            ? [
+                [
+                  h('span.sev.stop', {}, '取消'),
+                  n === 1
+                    ? `臺鐵車站看板：${cutText(app, marked(app)[0])}`
+                    : `臺鐵車站看板標示 ${n} 班車取消或部分取消`,
+                ] as [Node, string],
+              ]
+            : []),
+        ],
+        [sign, text, id] = rows[0];
+      el.replaceChildren(
+        h(
+          'button',
+          { type: 'button', title: text, onclick: () => noticePanel(app, id) },
+          sign,
+          h('span.notice-title', {}, text),
+          rows.length > 1 ? h('span.notice-more', {}, `共 ${rows.length} 則`) : '',
+        ),
+      );
+    };
   return {
     el,
     update() {
@@ -60,7 +75,7 @@ export function noticeBar(app: App) {
         jams = app.control.jams(),
         stalls = loose(app);
       const s =
-        list.map((a) => `${a.id}${a.updated}${a.impact}${a.gone ?? ''}${a.said.length}`).join() +
+        list.map((a) => `${a.id}${a.updated}${a.impact}${a.gone ?? ''}${a.said.length}/${wakes(a)}`).join() +
         n +
         jams.map((j) => jamTitle(app, j)).join() +
         stalls.map((g) => g.where.join() + g.runs.length + lost(g)).join() +

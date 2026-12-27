@@ -12,6 +12,9 @@ export const OPEN: Record<string, string> = {
   沒有更新: '臺鐵看板沒有它的新回報',
   等待回報: '等臺鐵看板回報',
 };
+/** "晚 5 分", or "推估晚 5 分" for a train the board has not reported yet. */
+export const lateText = (app: App, run: Run, min: number) =>
+  `${!app.control.reported(run) && app.control.later(run) ? '推估' : ''}晚 ${min} 分`;
 export interface RunState {
   phase: 'off' | 'before' | 'on' | 'done' | 'other';
   text: string;
@@ -44,13 +47,13 @@ export function stateOf(app: App, run: Run): RunState {
             : c.stuckNow(run)
               ? '停車中'
               : '',
-    late = min > 0 ? `晚 ${min} 分` : c.reported(run) && !stood ? '準點' : '';
+    late = min > 0 ? lateText(app, run, min) : c.reported(run) && !stood ? '準點' : '';
   if (!w || c.early(run))
     return sec < (from ? calls[from].arr : start)
       ? {
           phase: 'before',
-          text: `${hms(calls[from].dep)} 開${short ? `，${short}` : ''}`,
-          tone: short ? 'off' : 'plain',
+          text: `${hms(calls[from].dep)} 開${short ? `，${short}` : c.later(run) ? `，${min > 0 ? lateText(app, run, min) : '可能晚開'}` : ''}`,
+          tone: short ? 'off' : c.later(run) ? 'late' : 'plain',
         }
       : { phase: 'done', text: sec > end ? '已抵達終點' : '', tone: 'muted' };
   const where = w.kind === 'stop' ? `停在${name(w.at)}` : `${name(w.from)}與${name(w.from + 1)}之間`;

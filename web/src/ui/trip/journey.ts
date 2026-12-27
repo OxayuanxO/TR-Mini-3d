@@ -8,7 +8,7 @@ import { iconSvg } from '../../map/shapes.ts';
 import { hms } from '../../../../shared/model/engine.ts';
 import type { Ride } from '../../../../shared/trip.ts';
 import { platformTag } from '../parts.ts';
-import { OPEN } from '../status.ts';
+import { lateText, OPEN } from '../status.ts';
 import { grade, noCard, ordinary } from '../ticket.ts';
 import { ask, seal, SEALS, span, type Found, type Sort } from './ask.ts';
 
@@ -75,7 +75,13 @@ const ride = (app: App, run: Run, r: Ride, late: number | null, date: string) =>
       lostAt(app, run, r.i)
         ? h('p', {}, h('span.late', {}, `${lostAt(app, run, r.i)}，時間未定`))
         : late !== null
-          ? h('p', {}, late >= 1 ? h('span.late', {}, `目前晚 ${late} 分`) : h('span.ok', {}, '目前準點'))
+          ? h(
+              'p',
+              {},
+              late >= 1
+                ? h('span.late', {}, `${app.control.reported(run) ? '目前' : ''}${lateText(app, run, late)}`)
+                : h('span.ok', {}, '目前準點'),
+            )
           : '',
       h(
         'p',
@@ -110,7 +116,7 @@ export function journey(app: App, x: Found, o: Options) {
     over = (t: number) =>
       t >= 86400 ? h('sup', { title: '隔天' }, '隔天') : t < 0 ? h('sup', { title: '前一天' }, '前一天') : '';
   const lateness = (i: number, at = g.rides[i].i) =>
-      app.data.liveOn && app.control.reported(x.runs[i]) ? Math.round(app.control.lateAt(x.runs[i], at) / 60) : null,
+      app.data.liveOn && app.control.likely(x.runs[i]) ? Math.round(app.control.lateAt(x.runs[i], at) / 60) : null,
     cut = g.rides.some((r, i) => app.control.incidents.crossing(x.runs[i], r.i, r.j)?.blocked),
     d0 = lateness(0),
     lost = app.data.liveOn ? app.control.openAt(x.runs[0], g.rides[0].i) : '',
@@ -254,8 +260,14 @@ export function journey(app: App, x: Found, o: Options) {
         : lost && lost !== '前方不通'
           ? h('span.late', {}, `${OPEN[lost] ?? lost}，開車時間未定`)
           : d0 !== null && d0 >= 1
-            ? h('span.late', {}, `目前晚 ${d0} 分，約 ${hms(g.dep + d0 * 60)} 開`)
-            : '',
+            ? h(
+                'span.late',
+                {},
+                `${app.control.reported(x.runs[0]) ? '目前' : ''}${lateText(app, x.runs[0], d0)}，約 ${hms(g.dep + d0 * 60)} 開`,
+              )
+            : app.data.liveOn && app.control.later(x.runs[0])
+              ? h('span.late', { title: '推估：它要用的車還沒到。臺鐵可能改派別的車，請照原定時間到站' }, '可能晚開')
+              : '',
       tight && !cut ? h('span.late', {}, '可能接不上') : '',
     ),
     h(

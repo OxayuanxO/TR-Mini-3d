@@ -9,6 +9,7 @@ import { hms } from '../../../shared/model/engine.ts';
 import type { Hint } from '../../../shared/live.ts';
 import type { Event, Said } from './merge.ts';
 import { cancelCount, clock, headline, tag } from './notices.ts';
+import { hopes, wakeOf } from './aftermath.ts';
 import { boardCancels, jamList, stallList } from './boards.ts';
 
 function trainButtons(app: App, a: Alert) {
@@ -38,22 +39,21 @@ function article(app: App, a: Event, focus: boolean) {
   const from = a.since ?? a.start,
     when =
       a.impact === 'restored'
-        ? `${clock(a.since ?? a.updated ?? a.published) || '已'} 恢復`
+        ? `${a.began ? `${clock(a.began)} 發生，` : ''}${clock(a.since ?? a.updated ?? a.published) || '已'} 恢復`
         : from !== null || a.end !== null
           ? `${clock(from) || '即日'} 起${a.openEnd ? '，結束時間未定' : a.end !== null ? `，至 ${clock(a.end)}` : ''}`
           : '';
   const due = app.control.incidents.trains(a).slice(0, 40),
     blocked = app.control.incidents.stretches().some((s) => s.alert.id === a.id && s.blocked);
   const dir = ['南下', '北上', '雙向'][a.direction] ?? '',
-    spread = app.control.incidents
-      .stretches()
-      .filter((x) => x.alert.id === a.id)
-      .flatMap((x) =>
-        x.stations.flatMap((c) => {
-          const s = app.data.net.stations.get(c);
-          return s ? [s.p] : [];
-        }),
-      );
+    spread = app.control.incidents.where(a).flatMap((x) =>
+      x.length < 30
+        ? x.flatMap((c) => {
+            const s = app.data.net.stations.get(c);
+            return s ? [s.p] : [];
+          })
+        : [],
+    );
   const stations = a.stations.map((c) =>
     app.data.net.stations.has(c)
       ? h('button.chip', { type: 'button', onclick: () => app.selectStation(c, { fly: true }) }, app.name(c))
@@ -89,16 +89,7 @@ function article(app: App, a: Event, focus: boolean) {
         .join('，'),
     ),
     typeof a.expect === 'number' || a.bridge
-      ? h(
-          'p.meta',
-          {},
-          [
-            typeof a.expect === 'number' && a.impact !== 'restored' ? `公告預計 ${clock(a.expect)} 恢復` : '',
-            a.bridge ? '有公路接駁' : '',
-          ]
-            .filter(Boolean)
-            .join('，'),
-        )
+      ? h('p.meta', {}, [hopes(a), a.bridge ? '有公路接駁' : ''].filter(Boolean).join('，'))
       : null,
     a.gone
       ? h(
@@ -107,6 +98,7 @@ function article(app: App, a: Event, focus: boolean) {
           `這則公告 ${clock(a.gone)} 起不再列出，尚未確認恢復。經過的列車恢復正常後會收起來，最晚保留三小時。`,
         )
       : null,
+    wakeOf(app, a),
     ...a.said.map((x) => source(x, a.said.length > 1)),
     a.news ? newsState(app, a) : null,
     h(

@@ -27,6 +27,7 @@ export interface Row {
   way: WayKey;
   route: string;
   /** TRA has reported it. */ seen: boolean;
+  /** Not yet, but its cars come in late. */ guess: boolean;
   delay: number;
   end: boolean;
   held: boolean;
@@ -77,10 +78,11 @@ export function comingTo(app: App, code: string, on: string): Row[] {
                   i < app.control.fromAt(run),
                 quiet = !held && !off && app.control.silent(run) > 0,
                 seen = app.control.reported(run),
+                guess = !seen && !!app.control.later(run),
                 told = cut >= 0 || quiet || app.control.unsure(run) > 0,
                 delay = told
                   ? (app.control.reportedMinutes(run) ?? 0) * 60
-                  : seen || held
+                  : seen || held || guess
                     ? app.control.lateAt(run, i)
                     : 0,
                 est = t + (quiet && !app.control.leftBehind(run, i) ? Math.max(delay, app.delayOf(run)) : delay);
@@ -95,6 +97,7 @@ export function comingTo(app: App, code: string, on: string): Row[] {
                       way,
                       route: end ? '' : by(run, i),
                       seen,
+                      guess,
                       delay,
                       end,
                       held,

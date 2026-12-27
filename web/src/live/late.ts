@@ -5,6 +5,9 @@ import { iconSvg } from '../map/shapes.ts';
 import { VERY } from '../map/trains.ts';
 import { icon } from '../ui/icons.ts';
 import { basis, type App } from '../core/app.ts';
+import { noticePanel } from './noticepanel.ts';
+import { headline } from './notices.ts';
+import { MANY } from './wake.ts';
 import type { Active, Run } from '../core/data.ts';
 
 /** Minutes from which a train is marked; from VERY on the mark is filled. */
@@ -90,14 +93,15 @@ export function latePanel(
   mark: ReturnType<typeof lateMark>,
   focus: (on: boolean) => void,
 ) {
-  const sum = h('p.late-sum'),
+  const why = h('div.late-why'),
+    sum = h('p.late-sum'),
     list = h('div.late-list');
   let sig = '';
   const tick = () => {
     const on = app.control.active(),
       all = on ? trains().map((a) => ({ run: a.run, m: lateBy(app, a.run) })) : [],
       late = all.filter((x) => x.m).sort((a, b) => b.m - a.m || +a.run.train.no - +b.run.train.no),
-      s = `${on}${all.length}${app.liveState?.at}${late.map((x) => x.run.train.no + x.m).join()}`;
+      s = `${on}${all.length}${app.liveState?.at}${app.control.notices?.got}${late.map((x) => x.run.train.no + x.m).join()}`;
     if (s === sig) return;
     sig = s;
     const very = late.filter((x) => x.m >= VERY).length;
@@ -108,6 +112,23 @@ export function latePanel(
             basis('official'),
           ]
         : [app.clock.live ? '目前沒有誤點資料，列車依時刻表推測。' : '把時間軸拉回現在，才看得到實際誤點。']),
+    );
+    why.replaceChildren(
+      ...(on ? app.control.current() : []).flatMap((e) => {
+        const n = app.control.wake.of(e).length;
+        return n >= MANY
+          ? [
+              h(
+                'p',
+                {},
+                `其中 ${n} 班和這件事有關：`,
+                h('button.link', { type: 'button', onclick: () => noticePanel(app, e.id) }, headline(app, e)),
+                `${e.impact === 'restored' ? '（已恢復）' : ''} `,
+                basis('estimate'),
+              ),
+            ]
+          : [];
+      }),
     );
     list.replaceChildren(
       ...late.map(({ run, m }) => {
@@ -141,6 +162,7 @@ export function latePanel(
       'div.tardy',
       {},
       sum,
+      why,
       list,
       h('label.switch', {}, box, '在地圖上標出誤點分鐘'),
       h(

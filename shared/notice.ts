@@ -1,6 +1,7 @@
 // TRA's notices, news and closed lines from its own pages and from TDX, turned into one form the page can show and use.
 import { URLS } from './config.ts';
 import {
+  beganOf,
   causeOf,
   closedTrack,
   datedOff,
@@ -50,6 +51,7 @@ export interface Alert {
   /** The end time is TDX's "until further notice" stand-in (23:59:59), not a promise. */ openEnd: boolean;
   /** When the trouble began if the text says so ("自23:03起"); TDX's StartTime is when the notice took effect, which can be later. */ since:
     number | null;
+  /** When it happened, if the words give day and time. */ began?: number;
   /** When the text expects the line back ("預計01:30恢復通車"), if it says. */ expect: number | null;
   /** Buses replace trains somewhere ("公路接駁"). */ bridge: boolean;
   /** The track out of use while the other takes both directions, if the words say which: 東正線 is the one of 逆行 (odd numbers), 西正線 that of 順行. */ closed:
@@ -281,6 +283,7 @@ export function readNews(list: NewsItem[], now = Date.now()): Alert[] {
           .replace(/^[今昨]日\s*(?=\d{1,4}\s*次)/, '')
           .replace(/^(?:國營)?(?:臺|台)鐵(?:公司)?(?=\S)/, ''),
         read = readNotice(all, []),
+        began = beganOf(text),
         start = broad
           ? null
           : (sinceOf(impact === said ? full : all, at) ??
@@ -317,6 +320,7 @@ export function readNews(list: NewsItem[], now = Date.now()): Alert[] {
           cause: causeOf(full).length ? causeOf(full) : causeOf(text),
           news: true,
           from: 'news',
+          ...(began !== null && began <= at ? { began } : {}),
           ...(a.gone ? { gone: a.gone * 1000 } : {}),
         },
       ];
