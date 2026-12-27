@@ -274,6 +274,19 @@ export async function desktop(p, ok) {
   await p.press('外觀');
   await p.press('深色', '.look');
   ok('深色', await p.until(() => document.documentElement.dataset.theme === 'dark', 2000));
+  // the map's own style is white: the credits must stay readable
+  const contrast = await p.ev(() => {
+    const light = (c) => {
+        const [r, g, b] = c
+          .match(/[\d.]+/g)
+          .map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      },
+      box = getComputedStyle(document.querySelector('.maplibregl-ctrl-attrib')),
+      [a, b] = [light(box.color), light(box.backgroundColor)].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+  });
+  ok('深色時資料來源看得清楚', contrast >= 4.5, contrast.toFixed(1));
   await sleep(500);
   await p.shot('dark');
   await p.press('省電', '.look');

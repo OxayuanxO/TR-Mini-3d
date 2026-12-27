@@ -193,6 +193,11 @@ export function causeOf(text: string): { no: string; what: string }[] {
   return [...out].map(([no, w]) => ({ no, what: w }));
 }
 
+const LIST = String.raw`(?<list>(?:(?<!\d)\d{1,4}(?!\d)\s*次?\s*[、及和與,，]?\s*)+)`,
+  ENDS = String.raw`(?<from>[一-鿿]{2,8})\s*[=＝～~-]\s*(?<to>[一-鿿]{2,5}?)\s*`,
+  ENDS_THEN_TRAINS = new RegExp(`${ENDS}間?\\s*${LIST}`, 'g'),
+  TRAINS_THEN_ENDS = new RegExp(`${LIST}${ENDS}間`, 'g');
+
 export interface Off {
   no: string;
   /** The day it is of, "20261227". */ date: string;
@@ -200,39 +205,41 @@ export interface Off {
   to: string;
 }
 /**
- * Trains taken off for a day that the words name: "明(27)日新營=潮州間3117次(新營05時02分開)、…及高雄=嘉義間3118次(…)停駛". Such a sentence comes in the news
- * the evening before, when no board shows it yet. Only one that gives a single day, and both ends for every train, is read; whether those are the ends of
- * the whole run is for the timetable to say.
+ * Trains taken off for a day that the words name: "明(27)日新營=潮州間3117次(新營05時02分開)、…及高雄=嘉義間3118次(…)停駛", or with the train first: "3168次潮州=嘉義間(…)停駛".
+ * Such a sentence comes in the news before or without the boards. Only one that gives a single day, and both ends for every train, is read; a further
+ * item of the same list need not say the day again. Whether those are the ends of the whole run is for the timetable to say.
  */
 export function datedOff(text: string, ref: number | null): Off[] {
   if (ref === null) return [];
-  return text.split(/[。；\n]/).flatMap((s) => {
-    if (!/停駛\s*$/.test(s) || /預[計估定]|可能|視|除|改|折返|截短|延後|恢復/.test(s.replace(/恢復通車前/, '')))
-      return [];
-    const days = uniq(
-      [...s.matchAll(/[(（]\s*(?:\d{1,2}[/月])?(\d{1,2})\s*日?\s*[)）]\s*日?|\d{1,2}[/月](\d{1,2})\s*日?/g)].map(
-        (m) => m[1] ?? m[2],
-      ),
-    );
-    if (days.length !== 1) return [];
-    const day = Array.from({ length: 8 }, (_, i) => new Date(ref + 288e5 + (i - 1) * 864e5)).find(
-      (d) => d.getUTCDate() === +days[0],
-    );
-    if (!day) return [];
-    const date = day.toISOString().slice(0, 10).replace(/-/g, ''),
-      out = [
-        ...s.matchAll(
-          /([一-鿿]{2,8})\s*[=＝～~-]\s*([一-鿿]{2,5}?)\s*間?\s*((?:\d{1,4}\s*次?\s*(?:[(（][^)）]*[)）])?\s*[、及和與,，]?\s*)+)/g,
+  let day = ''; // of the sentence just read, for the next
+  return text
+    .split(/[。；\n]/)
+    .filter((s) => s.trim())
+    .flatMap((s) => {
+      const before = day,
+        days = uniq(
+          [...s.matchAll(/[(（]\s*(?:\d{1,2}[/月])?(\d{1,2})\s*日?\s*[)）]\s*日?|\d{1,2}[/月](\d{1,2})\s*日?/g)].map(
+            (m) => m[1] ?? m[2],
+          ),
+        );
+      day = '';
+      if (!/停駛\s*$/.test(s) || /預[計估定]|可能|視|除|改|折返|截短|延後|恢復/.test(s.replace(/恢復通車前/, '')))
+        return [];
+      if (days.length > 1 || (!days.length && (!before || /[今昨明後翌次]日|每日|即日/.test(s)))) return [];
+      const at = Array.from({ length: 8 }, (_, i) => new Date(ref + 288e5 + (i - 1) * 864e5)).find(
+          (d) => d.getUTCDate() === +days[0],
         ),
-      ].flatMap(([, from, to, list]) =>
-        [...list.replace(/[(（][^)）]*[)）]/g, ' ').matchAll(/\d{1,4}/g)].map(([no]) => ({
-          no: String(+no),
-          date,
-          from,
-          to,
-        })),
-      ),
-      named = uniq([...s.replace(/[(（][^)）]*[)）]/g, ' ').matchAll(/(\d{1,4})\s*次/g)].map((m) => String(+m[1])));
-    return named.every((no) => out.some((x) => x.no === no)) ? out : [];
-  });
+        date = days.length ? at?.toISOString().slice(0, 10).replace(/-/g, '') : before;
+      if (!date) return [];
+      const bare = s.replace(/[(（][^)）]*[)）]/g, ' '),
+        named = uniq([...bare.matchAll(/(\d{1,4})\s*次/g)].map((m) => String(+m[1]))),
+        // the train first and then from where to where, or the other way round
+        ahead = bare.search(/\d\s*次/) < bare.search(/[=＝～~-]/),
+        out = [...bare.matchAll(ahead ? TRAINS_THEN_ENDS : ENDS_THEN_TRAINS)].flatMap(({ groups: g }) =>
+          [...g!.list.matchAll(/\d+/g)].map(([no]) => ({ no: String(+no), date, from: g!.from, to: g!.to })),
+        );
+      if (!out.length || !named.every((no) => out.some((x) => x.no === no))) return [];
+      day = date;
+      return out;
+    });
 }

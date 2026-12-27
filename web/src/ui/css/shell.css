@@ -195,8 +195,8 @@
   white-space: nowrap;
 }
 
-/* where the map comes from */
-.maplibregl-ctrl-attrib {
+/* where the map comes from; the class twice, to win over the map's own white */
+.maplibregl-ctrl-attrib.maplibregl-ctrl-attrib {
   font-size: var(--t12);
   background: var(--sheet);
   max-width: calc(100vw - var(--rail) - 24px);
