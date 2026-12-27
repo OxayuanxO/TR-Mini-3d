@@ -90,6 +90,15 @@ const chrome = () =>
     'chromium-browser',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   ].find((x) => (x.startsWith('/') ? existsSync(x) : spawnSync('which', [x]).status === 0));
+/** The browsers of this run. One that is broken off (Ctrl+C, a time limit) must not leave them running: two of them kept a computer busy for an hour. */
+const running = new Map();
+process.on('exit', () => {
+  for (const [child, profile] of running) {
+    child.kill('SIGKILL');
+    rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 });
+  }
+});
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1));
 /** A browser with a folder of its own: where it listens, and how to end it. null when it does not come up. */
 async function start(bin, size) {
   const profile = mkdtempSync(join(tmpdir(), 'tra-check-')),
@@ -111,8 +120,10 @@ async function start(bin, size) {
       ],
       { stdio: 'ignore' },
     );
+  running.set(child, profile);
   const close = async () => {
     child.kill('SIGKILL');
+    running.delete(child);
     await sleep(200);
     rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
   };
