@@ -79,7 +79,7 @@ npm start
 1. 把專案推上 GitHub，在 Settings → Actions → General → Workflow permissions 選「Read and write permissions」。
 2. 在 Cloudflare 以「[Edit Cloudflare Workers](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)」範本建立 API 權杖，只限自己的帳號。
 3. 在 GitHub 的 Settings → Secrets and variables → Actions 加入 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`。
-4. 第一次部署後，在 Cloudflare 的 Workers → `tra-mini-3d` → Settings → Variables and Secrets 加入 `TDX_CLIENT_ID` 與 `TDX_CLIENT_SECRET`。有備用金鑰就再加 `TDX_CLIENT_ID_2` 與 `TDX_CLIENT_SECRET_2`。不填也能用，只是沒有即時誤點。
+4. 在同一個地方加入 `TDX_CLIENT_ID` 與 `TDX_CLIENT_SECRET`，部署時會自動送進 Cloudflare 的 Worker Secrets。有備用金鑰就再加 `TDX_CLIENT_ID_2` 與 `TDX_CLIENT_SECRET_2`。不填也能用，只是沒有即時誤點。
 
 之後推送到 `main` 會先跑全部檢查再部署，其他分支部署到預覽站。每天台灣時間約 04:20 自動更新時刻表並部署，失敗時 13:10 再跑一次；票價每 7 天重抓。新資料沒通過檢查就不發布；部署後網站不完整就自動退回上一版。兩次都失敗才開一個 issue 通知，恢復後自動關閉。
 

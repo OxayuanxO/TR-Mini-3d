@@ -1,7 +1,8 @@
 // Puts web/dist and the service on Cloudflare, looks at what is up then, and goes back to the version before if something is wrong.
 // node tools/deploy.ts production|preview    needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, or a login of wrangler
+// Keys of TDX in the surroundings go up with it as secrets of the Worker; without them, those already there stay.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { settle } from './check-site.ts';
@@ -46,6 +47,21 @@ const current = (): string | null => {
     return null;
   }
 };
+/** The keys of TDX for wrangler, in a file only this user can read that is gone at the end. JSON: in the other format a "$" would mean something. */
+const keys = (): string[] => {
+  const given = [
+    'TDX_CLIENT_ID',
+    'TDX_CLIENT_SECRET',
+    'TDX_CLIENT_ID_2',
+    'TDX_CLIENT_SECRET_2',
+    'TDX_POINTS_2',
+  ].flatMap((k) => (process.env[k]?.trim() ? [[k, process.env[k].trim()]] : []));
+  if (!given.length) return [];
+  const file = join(tmp, 'keys.json');
+  writeFileSync(file, JSON.stringify(Object.fromEntries(given)), { mode: 0o600 });
+  console.log(`with ${given.map(([k]) => k).join(', ')}`);
+  return ['--secrets-file', file];
+};
 const address = (): string => {
   if (!existsSync(report)) return '';
   const last = readFileSync(report, 'utf8')
@@ -60,7 +76,7 @@ try {
   execFileSync(process.execPath, [`${root}tools/check-build.ts`, dist], { stdio: 'inherit' });
   const before = current(),
     message = (process.env.GITHUB_SHA ?? '').slice(0, 7) || 'by hand';
-  if (!wrangler(['deploy', '--message', message]).ok)
+  if (!wrangler(['deploy', '--message', message, ...keys()]).ok)
     throw new Error('the deployment did not go through: the version before stays up');
   const site = address();
   if (!site) throw new Error('deployed, but wrangler names no address to look at');

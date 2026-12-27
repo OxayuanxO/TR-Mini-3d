@@ -28,7 +28,7 @@
 |---|---|
 | 每日更新或部署失敗 | 60 天內處理就好。臺鐵一次公布約 60 天的時刻表，這段時間網站的班次仍然正確（只少了臨時加開、停駛與改點）。超過 60 天會借用最後一週同一個星期幾的班次，並用紅字註明 |
 | 每日檢查發現差異 | 可以不處理。臺鐵改點後推估的準確度變了 |
-| TDX 金鑰需要處理 | 到 Cloudflare 的 Worker Secrets 更換金鑰。沒換以前用備用金鑰，或依時刻表推測 |
+| TDX 金鑰需要處理 | 到 GitHub Secrets 更換金鑰，下次部署（最慢隔天）生效。沒換以前用備用金鑰，或依時刻表推測 |
 
 **完全不管會怎樣**：網站會一直開得起來。先壞的是「時刻表是不是最新」，不是網站本身。
 
@@ -46,9 +46,9 @@
 | 位置 | 名稱 |
 |---|---|
 | GitHub Secrets | `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` |
-| Cloudflare Worker Secrets | `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`；備用（可不填）`TDX_CLIENT_ID_2`、`TDX_CLIENT_SECRET_2`、`TDX_POINTS_2` |
+| GitHub Secrets，部署時自動送進 Cloudflare 的 Worker Secrets | `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`；備用（可不填）`TDX_CLIENT_ID_2`、`TDX_CLIENT_SECRET_2`、`TDX_POINTS_2` |
 
-正式站與預覽站的 Worker Secrets 分開填。`/api/health` 看得到用哪一把金鑰、用了幾點、每個來源最後成功的時間，不會顯示金鑰本身。
+金鑰只在 GitHub 管理，正式站與預覽站用同一份；從 GitHub 刪掉不會刪除 Cloudflare 上已有的，要停用就到 Cloudflare 刪，或在 TDX 停用該金鑰。`/api/health` 看得到用哪一把金鑰、用了幾點、每個來源最後成功的時間，不會顯示金鑰本身。
 
 ## 三、哪些資料會自己更新
 

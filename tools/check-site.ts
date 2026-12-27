@@ -23,10 +23,10 @@ export function careOf(key: Health['key'] | undefined): string {
   if (!key) return '';
   const has = Object.keys(key).filter((k) => k !== 'using');
   if (!has.length)
-    return '還沒有填 TDX 金鑰，網站依時刻表推測。請在 Cloudflare 的 Worker Secrets 填入 TDX_CLIENT_ID 與 TDX_CLIENT_SECRET。';
+    return '還沒有填 TDX 金鑰，網站依時刻表推測。請在 GitHub 的 Secrets 填入 TDX_CLIENT_ID 與 TDX_CLIENT_SECRET，下次部署就會生效。';
   // points used up come back by themselves with the next month
   if (key.main?.why !== 'auth') return '';
-  return `TDX 不接受主要的金鑰，目前${key.using === 'none' ? '沒有即時誤點，網站依時刻表推測' : '改用備用金鑰'}。請在 Cloudflare 的 Worker Secrets 更換 TDX_CLIENT_ID 與 TDX_CLIENT_SECRET。`;
+  return `TDX 不接受主要的金鑰，目前${key.using === 'none' ? '沒有即時誤點，網站依時刻表推測' : '改用備用金鑰'}。請在 GitHub 的 Secrets 更換 TDX_CLIENT_ID 與 TDX_CLIENT_SECRET，下次部署就會生效。`;
 }
 /** Looks at everything a visitor needs. `build`: the folder it was made from, or the text of version.json it must answer with. */
 export async function look(site: string, build: { dir: string } | { version: string } | null): Promise<Report> {

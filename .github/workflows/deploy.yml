@@ -56,4 +56,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # these go on to the Worker, which asks TDX; those left empty here stay as they are there
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+          TDX_CLIENT_ID_2: ${{ secrets.TDX_CLIENT_ID_2 }}
+          TDX_CLIENT_SECRET_2: ${{ secrets.TDX_CLIENT_SECRET_2 }}
+          TDX_POINTS_2: ${{ secrets.TDX_POINTS_2 }}
         run: node tools/deploy.ts '${{ inputs.where }}'

@@ -33,12 +33,12 @@ const make = (dir: string, version: string) => {
 const fake = join(tmp, 'wrangler.mjs');
 writeFileSync(
   fake,
-  `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+  `import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 const [cmd, a] = process.argv.slice(2), file = process.env.FAKE, s = JSON.parse(readFileSync(file, 'utf8'));
 s.asked.push(process.argv.slice(2).join(' '));
 let code = 0;
 if (cmd === 'deployments') s.up ? console.log(JSON.stringify({ versions: [{ version_id: s.up, percentage: 100 }] })) : (code = 1);
-else if (cmd === 'deploy') { if (s.refuse) code = 1; else { s.up = 'new'; s.since = Date.now(); appendFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, JSON.stringify({ type: 'deploy', targets: [s.url] }) + '\\n'); } }
+else if (cmd === 'deploy') { const f = process.argv.indexOf('--secrets-file'); if (f > 0) { s.file = process.argv[f + 1]; s.mode = statSync(s.file).mode & 0o777; s.secrets = JSON.parse(readFileSync(s.file, 'utf8')); } if (s.refuse) code = 1; else { s.up = 'new'; s.since = Date.now(); appendFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, JSON.stringify({ type: 'deploy', targets: [s.url] }) + '\\n'); } }
 else if (cmd === 'rollback') s.up = a;
 writeFileSync(file, JSON.stringify(s));
 process.exitCode = code;`,
@@ -50,6 +50,7 @@ interface Case {
   /** wrangler itself fails. */ refuse?: true;
   /** What is wrong with the new version. */ broken?: 'api' | 'file' | 'stale' | 'slow';
   key?: object;
+  /** Keys of TDX given to the program. */ given?: Record<string, string>;
   spoil?: (dist: string) => void;
   /** Exit code, what is up afterwards, and what is said. */
   code: number;
@@ -96,6 +97,14 @@ const cases: Case[] = [
     then: 'new',
     says: /is up and whole$/m,
   },
+  {
+    name: 'keys go up with it, and nowhere else',
+    up: 'old',
+    given: { TDX_CLIENT_ID: 'made-up-id', TDX_CLIENT_SECRET: 'made-up-$ecret "x"', TDX_CLIENT_ID_2: ' ' },
+    code: 0,
+    then: 'new',
+    says: /^with TDX_CLIENT_ID, TDX_CLIENT_SECRET$/m,
+  },
 ];
 const one = async (c: Case, i: number) => {
   const dir = join(tmp, String(i)),
@@ -131,6 +140,9 @@ const one = async (c: Case, i: number) => {
       FAKE: state,
       PATIENCE: '2',
       GITHUB_OUTPUT: out,
+      ...Object.fromEntries(['ID', 'SECRET', 'ID_2', 'SECRET_2'].map((k) => [`TDX_CLIENT_${k}`, ''])),
+      TDX_POINTS_2: '',
+      ...c.given,
     },
   });
   let said = '';
@@ -152,6 +164,16 @@ const one = async (c: Case, i: number) => {
     c.then === 'old' && !!c.broken,
     `${c.name}: told to the workflow`,
   );
+  const given = Object.entries(c.given ?? {}).filter(([, v]) => v.trim());
+  assert.deepEqual(s.secrets, given.length ? Object.fromEntries(given) : undefined, `${c.name}: the keys`);
+  if (given.length) {
+    assert.equal(s.mode, 0o600, `${c.name}: only this user can read them`);
+    assert(!existsSync(s.file), `${c.name}: the file is gone`);
+    assert(
+      !given.some(([, v]) => (said + readFileSync(out, 'utf8') + s.asked.join()).includes(v)),
+      `${c.name}: not said`,
+    );
+  }
   assert(
     s.asked.every((x: string) => x.endsWith('--env ')),
     `${c.name}: the right one of the two sites`,

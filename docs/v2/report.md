@@ -95,11 +95,11 @@ v1 的 84 項功能全部保留，逐項的去處與確認方式在 [features.md
 |---|---|---|
 | GitHub → Settings → Secrets and variables → Actions | `CLOUDFLARE_API_TOKEN` | 在 Cloudflare 用「[Edit Cloudflare Workers](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)」建立，只限你的帳號 |
 | 同上 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 帳號代碼 |
-| Cloudflare → Workers → `tra-mini-3d` → Settings → Variables and Secrets | `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET` | 不填也能用，只是沒有即時誤點 |
+| 同上 | `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET` | 部署時自動送進 Cloudflare。不填也能用，只是沒有即時誤點 |
 | 同上（可不填） | `TDX_CLIENT_ID_2`、`TDX_CLIENT_SECRET_2` | 備用金鑰 |
 | 同上（可不填） | `TDX_POINTS_2` | 備用金鑰屬於另一個 TDX 帳號時，填每月分給本站的點數 |
 
-預覽站 `tra-mini-3d-preview` 的 Secrets 要另外填；不填就會看到沒有即時資料時的樣子。
+預覽站與正式站共用這些設定，不用到 Cloudflare 另外填。兩站共用同一把 TDX 金鑰時，每月 3 點也是共用的。
 
 ## 請在真實瀏覽器確認
 

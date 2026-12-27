@@ -92,8 +92,8 @@
 | 什麼時候 | 做什麼 |
 |---|---|
 | 第 3 步開始前 | 建立 Cloudflare 權杖，填入 GitHub Secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` |
-| 第 6 步之前 | 在 Cloudflare 填入 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET` |
-| 隨時，可不做 | 在 Cloudflare 填入備用金鑰 `TDX_CLIENT_ID_2`、`TDX_CLIENT_SECRET_2` |
+| 第 6 步之前 | 在 GitHub Secrets 填入 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`（2026-12-27 已填） |
+| 隨時，可不做 | 在 GitHub Secrets 填入備用金鑰 `TDX_CLIENT_ID_2`、`TDX_CLIENT_SECRET_2` |
 | 第 6 步 | 用 iPhone 13 玩 10 分鐘看看會不會燙 |
 | 第 7 步 | 看過預覽站，同意切換 |
 

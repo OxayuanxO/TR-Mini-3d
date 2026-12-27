@@ -122,7 +122,7 @@ TDX 即時資料 ←只有一個來源在問── LiveHub（Durable Object）�
 
 ### 5. 備用金鑰
 
-後端可以多放一把備用金鑰，不填也能正常運作。填在 Cloudflare 的 Worker Secrets，與主要金鑰同一個地方。不做網頁版的填寫頁面，因為那等於在公開網站上多一個可以碰到金鑰的入口。
+後端可以多放一把備用金鑰，不填也能正常運作。填在 GitHub Secrets，與主要金鑰同一個地方，部署時送進 Cloudflare 的 Worker Secrets。不做網頁版的填寫頁面，因為那等於在公開網站上多一個可以碰到金鑰的入口。
 
 | 主要金鑰發生什麼 | 怎麼做 |
 |---|---|
@@ -248,7 +248,7 @@ Cloudflare 權杖在待辦第 3 步開始前需要，TDX 金鑰在第 6 步之�
 |---|---|---|
 | GitHub Secrets | `CLOUDFLARE_API_TOKEN` | 用「[Edit Cloudflare Workers](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)」範本建立，只限這個帳號 |
 | GitHub Secrets | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 帳號代碼 |
-| Worker Secrets | `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET` | 在 Cloudflare 頁面或以 `wrangler secret put` 輸入 |
+| Worker Secrets | `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET` | 填在 GitHub Secrets，部署時由 `tools/deploy.ts` 送上，不出現在紀錄裡 |
 | Worker Secrets（可不填） | `TDX_CLIENT_ID_2`、`TDX_CLIENT_SECRET_2` | 備用金鑰，之後隨時可以補填 |
 | Worker Secrets（可不填） | `TDX_POINTS_2` | 備用金鑰屬於另一個帳號時，填該帳號分給本站的每月點數；同帳號就不填 |
 | 設定檔 | `points`（分給本站的每月點數） | 免費填 3；同一帳號還有別的用途就填少一點；升級後填購買的點數 |
