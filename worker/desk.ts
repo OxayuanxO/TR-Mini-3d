@@ -2,7 +2,7 @@
 // question; what is old is given at once and replaced behind their backs. Knows nothing of Cloudflare, so that it can be tested by itself.
 import { HUB, URLS } from '../shared/config.ts';
 import { toRows, VERSION, type Answer, type Hint, type Mode, type Page, type State } from '../shared/live.ts';
-import type { LineItem } from '../shared/notice.ts';
+import { time, type LineItem } from '../shared/notice.ts';
 import { dayNow, type Board } from '../shared/tdx.ts';
 import { ahead, daysLeft, pace, seen, type Pace, type Watched } from './budget.ts';
 import { Keys, TdxTrouble, type Outside, type Secrets, type Shelf } from './keys.ts';
@@ -122,7 +122,14 @@ export class Desk {
         known = new Set(was?.map(id));
       put(
         n,
-        ask.keepGone(was ?? [], list, id, (x) => x.place, s),
+        ask.keepGone(
+          was ?? [],
+          list,
+          id,
+          (x) => x.place,
+          s,
+          (x) => x.at,
+        ),
       );
       // something new: TDX has the codes of the stations, and soon this notice as well
       if (list.some((x) => !known.has(id(x)))) this.shelf.put('health-alerts', { ...this.health('alerts'), at: 0 });
@@ -137,7 +144,14 @@ export class Desk {
         ).replace('[]', '');
       put(
         n,
-        ask.keepGone(this.value(n) ?? [], await ask.alerts(this.keys), (a) => String(a.AlertID), sections, s),
+        ask.keepGone(
+          this.value(n) ?? [],
+          await ask.alerts(this.keys),
+          (a) => String(a.AlertID),
+          sections,
+          s,
+          (a) => (time(a.PublishTime) ?? NaN) / 1000 || null,
+        ),
       );
     } else if (n === 'highSpeed') put(n, await ask.highSpeed(this.keys));
     else put(n, await ask.weather(this.out, now));

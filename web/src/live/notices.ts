@@ -4,6 +4,7 @@ import { h } from '../core/dom.ts';
 import type { App } from '../core/app.ts';
 import { dateOf } from '../core/clock.ts';
 import type { Alert } from '../../../shared/notice.ts';
+import type { Event } from './merge.ts';
 import type { Jam } from './told.ts';
 import type { Stall } from './watch.ts';
 
@@ -13,9 +14,9 @@ export const clock = (ms: number | null | undefined) => {
   return `${+d.slice(5, 7)}/${+d.slice(8, 10)} ${d.slice(11, 16)}`;
 };
 /** The one word that says how bad it is; also used for the bar's colour. */
-export function severity(a: Alert, now = nowMs()): { word: string; tone: 'stop' | 'heavy' | 'mid' | 'light' } {
+export function severity(a: Alert | Event, now = nowMs()): { word: string; tone: 'stop' | 'heavy' | 'mid' | 'light' } {
   if (a.start !== null && a.start > now) return { word: '預告', tone: 'light' };
-  if (a.gone) return { word: '公告撤下', tone: 'mid' };
+  if (a.gone && (a.impact !== 'restored' || ('passed' in a && a.passed))) return { word: '公告撤下', tone: 'mid' };
   if (a.status === 0) return { word: '營運停止', tone: 'stop' };
   if (a.impact === 'blocked') return { word: '路線中斷', tone: 'stop' };
   if (a.cancelled.length) return { word: '停駛', tone: 'stop' };
@@ -56,7 +57,8 @@ export function headline(app: App, a: Alert) {
           .filter((x) => x.alert.id === a.id && x.stations.length < 30)
           .map((x) => `${app.name(x.stations[0])}–${app.name(x.stations.at(-1)!)}`)
   ).join('、');
-  return where && !a.title.includes(where.split('–')[0]) ? `${a.title}：${where}` : a.title;
+  // TRA's page of lines gives the place, and the title has it already
+  return where && !a.place && !a.title.includes(where.split('–')[0]) ? `${a.title}：${where}` : a.title;
 }
 /** Standing still is what the board says of a train it keeps reporting; of a silent one it only says nothing. */
 export const lost = (g: Stall) => g.runs.every((r) => r.silent);

@@ -21,6 +21,7 @@ export interface Said {
 }
 export interface Event extends Alert {
   /** The sources, the newest first. */ said: Said[];
+  /** Its notice was taken down without a word, and trains have been running through since: that it is over is what the board shows, TRA has not said so. */ passed?: boolean;
 }
 const from = (a: Alert): Origin => a.from ?? (a.news ? 'news' : 'tdx'),
   told = (a: Alert) => Math.max(a.updated ?? 0, a.published ?? 0),
@@ -87,6 +88,7 @@ export function merge(list: Alert[], where: (a: Alert) => string[][], ids: Map<s
       bridge: speak.some((a) => a.bridge),
       news: g.every((a) => a.news),
       ...(({ began }) => (began ? { began } : {}))(g.find((a) => a.began) ?? base),
+      ...(g.some((a) => a.first) ? { first: Math.min(...g.flatMap((a) => a.first ?? [])) } : {}),
       ...(dropped ? { gone: Math.max(...notices.map((a) => a.gone!)) } : {}),
       said: [...g]
         .sort((a, b) => told(b) - told(a))

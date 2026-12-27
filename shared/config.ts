@@ -113,6 +113,8 @@ export const HUB = {
   train: { keep: 3 * MIN, aMinute: 10, atOnce: 3, again: 15 * MIN },
   /** A notice that is no longer listed is kept this long, marked as such: gone is not the same as over. */
   gone: 3 * 60 * MIN,
+  /** What is over is remembered this long, however its notice ended: trains may be late from it for the rest of the day. The page shows it only while they are. */
+  after: 12 * 60 * MIN,
   /** Trouble: a notice younger than this, `near` trains `late` minutes behind within `km`, or this share of all trains `some` minutes behind. */
   trouble: { notice: 120 * MIN, near: 3, late: 15, km: 15, share: 0.2, some: 5, least: 20, heard: 25 * MIN },
   /** Calm again after this many boards without a sign of it, and no sooner than this. */

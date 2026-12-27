@@ -106,22 +106,32 @@ export const weather = async (out: Outside, now: number): Promise<Hint[]> =>
 
 /**
  * What was listed before and is not any more stays for a while, marked: on 2026-12-26 TDX dropped the notice of a derailment when another train
- * broke down elsewhere, with one track still closed. A newer notice about the same place takes its place.
+ * broke down elsewhere, with one track still closed. A newer notice about the same place takes its place, and keeps the time of the first one.
  */
-export function keepGone<T extends { gone?: number }>(
+export function keepGone<T extends { gone?: number; first?: number }>(
   was: T[],
   now: T[],
   id: (x: T) => string,
   place: (x: T) => string,
   s: number,
+  at: (x: T) => number | null,
 ): T[] {
   const ids = new Set(now.map(id)),
-    places = new Set(now.map(place).filter(Boolean));
+    places = new Set(now.map(place).filter(Boolean)),
+    // the notice of an hour ago on this place, not that of another trouble there in the morning
+    first = (x: T) => {
+      const old = was.filter((o) => id(o) === id(x) || (!o.gone && place(x) && place(o) === place(x))),
+        all = [x, ...old].flatMap((o) => o.first ?? at(o) ?? []);
+      return all.length ? Math.min(...all) : undefined;
+    };
   return [
-    ...now,
+    ...now.map((x) => {
+      const t = first(x);
+      return t !== undefined && t < (at(x) ?? 0) ? { ...x, first: t } : x;
+    }),
     ...was
       .filter((x) => !ids.has(id(x)) && !places.has(place(x)))
       .map((x) => ({ ...x, gone: x.gone ?? Math.round(s) }))
-      .filter((x) => s - x.gone < HUB.gone / 1000),
+      .filter((x) => s - x.gone < HUB.after / 1000),
   ];
 }

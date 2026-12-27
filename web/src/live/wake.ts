@@ -30,7 +30,9 @@ export class Wake {
     return (
       e.began ??
       Math.min(
-        ...[over ? null : e.since, e.start, e.published, ...e.said.map((s) => s.at || null)].filter((x) => x !== null),
+        ...[over ? null : e.since, e.start, e.published, e.first ?? null, ...e.said.map((s) => s.at || null)].filter(
+          (x) => x !== null,
+        ),
         nowMs(),
       )
     );
@@ -44,7 +46,7 @@ export class Wake {
       this.at = s.at;
       this.memo.clear();
     }
-    const key = `${e.id}|${e.impact}|${e.updated}|${e.said.length}`,
+    const key = `${e.id}|${e.impact}|${e.gone ?? ''}|${e.updated}|${e.said.length}`,
       had = this.memo.get(key);
     if (had) return had;
     const today = dateOf(nowMs()),
@@ -82,8 +84,10 @@ export class Wake {
           const cut = c.cutAt(r);
           if (cut >= 0 && cut <= i0) return false; // it never got there
           if (seen >= 0 && seen < i0) return false;
-          const at = msOf(r.date, calls[i0].arr + late);
-          return at >= from && at <= Math.min(to, nowMs());
+          // there at any time while it lasted: on a long stretch a train may have been well inside when it began
+          return (
+            msOf(r.date, calls[i1].arr + late) >= from && msOf(r.date, calls[i0].arr + late) <= Math.min(to, nowMs())
+          );
         });
       };
     const find = (r: Run, deep = 0): Run | null => {

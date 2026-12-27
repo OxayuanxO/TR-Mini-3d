@@ -211,11 +211,15 @@ const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
   const now = readLines(a.lines.list, w.now).filter((x) => x.place === '新營-林鳳營');
   assert.equal(now.length, 1);
   assert.equal(now[0].impact, 'restored');
-  // and after three hours a vanished one is forgotten
+  assert.equal(now[0].first, at('2026-12-26T15:44:00'), 'and keeps the time of the first');
+  // a vanished one is remembered for the trains still late from it, and for half a day at most
   w.reply.lines = () => [200, NO_LINES];
   await w.watch(5);
   assert.ok((await w.ask()).lines.list.every((x) => x.gone));
-  w.now += 3.2 * 3600e3;
+  w.now += 6 * 3600e3;
+  await w.watch(5);
+  assert.ok((await w.ask()).lines.list.length > 0);
+  w.now += 6.2 * 3600e3;
   await w.watch(5);
   assert.equal((await w.ask()).lines.list.length, 0);
 }

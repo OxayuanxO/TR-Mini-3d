@@ -35,7 +35,7 @@ export function noticeBar(app: App) {
             .filter(wakes)
             .map((a): [Node, string, string] => [
               h('span.sev.heavy', {}, '仍有誤點'),
-              `還有 ${wakes(a)} 班車晚點，${headline(app, a)}已恢復`,
+              `還有 ${wakes(a)} 班車晚點，${headline(app, a)}${a.passed ? '的公告已撤下' : '已恢復'}`,
               a.id,
             ]),
           ...jams.map((j): [Node, string, string] => [h('span.sev.heavy', {}, '大誤點'), jamTitle(app, j), 'jams']),
@@ -75,7 +75,9 @@ export function noticeBar(app: App) {
         jams = app.control.jams(),
         stalls = loose(app);
       const s =
-        list.map((a) => `${a.id}${a.updated}${a.impact}${a.gone ?? ''}${a.said.length}/${wakes(a)}`).join() +
+        list
+          .map((a) => `${a.id}${a.updated}${a.impact}${a.gone ?? ''}${a.passed ?? ''}${a.said.length}/${wakes(a)}`)
+          .join() +
         n +
         jams.map((j) => jamTitle(app, j)).join() +
         stalls.map((g) => g.where.join() + g.runs.length + lost(g)).join() +
@@ -109,7 +111,11 @@ export function noticeBar(app: App) {
         for (const a of list) {
           const was = closed.get(a.id)?.impact;
           if (was && was !== a.impact && (a.impact === 'restored' || (a.impact === 'single' && was === 'blocked')))
-            app.toast(`臺鐵公告：${headline(app, a)} ${a.impact === 'restored' ? '已恢復' : '改為單線行車'}`);
+            app.toast(
+              a.passed
+                ? `「${headline(app, a)}」的公告已撤下，列車恢復通過`
+                : `臺鐵公告：${headline(app, a)} ${a.impact === 'restored' ? '已恢復' : '改為單線行車'}`,
+            );
         }
         const now = new Map(
           list

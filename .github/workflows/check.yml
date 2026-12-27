@@ -71,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         # about as long as each other
-        groups: [desktop closed, places guides, phone parity, trouble extras moved, models offline, measure levels]
+        groups: [desktop closed, places guides, phone parity, trouble extras moved, models offline, measure levels, kinds1 kinds2 kinds3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

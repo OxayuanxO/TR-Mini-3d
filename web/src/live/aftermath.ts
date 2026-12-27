@@ -44,7 +44,13 @@ export function wakeOf(app: App, e: Event) {
       ? h(
           'p',
           {},
-          h('b', {}, over ? `恢復後還有 ${hits.length} 班車晚點` : `目前有 ${hits.length} 班車因此晚點`),
+          h(
+            'b',
+            {},
+            over
+              ? `${e.passed ? '公告撤下後' : '恢復後'}還有 ${hits.length} 班車晚點`
+              : `目前有 ${hits.length} 班車因此晚點`,
+          ),
           `，最多晚 ${hits[0].min} 分 `,
           estimate(),
         )
@@ -61,7 +67,7 @@ export function wakeOf(app: App, e: Event) {
     h(
       'p.note',
       {},
-      `分鐘數是臺鐵看板的，哪些車算在內是本站推估：${over ? '事故期間到恢復後兩小時內經過那裡' : '已經開到那裡附近，或事故後經過'}、晚 10 分以上的車；「接續」是用同一組車的下一班。可能晚開的車，要用的車還在晚點的列車上，臺鐵也可能改派別的車準時開。`,
+      `分鐘數是臺鐵看板的，哪些車算在內是本站推估：${over ? `事故期間到${e.passed ? '公告撤下' : '恢復'}後兩小時內經過那裡` : '已經開到那裡附近，或事故後經過'}、晚 10 分以上的車；「接續」是用同一組車的下一班。可能晚開的車，要用的車還在晚點的列車上，臺鐵也可能改派別的車準時開。`,
     ),
   );
 }
@@ -112,7 +118,12 @@ export function trailOf(app: App, run: Run): Trail | null {
   for (const e of events) {
     const hit = c.wake.of(e).find((x) => x.run.key === run.key);
     if (!hit || (e.impact !== 'restored' && c.incidents.meet(run))) continue;
-    const over = e.impact === 'restored' && e.since ? `，那裡 ${clock(e.since)} 恢復` : '';
+    const over =
+      e.impact === 'restored' && e.since
+        ? e.passed
+          ? `，公告 ${clock(e.since)} 撤下`
+          : `，那裡 ${clock(e.since)} 恢復`
+        : '';
     return {
       word: '連鎖延誤',
       text: hit.by

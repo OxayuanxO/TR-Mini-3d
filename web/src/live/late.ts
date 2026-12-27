@@ -123,7 +123,7 @@ export function latePanel(
                 {},
                 `其中 ${n} 班和這件事有關：`,
                 h('button.link', { type: 'button', onclick: () => noticePanel(app, e.id) }, headline(app, e)),
-                `${e.impact === 'restored' ? '（已恢復）' : ''} `,
+                `${e.passed ? '（公告已撤下）' : e.impact === 'restored' ? '（已恢復）' : ''} `,
                 basis('estimate'),
               ),
             ]

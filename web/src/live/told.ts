@@ -25,9 +25,8 @@ export interface Suspect {
 const NONE: Event[] = [],
   TOLD = 90 * 60_000,
   OVER = 3 * 3600_000,
-  WAKE = 12 * 3600_000,
   SOON = 90 * 60;
-/* how long a piece of news counts by itself, one that says it is over, and such a one while many trains are still late from it; how far ahead trains are told of a place (seconds) */
+/* how long a piece of news counts by itself, and one that says it is over; how far ahead trains are told of a place (seconds) */
 
 export class Told {
   private c: LiveControl;
@@ -62,7 +61,7 @@ export class Told {
   private events(all: Alert[]): Event[] {
     const now = nowMs(),
       where = (a: Alert) => this.c.incidents.where(a),
-      list = merge(all, where, this.ids);
+      list = merge(all, where, this.ids).map((e) => this.settle(e));
     for (const e of list) if (!e.news) for (const s of e.said) if (s.from === 'news') this.covered.add(s.id);
     const had: Set<string>[] = [];
     let broad = false;
@@ -70,7 +69,7 @@ export class Told {
       .sort((a, b) => (b.published ?? 0) - (a.published ?? 0))
       .filter((e) => {
         if (!e.gone) this.over.delete(e.id);
-        if (!e.news) return !e.gone || this.lingers(e, now);
+        if (!e.news) return e.impact === 'restored' ? this.stillFelt(e, now) : !e.gone || this.lingers(e, now);
         // a newer piece of news on the same place replaces it
         const at = new Set(where(e).flat());
         if (
@@ -91,7 +90,7 @@ export class Told {
   private newsCounts(a: Event, at: Set<string>, now: number): boolean {
     const age = now - a.published!,
       marks = Object.values(this.c.notices!.cancels ?? {});
-    if (a.impact === 'restored') return age < OVER || (age < WAKE && this.c.wake.of(a).length >= MANY);
+    if (a.impact === 'restored') return this.stillFelt(a, now);
     return (
       age < TOLD ||
       (a.expect !== null && now < a.expect + 30 * 60_000) ||
@@ -100,25 +99,49 @@ export class Told {
         : age < 2 * OVER || marks.length > 4)
     );
   }
+  /** Over: told of for three hours while TRA still lists it, and by whatever name for as long as many trains are late from it. */
+  private stillFelt(e: Event, now: number): boolean {
+    const age = now - ((e.news ? e.published : (e.since ?? e.updated ?? e.published)) ?? now);
+    return (!e.gone && age < OVER) || (age < HUB.after && this.c.wake.of(e).length >= MANY);
+  }
+  /** Taken down without a word, but trains run through: over, though only the board shows it. */
+  private settle(e: Event): Event {
+    if (e.news || !e.gone || e.impact === 'restored' || !this.c.active()) return e;
+    if (!this.over.has(e.id) && !this.through(e)) return e;
+    this.over.add(e.id);
+    const from = e.began ?? e.since;
+    return {
+      ...e,
+      ...(from ? { began: from } : {}),
+      impact: 'restored',
+      passed: true,
+      since: e.gone,
+      expect: null,
+      closed: '',
+      cancelled: [],
+      partial: [],
+    };
+  }
   /**
    * A notice taken down is not the same as a line open again: on 2026-12-26 that of a derailment went when another train broke down elsewhere. It stands until
    * trains have run through the place since, or its own end has passed, or three hours have gone by (one, when no board tells of the trains).
    */
   private lingers(e: Event, now: number): boolean {
     const since = now - e.gone!;
-    if (e.impact === 'restored' || (e.end !== null && !e.openEnd && e.end < now) || this.over.has(e.id)) return false;
-    if (since > (this.c.active() ? HUB.gone : OVER / 3)) return false;
-    if (!this.c.active() || !this.through(e)) return true;
-    this.over.add(e.id);
-    return false;
+    if (e.end !== null && !e.openEnd && e.end < now) return false;
+    return since <= (this.c.active() ? HUB.gone : OVER / 3); // `settle` has seen to those that trains run through again
   }
   private through(e: Event): boolean {
     const s = this.app.liveState!,
       today = dateOf(nowMs()),
       parts = this.c.incidents.where(e);
     if (!parts.length) return true;
-    if (this.feltAt(new Set(parts.flat()))) return false;
-    return parts.every((p) => {
+    // with one track shut trains go through as well, late: only when they are not late any more is it over. Where nothing could pass, three that did are proof enough
+    const felt = this.feltAt(new Set(parts.flat()));
+    if (felt && e.impact !== 'blocked') return false;
+    // only a station is named: the stretches on its sides stand for it, and trains through on any of them have come through the station
+    const one = !e.sections.length && e.stations.length < 2 && parts[0].some((c) => parts.every((p) => p.includes(c)));
+    return parts[one ? 'some' : 'every']((p) => {
       const set = new Set(p);
       let n = 0;
       for (const d of [shift(today, -1), today])
@@ -133,7 +156,7 @@ export class Told {
           if (i1 > i0 && (k > i1 || (k === i1 && x.status !== 0)) && msOf(d, calls[i1].arr + x.delay * 60) > e.gone!)
             n++;
         }
-      return n >= (e.impact === 'blocked' ? 1 : 3);
+      return n >= (e.impact === 'blocked' && !felt ? 1 : 3);
     });
   }
   private feltAt(at: Set<string>) {

@@ -39,7 +39,7 @@ function article(app: App, a: Event, focus: boolean) {
   const from = a.since ?? a.start,
     when =
       a.impact === 'restored'
-        ? `${a.began ? `${clock(a.began)} 發生，` : ''}${clock(a.since ?? a.updated ?? a.published) || '已'} 恢復`
+        ? `${a.began ? `${clock(a.began)} 發生，` : ''}${a.passed ? `公告 ${clock(a.gone)} 撤下` : `${clock(a.since ?? a.updated ?? a.published) || '已'} 恢復`}`
         : from !== null || a.end !== null
           ? `${clock(from) || '即日'} 起${a.openEnd ? '，結束時間未定' : a.end !== null ? `，至 ${clock(a.end)}` : ''}`
           : '';
@@ -91,13 +91,19 @@ function article(app: App, a: Event, focus: boolean) {
     typeof a.expect === 'number' || a.bridge
       ? h('p.meta', {}, [hopes(a), a.bridge ? '有公路接駁' : ''].filter(Boolean).join('，'))
       : null,
-    a.gone
+    a.passed
       ? h(
           'p.note',
           {},
-          `這則公告 ${clock(a.gone)} 起不再列出，尚未確認恢復。經過的列車恢復正常後會收起來，最晚保留三小時。`,
+          `這則公告 ${clock(a.gone)} 起不再列出，臺鐵沒有說是否恢復。看板顯示之後有列車通過，推估已經恢復。`,
         )
-      : null,
+      : a.gone && a.impact !== 'restored'
+        ? h(
+            'p.note',
+            {},
+            `這則公告 ${clock(a.gone)} 起不再列出，尚未確認恢復。經過的列車恢復正常後會收起來，最晚保留三小時。`,
+          )
+        : null,
     wakeOf(app, a),
     ...a.said.map((x) => source(x, a.said.length > 1)),
     a.news ? newsState(app, a) : null,

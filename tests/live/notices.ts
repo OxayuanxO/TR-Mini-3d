@@ -301,10 +301,10 @@ assert.equal(
         { Title: '恢復正常', Description: '已恢復雙線正常行車', Status: 1, UpdateTime: '2026-10-29T15:00:00+08:00' },
       ],
     },
-    Date.parse('2026-10-29T20:00:00+08:00'),
+    Date.parse('2026-10-30T04:00:00+08:00'),
   ).list.length,
   0,
-  'not for hours on end',
+  'not the day after: until then the page says for how long, by the trains still late from it',
 );
 assert.equal(
   parseAlerts({ Alerts: [{ Title: '正常營運', Description: '全線正常營運', Status: 1 }] }).list.length,

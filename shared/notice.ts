@@ -1,5 +1,5 @@
 // TRA's notices, news and closed lines from its own pages and from TDX, turned into one form the page can show and use.
-import { URLS } from './config.ts';
+import { HUB, URLS } from './config.ts';
 import {
   beganOf,
   causeOf,
@@ -64,6 +64,7 @@ export interface Alert {
   /** Where it was read; TDX if not given. */ from?: Origin;
   /** The place in TRA's own words ("新營-林鳳營"), where its page gives one. */ place?: string;
   /** No longer listed since then, though nobody has said that it is over. */ gone?: number;
+  /** When the first notice on it came, if this one took its place. */ first?: number;
 }
 export type Origin = 'lines' | 'news' | 'tdx';
 /** A row of TRA's page of closed lines (路線運行狀態). Times in seconds. */
@@ -75,6 +76,7 @@ export interface LineItem {
   /** The page's own word for how bad it is, from the colour of its mark: "列車延誤 (Delay)". */ level: string;
   at: number;
   gone?: number;
+  first?: number;
 }
 /** A piece of TRA's news (最新消息), from its page or from TDX. */
 export interface NewsItem {
@@ -140,7 +142,7 @@ export function parseAlerts(j: unknown, now = Date.now()): AlertFeed {
       status = typeof a.Status === 'number' ? a.Status : 2,
       end = time(a.EndTime);
     if (end !== null && end < now) return [];
-    // "operating normally" is no notice; "restored to normal" is, for three hours, so the trouble does not vanish without a word
+    // "operating normally" is no notice; "restored to normal" is, so that the trouble does not vanish without a word. How long it is shown is for the page to say
     const all = [title, text, effect].join('。'),
       impact = impactOf(all),
       at = time(a.UpdateTime) ?? time(a.PublishTime) ?? time(a.StartTime);
@@ -151,7 +153,7 @@ export function parseAlerts(j: unknown, now = Date.now()): AlertFeed {
       (impact === '' || impact === 'slow') &&
       (!title || /正常/.test(title + text));
     if (quiet || (!title && !text && !effect)) return [];
-    if (impact === 'restored' && at !== null && now - at > 3 * 3600e3) return [];
+    if (impact === 'restored' && at !== null && now - at > HUB.after) return [];
     return [
       {
         id: str(a.AlertID) || `${title}|${str(a.PublishTime)}`,
@@ -162,6 +164,7 @@ export function parseAlerts(j: unknown, now = Date.now()): AlertFeed {
         url: /^https?:\/\//.test(str(a.AlertURL)) ? str(a.AlertURL) : '',
         from: 'tdx',
         ...(typeof a.gone === 'number' ? { gone: a.gone * 1000 } : {}),
+        ...(typeof a.first === 'number' ? { first: a.first * 1000 } : {}),
         status,
         level: [1, 2, 3].includes(a.Level as number) ? (a.Level as number) : 0,
         direction: [0, 1, 2].includes(a.Direction as number) ? (a.Direction as number) : -1,
@@ -345,7 +348,7 @@ export function readLines(list: LineItem[], now = Date.now()): Alert[] {
       place = x.place.replace(/\s+/g, ''),
       said = /恢復正常/.test(x.level) ? 'restored' : impactOf(text) || (/延誤/.test(x.level) ? 'slow' : '');
     if ((!text && !place) || at > now + 3600e3) return [];
-    if (said === 'restored' && now - at > 3 * 3600e3) return [];
+    if (said === 'restored' && now - at > HUB.after) return [];
     const read = readNotice(text, []),
       why = (/(?:受|因)([^，。；]{2,40}?)影響/.exec(text)?.[1] ?? '').replace(/^.*?[=＝－—–~～至到-].*?間/, '').trim();
     return [
@@ -377,6 +380,7 @@ export function readLines(list: LineItem[], now = Date.now()): Alert[] {
         from: 'lines',
         place,
         ...(x.gone ? { gone: x.gone * 1000 } : {}),
+        ...(x.first ? { first: x.first * 1000 } : {}),
       },
     ];
   });
