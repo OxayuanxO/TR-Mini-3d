@@ -50,6 +50,7 @@ interface Case {
   /** wrangler itself fails. */ refuse?: true;
   /** What is wrong with the new version. */ broken?: 'api' | 'file' | 'stale' | 'slow';
   key?: object;
+  /** What the service says of them at first, when the one before still answers. */ early?: object;
   /** Keys of TDX given to the program. */ given?: Record<string, string>;
   spoil?: (dist: string) => void;
   /** Exit code, what is up afterwards, and what is said. */
@@ -98,6 +99,15 @@ const cases: Case[] = [
     says: /is up and whole$/m,
   },
   {
+    name: 'the service before answers for a moment, without a key',
+    up: 'old',
+    early: { using: 'none' },
+    code: 0,
+    then: 'new',
+    says: /is up and whole$/m,
+  },
+  { name: 'no key at all is told', up: 'old', key: { using: 'none' }, code: 0, then: 'new', says: /還沒有填 TDX 金鑰/ },
+  {
     name: 'keys go up with it, and nowhere else',
     up: 'old',
     given: { TDX_CLIENT_ID: 'made-up-id', TDX_CLIENT_SECRET: 'made-up-$ecret "x"', TDX_CLIENT_ID_2: ' ' },
@@ -123,7 +133,13 @@ const one = async (c: Case, i: number) => {
     if (path.startsWith('api/'))
       return bad === 'api'
         ? void r.writeHead(500).end('error')
-        : void r.end(JSON.stringify({ v: 1, state: 'live', key: c.key ?? { using: 'main', main: { ok: true } } }));
+        : void r.end(
+            JSON.stringify({
+              v: 1,
+              state: 'live',
+              key: (Date.now() - s.since < 500 && c.early) || (c.key ?? { using: 'main', main: { ok: true } }),
+            }),
+          );
     if (!existsSync(file) || (bad === 'file' && path.endsWith('.css'))) return void r.writeHead(404).end();
     r.end(readFileSync(file));
   });
@@ -154,6 +170,11 @@ const one = async (c: Case, i: number) => {
   assert.equal(code, c.code, `${c.name}: ${said}`);
   assert.equal(s.up, c.then, `${c.name}: ${s.up} is up`);
   assert.match(said, c.says, c.name);
+  assert.equal(
+    /::warning::/.test(said),
+    /TDX /.test(c.says.source),
+    `${c.name}: a warning only when the owner is needed`,
+  );
   assert.equal(
     s.asked.some((x: string) => x.startsWith('rollback old')),
     c.up === 'old' && !!c.broken && c.broken !== 'slow',

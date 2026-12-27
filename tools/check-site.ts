@@ -98,10 +98,12 @@ export async function settle(
   patience = 120_000,
   pause = 5000,
 ): Promise<Report> {
-  const until = Date.now() + patience;
+  const from = Date.now();
   for (;;) {
-    const r = await look(site, build);
-    if (!r.wrong.length || Date.now() + pause > until) return r;
+    const r = await look(site, build),
+      past = Date.now() + pause - from;
+    // the service of the version before goes on for some seconds, with the keys it had: a word about keys has to last
+    if (past > patience || (!r.wrong.length && (!r.care || past > patience / 2))) return r;
     await new Promise((ok) => setTimeout(ok, pause));
   }
 }
