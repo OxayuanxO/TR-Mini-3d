@@ -3,6 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { isAnswer, toBoard } from '../../shared/live.ts';
 import { readLines, readNews, readTrainNote } from '../../shared/notice.ts';
+import { roads } from '../../worker/hints.ts';
 import { at, boardAt, KEYS, NO_LINES, NO_NEWS, saved, setup, SPARE, type Reply } from './lib/fake.ts';
 
 const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
@@ -310,5 +311,16 @@ const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
   for (const x of [w, o, b, c])
     for (const text of [JSON.stringify(x.log), JSON.stringify(x.desk.report()), JSON.stringify(await x.ask())])
       assert.ok(!/key-id|key-secret|token-of/.test(text));
+}
+{
+  // road reports of the police radio: a crossing that is blocked is told, one that is clear again is not, nor a road to a station
+  const seen = (s: string) => roads(JSON.parse(saved.roads), at(s) / 1000);
+  assert.deepEqual(
+    seen('2026-12-26T17:30:00').map((x) => /柳營區中山西路平交道封閉/.test(x.text)),
+    [true],
+  );
+  assert.equal(seen('2026-12-26T23:30:00').length, 0);
+  assert.equal(seen('2026-12-25T17:00:00').filter((x) => /火車站/.test(x.text)).length, 0);
+  assert.throws(() => roads({}, 0));
 }
 console.log('desk: ok');

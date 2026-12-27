@@ -12,8 +12,8 @@ export const URLS = {
   tdxSignUp: 'https://tdx.transportdata.tw/register',
   /** Warnings of every authority: earthquakes, wind, rain. */
   warnings: 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeed.ashx',
-  /** Road reports of the police radio: level crossings that are blocked. */
-  roads: 'https://rtr.pbs.gov.tw/pbsmgt/RoadAllServlet?ajaxAction=roadAllCache',
+  /** Road reports of the police radio: level crossings that are blocked. The address registered at data.gov.tw/dataset/15221. */
+  roads: 'https://rtr.pbs.gov.tw/NMP103_PbsWS/resources/roadData/opendata',
   tiles: 'https://tiles.openfreemap.org',
   hills: 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/',
 } as const;

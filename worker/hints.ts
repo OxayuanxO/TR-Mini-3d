@@ -3,7 +3,7 @@
 import type { Hint } from '../shared/live.ts';
 import { Unreadable, when } from './pages.ts';
 
-const RAIL = /[臺台]鐵|鐵路|平交道|火車/,
+const RAIL = /[臺台]鐵|鐵路|平交道|火車(?!站)/,
   /** Warnings for the whole island that often reach the railway: the newest of each kind. */ WIDE =
     /^(?:地震|海嘯|颱風|強風|降雨)$/;
 const cut = (s: string, n = 220) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -35,17 +35,18 @@ export function warnings(j: unknown, now: number): Hint[] {
 }
 
 export function roads(j: unknown, now: number): Hint[] {
-  const list = ((j ?? {}) as { formData?: unknown }).formData;
+  const list = ((j ?? {}) as { result?: unknown }).result;
   if (!Array.isArray(list)) throw new Unreadable('roads');
   return list
     .flatMap((x): Hint[] => {
       const e = (x ?? {}) as Record<string, unknown>,
         text = String(e.comment ?? '')
           .replace(/^\*?\d{4}[^:：]{0,12}[:：]\s*/, '')
+          .replace(/\s+/g, ' ')
           .trim(),
-        at = when(String(e.lastmodified ?? '').replace(/-/g, '/'));
+        at = when(String(e.modDttm ?? '').replace(/-/g, '/'));
       if (!RAIL.test(text) || /施工/.test(String(e.roadtype)) || at === null || now - at > 6 * 3600) return [];
-      if (e.canceldate || /排除\s*\*|已排除|恢復(?:通行|正常)/.test(text)) return [];
+      if (/排除\s*\*|已排除|恢復(?:通行|正常)/.test(text)) return [];
       return [{ from: 'road', kind: String(e.roadtype || '路況'), text: cut(text), at }];
     })
     .sort((a, b) => b.at - a.at)
