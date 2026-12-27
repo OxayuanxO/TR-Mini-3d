@@ -7,7 +7,7 @@
 ## 一、現況
 
 - 網站在 Cloudflare Workers 上：網頁是靜態檔，`/api/live` 由同一個專案裡的一個小程式提供即時誤點、公告與事故。設定在 `wrangler.jsonc`。
-- 兩個站：正式站 `tra-mini-3d`，預覽站 `tra-mini-3d-preview`。推送到 `main` 部署正式站，推送到其他分支部署預覽站。
+- 兩個站：正式站 `tra-mini-3d`（切換時才會有），預覽站 `tra-mini-3d-preview`（https://tra-mini-3d-preview.oxayuanxo.workers.dev ）。推送到 `main` 部署正式站，推送到其他分支部署預覽站。
 - 後端壞掉、額度用完或連不上時，網頁自動改成依時刻表推測，不會壞。
 - 程式：Node 24 以上直接執行 TypeScript（不編譯），npm workspaces 分成 `pipeline`（資料）與 `web`（網頁）。網頁用 Vite、MapLibre GL、three.js，沒有前端框架。
 - 功能已經完整，進入低維護階段。每日更新、檢查、部署、退回與通知都由 `.github/workflows/` 處理，說明見 [docs/v2/architecture.md](docs/v2/architecture.md) 第五節。
@@ -112,7 +112,7 @@ npm run smoke:api            # 後端：來源失敗、額度用完、換備用�
 - 推送到 `main` 就會跑全部檢查，通過才部署正式站。機器人每天會提交存檔，推送前先 `git pull --rebase`。
 - `npm run data` 會改動 `data/plans.json` 與 `data/archive`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
 - 看線上的網站是否完整：`npm run check:site -- <網址>`。完整操作一遍：`LIVE=<網址> npm run smoke`。
-- 手動部署：`npm run deploy -- preview` 或 `npm run deploy -- production`，和工作流用同一支程式，一樣會自動退回。手動退回：`npx wrangler rollback --env ""`。
+- 手動部署：`npm run deploy -- preview` 或 `npm run deploy -- production`，和工作流用同一支程式，一樣會自動退回。 這臺電腦上的本專案資料夾綁定名為 `tra-mini-3d` 的 wrangler 登入（`npx wrangler auth list` 查看），和其他專案用的帳號不同；登入過期時執行 `npx wrangler auth create tra-mini-3d`。短時間連續部署，Cloudflare 會要求等 60 秒，不要自己加時限。手動退回：`npx wrangler rollback --env ""`。
 - 新增或移除 Durable Object 類別的那次部署，不能跨過去退回。
 
 ## 六、常見工作

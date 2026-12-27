@@ -22,7 +22,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # the first time all files go up, and Cloudflare makes the upload wait: 11 minutes on 2026-12-27
     outputs:
       url: ${{ steps.up.outputs.url }}
       care: ${{ steps.up.outputs.care }}
