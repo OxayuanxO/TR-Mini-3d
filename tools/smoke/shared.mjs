@@ -29,6 +29,23 @@ export const tool = async (p, name) => {
   return p.press(name, '.hub');
 };
 
+/** Runs in the page: the form for one's own TDX key takes the full width, and nothing after it lies over it. */
+export const keyFormFits = () => {
+  const f = document.querySelector('.live form'),
+    d = f?.closest('details');
+  if (!d) return false;
+  d.open = true;
+  const r = f.getBoundingClientRect(),
+    inside = [...f.querySelectorAll('input, button')].map((e) => e.getBoundingClientRect()),
+    end = Math.max(...inside.map((x) => x.bottom));
+  return (
+    r.width > d.clientWidth * 0.95 &&
+    inside.slice(0, 2).every((x) => x.width > r.width * 0.95) &&
+    end <= r.bottom + 1 &&
+    f.nextElementSibling.getBoundingClientRect().top >= end
+  );
+};
+
 /** Puts an answer of the service together inside the page: rows of [train, station, status, minutes late], and what TRA says. */
 export const ANSWER = `const clockOf = (ms) => new Date(ms + 288e5).toISOString().slice(11, 19);
       const answer = (rows, more = {}, at = Date.now() - 5e3) => { const s = (ms) => Math.round(ms / 1000), src = (list = []) => ({ at: s(Date.now()), ok: true, list });

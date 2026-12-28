@@ -86,12 +86,12 @@
   gap: 4px;
   margin: 12px 0;
 }
-.key label {
+.own-key label {
   display: grid;
   gap: 4px;
   margin: 12px 0;
 }
-.key input {
+.own-key input {
   width: 100%;
 }
 

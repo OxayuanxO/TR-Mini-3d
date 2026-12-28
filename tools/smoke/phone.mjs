@@ -1,5 +1,5 @@
 import { sleep } from '../browser.mjs';
-import { day, find, noon, running, tool } from './shared.mjs';
+import { day, find, keyFormFits, noon, running, tool } from './shared.mjs';
 
 export async function phone(p, ok) {
   await p.open(noon);
@@ -48,6 +48,10 @@ export async function phone(p, ok) {
     if (b === '運行圖') await p.press('關閉運行圖', '.dock');
     else await p.press('關閉', '.panel');
   }
+  await tool(p, '資料狀態');
+  await p.until(() => !!document.querySelector('.live form'), 4000);
+  ok('金鑰表單沒有跑版', await p.ev(keyFormFits));
+  await p.press('關閉', '.panel');
   await p.press('調整時間', '.timebar');
   ok('時間列可以展開', await p.ev(() => document.querySelector('.rail').clientHeight > 20));
   await p.press('收合', '.timebar');

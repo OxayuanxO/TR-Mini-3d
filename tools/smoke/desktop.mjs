@@ -1,5 +1,5 @@
 import { sleep } from '../browser.mjs';
-import { day, find, noon, rows, running, tool } from './shared.mjs';
+import { day, find, keyFormFits, noon, rows, running, tool } from './shared.mjs';
 
 export async function desktop(p, ok) {
   await p.open(noon);
@@ -256,6 +256,7 @@ export async function desktop(p, ok) {
       3000,
     ),
   );
+  ok('金鑰表單沒有跑版', await p.ev(keyFormFits));
   await p.key('Escape');
   ok('Esc 關閉面板', await p.until(() => document.querySelector('.panel').hidden, 2000));
   // the row grows once the page beside it is gone

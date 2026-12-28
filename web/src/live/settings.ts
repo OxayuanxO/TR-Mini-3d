@@ -26,7 +26,7 @@ export function keyForm(control: LiveControl, done: () => void): HTMLElement {
     }),
     secret = h('input', { type: 'password', value: key?.secret ?? '', autocomplete: 'off', name: 'tdx-secret' });
   return h(
-    'form.key',
+    'form.own-key',
     {
       onsubmit: (e: Event) => {
         e.preventDefault();
