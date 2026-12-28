@@ -326,6 +326,24 @@ const TDX = ['board', 'cancels', 'alerts', 'copy', 'highSpeed'] as const;
   b.reply.board = () => [429, ''];
   await b.watch(20);
   assert.equal(b.desk.report().key.using, 'main');
+  // a refused key replaced by a good one: used at once, not after the hours a refused one is left alone
+  const mine = { ...KEYS },
+    x = setup('2026-12-26T12:00:00', mine);
+  x.reply.token = (_, key) =>
+    key === 'first-key-id'
+      ? [400, '{}']
+      : [200, JSON.stringify({ access_token: `token-of-${key}`, expires_in: 86400 })];
+  await x.watch(10, (a) => (last = a));
+  assert.equal(last!.state, 'off');
+  const tries = x.count('token');
+  x.restart();
+  await x.watch(10);
+  assert.equal(x.count('token'), tries, 'the same key is not tried again just because the site was deployed');
+  Object.assign(mine, { TDX_CLIENT_ID: 'new-key-id', TDX_CLIENT_SECRET: 'new-key-secret' });
+  x.restart();
+  await x.watch(5, (a) => (last = a));
+  assert.equal(last!.state, 'live');
+  assert.equal(x.desk.report().key.using, 'main');
   // both refused
   const c = setup('2026-12-26T12:00:00', { ...KEYS, ...SPARE });
   c.reply.token = () => [401, '{}'];

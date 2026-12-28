@@ -39,10 +39,18 @@ interface Key {
   /** Whose points it spends: a spare key of the same account shares those of the main one. */ purse: Name;
 }
 interface State {
+  /** Of which key this is said: with another in its place it says nothing. */ of?: number;
   token?: string;
   until?: number;
   /** Refused or out of points since `since`; tried again at `retry`. */
   bad?: { why: 'auth' | 'spent'; since: number; retry: number; month: string };
+}
+
+/** Tells one key from another without keeping it: 32 bits, from which nothing can be had back. */
+function mark(k: Key): number {
+  let h = 0x811c9dc5;
+  for (const c of `${k.id} ${k.secret}`) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193);
+  return h >>> 0;
 }
 
 export class Keys {
@@ -64,10 +72,11 @@ export class Keys {
     this.budgets = { main: HUB.points, spare: own ? Number(s.TDX_POINTS_2) : 0 };
   }
   private state(k: Key): State {
-    return this.shelf.get<State>(`key-${k.name}`) ?? {};
+    const s = this.shelf.get<State>(`key-${k.name}`);
+    return s?.of === mark(k) ? s! : {};
   }
   private set(k: Key, s: State) {
-    this.shelf.put(`key-${k.name}`, s);
+    this.shelf.put(`key-${k.name}`, { ...s, of: mark(k) });
   }
   /** The key to use now: the first that is not refused, or whose time to be tried again has come. */
   private current(): Key | null {
