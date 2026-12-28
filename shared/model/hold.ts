@@ -1,5 +1,6 @@
 // Held, or let go first? A slower train is ready to leave a station with a second track and a faster one is behind it. What dispatchers then do was
 // read off TRA's records of 17 days, 28,000 such moments, by logistic regression (npm run learn -- fit); how, and how often it is right: docs/v2/model.md.
+// Sixteen more days, and twelve more circumstances, made it right in 0.1 of 100 cases more: it is as good as it gets.
 /** Where the timetable has the one pass the other: here, at the next station with a second track, or at neither. */
 export type Meant = 'here' | 'next' | 'none';
 /** By way ("4120>4130", from here to the next station with a second track): how much sooner than elsewhere trains are held here, below 0 later. */
