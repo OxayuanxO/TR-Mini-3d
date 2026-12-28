@@ -184,6 +184,7 @@ npm start
 - 日文與韓文站名：[臺鐵訂票網站](https://www.trc.com.tw/)；縣市與鄉鎮：臺鐵開放資料的車站地址
 - 圖磚：OpenFreeMap
 - 地形：[Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（AWS 開放資料），臺灣一帶為美國地質調查所（USGS）的 SRTM、GMTED2010 與 NOAA ETOPO1；拉遠時用的圖磚縮小後隨網站提供
+- 車內顯示器的版面、用語與點陣字：同一作者的 [TR-PIDS-Onboard-Simulator](https://github.com/OxayuanxO/TR-PIDS-Onboard-Simulator)（2026-12-28 的版本 `ebc1582`）；EMU500、EMU600、EMU700 由本專案依照片重繪
 - 月台顯示器的版面、用語與點陣字：同一作者的 [TR-PIDS-Simulator](https://github.com/OxayuanxO/TR-PIDS-Simulator)，字型為 GNU Unifont（SIL Open Font License 1.1）
 - 臺鐵局徽的比例：[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:ROC_Taiwan_Railways_Administration_Logo.svg)（公有領域）
 - 站名牌字型：Noto Sans CJK TC、Noto Sans（SIL Open Font License 1.1）

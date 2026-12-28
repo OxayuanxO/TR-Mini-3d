@@ -275,6 +275,35 @@ for (const [n, r] of runs.entries()) {
       }
   }
 }
+{
+  // EMU3000 nearing a station: "this station" with its name flashing, never "next"; where to change is told on the way
+  const { trip } = tripOf(runs.find((r) => r.train.no === '117') ?? runs[0], -1, name),
+    f = FACES.E3000,
+    pages = (kind: 'approach' | 'run', i: number) => {
+      const c: Ctx = { trip, phase: { kind, i }, delay: 0, car: '1', side: 'L', clock: '12:00', kmh: 88, fonts },
+        list = f.plan(c) as { ms: number; draw(m: Matrix, c: Ctx, t: number, at: number): void }[];
+      return list.map((p) => (t: number) => {
+        said = [];
+        p.draw(new Matrix(288, 32), c, t, 300);
+        return said[0];
+      });
+    };
+  trip.stops.forEach((s, i) => {
+    if (!i) return;
+    const [zh, en, ...more] = pages('approach', i),
+      n = nameOf(s);
+    assert.equal(more.length, 0);
+    assert.deepEqual(
+      [zh(2100), zh(2800), en(2100), en(2800)],
+      [`本站：${n.zh}`, '本站：', `Arrival: ${n.en}`, 'Arrival: '],
+    );
+    assert.ok(pages('run', i).every((p) => p(2100) === p(2800) || /km/.test(p(2100))));
+  });
+  assert.ok(
+    trip.stops.some((_, i) => i && pages('run', i).some((p) => /換車|轉乘/.test(p(100)))),
+    'no train tells where to change',
+  );
+}
 assert.deepEqual([...extra.keys()], [], 'characters no font has');
 assert.ok(looks > 5000 && pages > 5000 && kinds.size === 6, `${looks} ${pages} ${[...kinds]}`);
 {

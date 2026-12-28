@@ -1,3 +1,4 @@
+// Wording and sentences follow TR-PIDS-Onboard-Simulator by the same author (github.com/OxayuanxO/TR-PIDS-Onboard-Simulator).
 // What the displays say: names as they are written on board, where to change, and the sentences that run through. Sentences were read off videos of the real displays; what no video shows was filled in after them.
 export interface Stop {
   code: string;

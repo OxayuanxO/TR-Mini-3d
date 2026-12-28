@@ -149,7 +149,7 @@ npm run data && npm run check
 1. **任何金鑰都不能進儲存庫或打包結果。**`.env` 不提交；後端的金鑰只在 Cloudflare 的 Secrets；訪客的金鑰只存在自己的瀏覽器、只送往 TDX。推送前跑 `npm run check:secrets`。
 2. **不捏造資料。**畫面分「官方」「推估」「手動校正」。查不到就寫查不到。
 3. **不寫死任何事故。**一律從公告與看板推出，恢復後自動消失。
-4. **不複製其他專案的模型、程式與素材。**車內顯示器取自同一作者的 [TR-PIDS-Onboard-Simulator](https://github.com/OxayuanxO/TR-PIDS-Onboard-Simulator)，是唯一例外。
+4. **不複製其他專案的模型、程式與素材。**例外只有同一作者的兩個專案：車內顯示器取自 [TR-PIDS-Onboard-Simulator](https://github.com/OxayuanxO/TR-PIDS-Onboard-Simulator)（已同步到 2026-12-28 的 `ebc1582`），月台顯示器取自 [TR-PIDS-Simulator](https://github.com/OxayuanxO/TR-PIDS-Simulator)。來源寫在 README、`DATA-LICENSE.md` 與網站的「資料來源與標示說明」，改了要一起改。
 5. **模型照實物。**尺寸依實際數據，外觀參考營運中的照片，而且要多張比對；剛出廠還貼著保護膠帶的照片不能照抄。電桿與電線的樣式全線一致。
 6. 標示資料來源。`data/rail` 是 OpenStreetMap 的衍生資料，依 ODbL 釋出；註明不是臺鐵官方。
 7. 後端保持輕量，留在 Cloudflare 免費方案內：每次請求 10 毫秒以內，不在裡面解析時刻表。沒有人開著網頁就不查詢。

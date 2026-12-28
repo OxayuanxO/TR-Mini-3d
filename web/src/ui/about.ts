@@ -222,10 +222,16 @@ export function aboutPanel(app: App) {
           '，依 CC BY-SA 4.0 授權。',
         ),
         row(
+          '月台顯示器',
+          '版面、用語與點陣字取自同一作者的 ',
+          link('https://github.com/OxayuanxO/TR-PIDS-Simulator', 'TR-PIDS-Simulator'),
+          '，字型是 GNU Unifont（SIL OFL 1.1）。',
+        ),
+        row(
           '車內顯示器',
-          '版面取自同一作者的 ',
+          '版面、用語與點陣字取自同一作者的 ',
           link('https://github.com/OxayuanxO/TR-PIDS-Onboard-Simulator', 'TR-PIDS-Onboard-Simulator'),
-          '。點陣字型是 GNU Unifont、Noto Sans TC、Liberation（皆為 SIL OFL 1.1）、UNI-VGA、DejaVu 與 oled-font-5x7 的子集。',
+          '，2026-12-28 的版本；EMU500、EMU600、EMU700 由本站依照片重繪。點陣字型是 GNU Unifont、Noto Sans TC、Liberation（皆為 SIL OFL 1.1）、UNI-VGA、DejaVu 與 oled-font-5x7 的子集。',
         ),
         row(
           '軌道、月台與平交道的量測',

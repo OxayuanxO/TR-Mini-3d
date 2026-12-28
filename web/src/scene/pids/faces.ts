@@ -605,30 +605,32 @@ const E3000: Led = {
     const f = mix(c.fonts.en24, c.fonts.zh24),
       s = stopOf(c)!,
       n = nameOf(s),
-      scroll = (text: string, right = 288): Page => {
-        const t = ticker(f, text, X0, right, 110);
+      // `lead` is what stands before the name of the station: given, the name flashes and the lead stays lit
+      scroll = (text: string, right = 288, lead = ''): Page => {
+        const [t, dark] = [text, lead].map((s) => ticker(f, s, X0, right, 110));
         return {
           ms: t.ms,
           draw(m, k, pt, at) {
-            t.draw(m, 5, pt, PALE);
+            (lead && !blink(pt) ? dark : t).draw(m, 5, pt, PALE);
             if (right < 288) clock3000(m, k, at);
           },
         };
       };
-    const still = (text: string): Page =>
+    const still = (text: string, lead = ''): Page =>
         X0 + measure(f, text) > CLOCK
-          ? scroll(text, CLOCK)
+          ? scroll(text, CLOCK, lead)
           : {
               ms: 6000,
-              draw(m, k, _, at) {
-                m.text(f, text, X0, 5, PALE);
+              draw(m, k, pt, at) {
+                m.text(f, lead && !blink(pt) ? lead : text, X0, 5, PALE);
                 clock3000(m, k, at);
               },
             },
       here = [still(`本站：${n.zh}`), still(`This Stop: ${n.en}`)],
       next = [still(`下一站：${n.zh}`), still(`Next: ${n.en}`)],
       info = () => [scroll(expressText(c, false)), scroll(expressText(c, true))],
-      late = c.delay > 0 ? [scroll(lateText(c.delay))] : [];
+      late = c.delay > 0 ? [scroll(lateText(c.delay))] : [],
+      change = changes(s).length ? [scroll(changeZh(s)), scroll(changeEn(s))] : [];
     const speed = (words: string[], gap: number): Page => ({
       ms: 5000,
       draw(m, k) {
@@ -646,13 +648,9 @@ const E3000: Led = {
       case 'depart':
         return next;
       case 'run':
-        return [...next, ...info(), ...late, ...next, speed(['目前車速'], 12), speed(['Train', 'Speed'], 6)];
-      case 'approach':
-        return [
-          ...next,
-          scroll(`Arrival: ${n.en}`, CLOCK),
-          ...(changes(s).length ? [scroll(changeZh(s)), scroll(changeEn(s))] : []),
-        ];
+        return [...change, ...info(), ...late, ...next, speed(['目前車速'], 12), speed(['Train', 'Speed'], 6), ...next];
+      case 'approach': // it already says "this station", and the name flashes
+        return [still(`本站：${n.zh}`, '本站：'), scroll(`Arrival: ${n.en}`, CLOCK, 'Arrival: ')];
       default:
         return here;
     }
