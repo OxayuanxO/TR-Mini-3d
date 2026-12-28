@@ -118,23 +118,33 @@ export async function places(p, ok) {
       20_000,
       code,
     );
-    await sleep(700);
-    const q = await p.ev((c) => window.__app.platformSpot(c), code);
-    if (!q) {
-      ok(`點月台 ${code}`, false, '找不到可以點的地方');
-      continue;
+    const name = await p.ev((c) => window.__app.name(c), code),
+      open = () =>
+        p.until(
+          (n) =>
+            document.querySelector('.panel:not([hidden]) h2')?.textContent.startsWith(`${n}站第`) &&
+            !!document.querySelector('.pids canvas')?.getAttribute('aria-label'),
+          6000,
+          name,
+        );
+    // GitHub's machines draw a picture or two a second: where to tap is asked until it stays put, and a tap that was lost is made once more
+    let shown = false,
+      spot = null;
+    for (let n = 0; n < 2 && !shown; n++) {
+      for (let k = 0; k < 12; k++) {
+        await sleep(700);
+        const q = await p.ev((c) => window.__app.platformSpot(c), code),
+          same = q && spot && Math.hypot(q.x - spot.x, q.y - spot.y) < 2;
+        spot = q;
+        if (same) break;
+      }
+      if (!spot) break;
+      await p.touch(spot.x, spot.y);
+      shown = await open();
     }
-    await p.touch(q.x, q.y);
-    const name = await p.ev((c) => window.__app.name(c), code);
     ok(
       `點${name}月台看顯示器`,
-      await p.until(
-        (n) =>
-          document.querySelector('.panel:not([hidden]) h2')?.textContent.startsWith(`${n}站第`) &&
-          !!document.querySelector('.pids canvas')?.getAttribute('aria-label'),
-        6000,
-        name,
-      ),
+      shown,
       await p.ev(
         () =>
           document.querySelector('.pids canvas')?.getAttribute('aria-label') ??
@@ -142,6 +152,7 @@ export async function places(p, ok) {
           '沒有開面板',
       ),
     );
+    if (!shown) continue;
     ok(
       `${name}跑馬燈會動`,
       await p.ev(async () => {

@@ -112,7 +112,7 @@ export async function phone(p, ok) {
     });
     ok(
       '手機搭車每秒最多 30 張',
-      n[0] > 3 && n[0] < 36 && n[1] <= 1.5,
+      n[0] >= 1 && n[0] < 36 && n[1] <= 1.5,
       n.join('，'),
     ); /* a busy computer draws fewer, and coarser */
   }
