@@ -20,7 +20,7 @@
 | `data/coast.json` | © OpenStreetMap contributors 的海岸線，經簡化 | ODbL 1.0 |
 | `web/public/hills/` | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 縮小而成，臺灣一帶為 USGS 的 SRTM、GMTED2010 與 NOAA ETOPO1 | 美國政府公開資料，可自由使用；請標示來源 |
 | `data/train-types.json` | 交通部 TDX 運輸資料流通服務 | 依 TDX 的使用規定 |
-| `data/ran`、`tests/data/ran-*.json.gz`（過去各天每班車的回報車站、時刻與誤點） | 交通部 TDX 運輸資料流通服務，歷史資料，經整理縮短 | 依 TDX 的使用規定 |
+| `data/ran`、`tests/data/ran-*.json.gz`（過去各天每班車的回報車站、時刻與誤點）、`data/holds.json`（由此統計的各站待避次數） | 交通部 TDX 運輸資料流通服務，歷史資料，經整理縮短 | 依 TDX 的使用規定 |
 | `data/ticket-rules.json` | 依臺鐵公告的乘車規定整理 | 規定內容以臺鐵公告為準 |
 
 建置後的 `web/dist/data/` 是上述資料的整理結果，授權相同。轉用時請保留來源標示；修改後公開 ODbL 或 CC BY-SA 的資料，也要用相同授權釋出。

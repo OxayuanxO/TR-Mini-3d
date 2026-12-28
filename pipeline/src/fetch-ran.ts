@@ -27,6 +27,8 @@ export function affordable(missing: number, live: number, spent: number, day: st
   // a call for one day alone is dear: it waits until some are missing
   return n >= HISTORY.together ? n : 0;
 }
+/** How many days ago the newest day was that TDX may be expected to have, `now` in ms. */
+export const newest = (now: number) => (new Date(now + 288e5).getUTCHours() < HISTORY.ready ? 2 : 1);
 /** The part of the day's running hours for which there is a board. */
 export function covered(ran: Pick<Ran, 'hours' | 'full'>): number {
   if (ran.full) return 1;
@@ -58,7 +60,7 @@ if (import.meta.main) {
     try {
       const { points } = (await ask('health')) as { points: { used: number } },
         missing: string[] = [];
-      for (let n = 1; n <= HISTORY.back; n++) {
+      for (let n = newest(Date.now()); n <= HISTORY.back; n++) {
         const d = ago(n);
         if (!existsSync(file(d)) && covered((await ask(`day/${d.replaceAll('-', '')}`)) as Ran) < HISTORY.enough)
           missing.push(d);

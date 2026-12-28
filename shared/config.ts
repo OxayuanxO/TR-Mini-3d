@@ -134,6 +134,8 @@ export const HISTORY = {
   most: 0.4,
   atOnce: 5,
   together: 3,
+  /** Yesterday is not there yet in the small hours: it is asked for from this hour on. */
+  ready: 12,
   /** How many days back it looks for missing ones, and for how many they stay on the site. */
   back: 8,
   keep: 30,

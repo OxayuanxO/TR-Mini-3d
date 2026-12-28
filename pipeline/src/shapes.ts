@@ -98,6 +98,7 @@ export const SHAPES: Record<string, Test> = {
   'crossings.json': fields({ source: text, list: list(fields({ n: text, p: point, a: num }), 300) }),
   'overrides.json': dict(any),
   'floors.json': dict(fields({ run: dict(num), stand: dict(num) }), 6),
+  'habits.json': dict(num),
   'hub.json': fields({ at: dict(point, 200), quiet: dict(list(list(num, 2)), 14) }),
 };
 export const STATION = fields({

@@ -50,7 +50,7 @@ export function install(app: App, diagram: Diagram) {
               jump(app, diagram, run.date, e);
             },
           },
-          waits ? (e.kind === 'meet' ? `等 ${o} 交會` : `讓 ${o}`) : `超越 ${o}`,
+          (e.guess ? '可能' : '') + (waits ? (e.kind === 'meet' ? `等 ${o} 交會` : `讓 ${o}`) : `超越 ${o}`),
         );
       }),
     );

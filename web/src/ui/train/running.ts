@@ -41,7 +41,7 @@ export function running(app: App, run: Run) {
           h(
             'span',
             {},
-            `在${app.name(e.c)}${e.kind === 'meet' ? (waits ? '等' : '與') : waits ? '讓' : '超越'} ${other.train.no} 次${e.kind === 'meet' ? '交會' : waits ? '先走' : ''}${e.was ? `（原訂在${app.name(e.was)}）` : ''}`,
+            `${e.guess ? '可能' : ''}在${app.name(e.c)}${e.kind === 'meet' ? (waits ? '等' : '與') : waits ? '讓' : '超越'} ${other.train.no} 次${e.kind === 'meet' ? '交會' : waits ? '先走' : ''}${e.was ? `（原訂在${app.name(e.was)}）` : ''}`,
           ),
           basis(e.sure ? 'official' : 'estimate'),
         ),

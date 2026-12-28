@@ -9,6 +9,7 @@ import {
   type Where,
 } from '../../../shared/model/engine.ts';
 import { applyPlan } from '../../../shared/model/dispatch.ts';
+import type { Habits } from '../../../shared/model/hold.ts';
 import type { Floors } from '../../../shared/model/slack.ts';
 import { unpack, type Version } from '../../../shared/ttpack.ts';
 import { events, type Event } from '../../../shared/model/events.ts';
@@ -68,12 +69,14 @@ export interface Active {
 export interface Went {
   key: string;
   sec: number;
+  /** From this second on it is only likely; before it, it is known. */ from: number;
   /** Seconds late when it comes to call `i`, or leaves it. */ late(r: Run, i: number, leaving: boolean): number;
   gone(r: Run): boolean;
 }
-/** An overtake or a meet as it happens; `was`: where the timetable has the two do this, if that is another station. */
+/** An overtake or a meet as it happens; `was`: where the timetable has the two do this, if that is another station; `guess`: still to come, and not at this station by the timetable. */
 export interface Real extends Event {
   was?: string;
+  guess?: boolean;
 }
 interface Waits {
   key: string;
@@ -96,6 +99,7 @@ export class Data {
   /** Which train set every run is drawn with. */
   rolling!: Rolling;
   /** The quickest timetabled runs and shortest stands of each kind of train: what a late one can win back. */ floors!: Floors;
+  /** Where trains are held sooner, or later, than elsewhere. */ habits!: Habits;
   /** Tracks and platforms of every station, as mapped and after hand corrections. */
   rawYards!: Record<string, Yard>;
   yards!: Record<string, Yard>;
@@ -128,7 +132,7 @@ export class Data {
   private trains = new Map<number, Train | null>();
   private days = new Map<string, Run[]>();
   async load() {
-    const [yards, shipped, net, tt, types, forms, floors] = await Promise.all([
+    const [yards, shipped, net, tt, types, forms, floors, habits] = await Promise.all([
       getJson<Record<string, Yard>>('yard.json'),
       getJson<Record<string, Override>>('overrides.json'),
       getJson<Network>('network.json'),
@@ -136,9 +140,11 @@ export class Data {
       getJson<{ types: Data['types'] }>('train-types.json'),
       getJson<ConstructorParameters<typeof Rolling>[1]>('formations.json'),
       getJson<Floors>('floors.json'),
+      getJson<Habits>('habits.json'),
     ]);
     this.net = new Net(net);
     this.floors = floors;
+    this.habits = habits;
     this.status = tt.status;
     this.patterns = tt.patterns;
     this.versions = tt.days;
@@ -455,7 +461,8 @@ export class Data {
         .map((e) => {
           const p = at.get(`${e.kind}${e.wait}/${e.go}`);
           if (p?.c === e.c && Math.abs(p.t - e.t) < 60 && Math.abs(p.secs - e.secs) < 60) return p;
-          return { ...e, sure: false, ...(p && p.c !== e.c ? { was: p.c } : {}) };
+          const moved = p?.c !== e.c;
+          return { ...e, sure: false, ...(p && moved && { was: p.c }), ...(moved && e.t > w.from && { guess: true }) };
         });
     }
     const of = new Map<string, Real[]>();

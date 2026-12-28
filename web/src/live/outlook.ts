@@ -106,7 +106,13 @@ export class Outlook {
       }
     }
     fleet.foresee(
-      outlook(data.net, all, this.log, { tracks: this.tracks(today), single: (t) => fleet.traffic!.way(t) }, now),
+      outlook(
+        data.net,
+        all,
+        this.log,
+        { tracks: this.tracks(today), single: (t) => fleet.traffic!.way(t), habits: data.habits },
+        now,
+      ),
     );
     this.order(fleet);
   }

@@ -61,6 +61,7 @@
 | 票價與費率 | 每 7 天重抓（約 171 MB），費率由票價表反推 | 沿用上一次的，畫面註明日期 |
 | 即時誤點、公告、停駛、事故 | 有人開著網頁時，由後端向 TDX、臺鐵網站與示警平台查詢，所有訪客共用同一份。來源見 [docs/v2/sources.md](docs/v2/sources.md) | 換下一個來源；全部失敗就依最後的誤點推測，再久就依時刻表推測，畫面會註明 |
 | 過去各天的實際運行（往回看用） | 有人開著網頁時由後端記下，保留 8 天；沒記到的日子由每日更新向 TDX 歷史資料補，點數不夠就不補（`npm run ran`，存在 `data/ran`，保留 30 天） | 畫面註明沒有紀錄，依時刻表 |
+| 各站的待避習慣（推算誤點時在哪一站讓車） | 每日更新從實際運行學（`npm run learn`，存在 `data/holds.json`），不花點數 | 沿用之前學到的 |
 | 底圖 | OpenFreeMap 線上圖磚 | 列車、軌道、海岸線照常顯示 |
 | 日出日落 | 依日期計算 | 不會過期 |
 | 網站本身 | 訪客離開 30 分鐘以上再回來會自動換新版，其餘時候出現「更新」提示 | 舊分頁找不到檔案時會自己重新整理 |
@@ -112,7 +113,7 @@ npm run smoke:api            # 後端：來源失敗、額度用完、換備用�
 
 - `npm run smoke` 用電腦與手機尺寸操作：所有頁面、3D、平交道、車內視角、42 組車輛模型、新手引導、分享連結、離線、過期的時刻表、封閉與復駛、版面量測，以及 v1 的 84 項功能。`OUT=資料夾` 會留下截圖，**改過畫面一定要看截圖**，檢查程式看不出「醜」。
 - 推送到 `main` 就會跑全部檢查，通過才部署正式站。機器人每天會提交存檔，推送前先 `git pull --rebase`。
-- `npm run data` 會改動 `data/plans.json` 與 `data/archive`，`npm run ran` 會改動 `data/ran`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
+- `npm run data` 會改動 `data/plans.json` 與 `data/archive`，`npm run ran` 會改動 `data/ran`，`npm run learn` 會改動 `data/holds.json`。那是機器人每天提交的內容，自己的提交不要帶進去：`git checkout -- data/archive data/plans.json`。
 - 看線上的網站是否完整：`npm run check:site -- <網址>`。完整操作一遍：`LIVE=<網址> npm run smoke`。
 - 手動部署：`npm run deploy -- preview` 或 `npm run deploy -- production`，和工作流用同一支程式，一樣會自動退回。 這臺電腦上的本專案資料夾綁定名為 `tra-mini-3d` 的 wrangler 登入（`npx wrangler auth list` 查看），和其他專案用的帳號不同；登入過期時執行 `npx wrangler auth create tra-mini-3d`。短時間連續部署，Cloudflare 會要求等 60 秒，不要自己加時限。手動退回：`npx wrangler rollback --env ""`。
 - 新增或移除 Durable Object 類別的那次部署，不能跨過去退回。

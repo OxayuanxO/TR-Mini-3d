@@ -4,6 +4,7 @@ import { loadDays, loadPatterns, type DayVersion } from './archive.ts';
 import { net, overrides, planOf, savePlans, settleAll, solve, solved, stock, trainOf, unsettled } from './plan.ts';
 import { tracksText } from '../../shared/model/yard.ts';
 import { pack } from '../../shared/ttpack.ts';
+import { habits } from './holds.ts';
 import { hubData } from './hub-data.ts';
 import { floors } from '../../shared/model/slack.ts';
 import type { CardRates } from '../../shared/fare.ts';
@@ -88,6 +89,11 @@ writeFileSync(`${out}formations.json`, JSON.stringify(stock()));
       ),
     ),
   );
+}
+{
+  // where dispatchers hold trains sooner, or later, than elsewhere, by the days that really ran
+  const file = 'data/holds.json';
+  writeFileSync(`${out}habits.json`, JSON.stringify(existsSync(root + file) ? habits(read(file)) : {}));
 }
 console.log(
   `web data: ${recent.length} days, ${used.size} schedules, ${solved} timetables newly settled (${unsettled} conflicts left), timetable ${(readFileSync(`${out}timetable.json`).length / 1e3).toFixed(0)} kB`,

@@ -311,7 +311,13 @@ export class LiveControl {
     const sec = clock.sec + (msOf(clock.date, 0) - msOf(date, 0)) / 1000;
     if (this.wentKey !== key + date) {
       this.wentKey = key + date;
-      this.wentOf = { key, sec, late: (r, i, leaving) => this.exact(r, i, leaving), gone: (r) => this.cancelled(r) };
+      this.wentOf = {
+        key,
+        sec,
+        from: now ? (s.at - msOf(date, 0)) / 1000 : Infinity,
+        late: (r, i, leaving) => this.exact(r, i, leaving),
+        gone: (r) => this.cancelled(r),
+      };
     }
     this.wentOf!.sec = sec;
     return this.wentOf;

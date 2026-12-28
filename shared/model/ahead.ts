@@ -4,6 +4,7 @@
 // moment and not from the timetable. The numbers come from two weeks of TRA's records (see docs/v2/model.md). An estimate, and shown as one.
 import { lateAt, timeOf, type Known } from './delay.ts';
 import type { Train } from './engine.ts';
+import { held, type Habits } from './hold.ts';
 import type { Gain } from './slack.ts';
 import type { Pass } from './traffic.ts';
 
@@ -41,6 +42,7 @@ export interface Line {
   /** Tracks a train can use at a station, coming from one neighbour and going on to the other; neighbours as the tables of a yard name them. */
   tracks: (station: string, from: string | null, to: string | null) => number;
   /** The stretches of single track on its way. */ single: (t: Train) => Pass[];
+  /** How readily trains are held at a station, by the way ahead. */ habits?: Habits;
   /** Seconds between two trains where they are let through one by one at present ("4120>4130"). */ gap?: (
     section: string,
   ) => number | undefined;
@@ -50,13 +52,7 @@ const GAP = 120,
   /** Until a train follows one that has cleared the only track, or the platform it needs. */ CLEAR = 30,
   FREE = 60,
   /** A faster train hardly this much faster is no reason to wait. */ FASTER = 20,
-  /** What must lie between the two at the next station with a second track for the slower one to go first: where the timetable has it wait here, where
-   * the timetable has nothing of the kind, and where the timetable has it wait at that next station. */
-  HERE = 170,
-  NOWHERE = 70,
-  THERE = -15,
-  /** Nobody waits for a train further off than this; nor longer than this where the timetable has no such wait. */ LOOK = 1800,
-  SHORT = 270,
+  /** Nobody waits for a train further off than this. */ LOOK = 1800,
   /** On single track the one goes first that would else wait longer; the timetable's order counts for so much. */ TURN = 180,
   /** How far ahead it is worked out. */ REACH = 5400;
 
@@ -227,12 +223,32 @@ export function ahead(all: Going[], line: Line, now: number, reach = REACH): Map
       const add = f.g.add - m.g.add,
         meant = (a: number, b: number) =>
           calls[a].arr <= F[b].arr + add && calls[a].dep >= F[b].dep + add && calls[a].dep > calls[a].arr,
-        here = meant(i, fi),
-        spare = here ? HERE : meant(i + n, fi + n) ? THERE : NOWHERE;
-      if (its < own - FASTER && goes + its < t + own + spare && (here || goes - m.came <= SHORT))
+        where = meant(i, fi) ? 'here' : meant(i + n, fi + n) ? 'next' : 'none',
+        to = calls[i + n].c;
+      if (
+        its < own - FASTER &&
+        held(
+          where,
+          goes + its - t - own,
+          goes - m.came,
+          busy(m, i, n, t + own),
+          line.habits?.[`${calls[i].c}>${to}`] ?? 0,
+        )
+      )
         best = { m: f, t: goes, j: fi };
     }
     return best;
+  }
+  /** Whether another train that came the same way is still at that next station, `n` calls on, when this one would come there. */
+  function busy(m: Mover, i: number, n: number, comes: number): boolean {
+    for (const { m: o, i: oi } of way.get(key(m, i + n - 1)) ?? []) {
+      const e = oi + 1,
+        from = e - n; // the call at the station `m` is at
+      if (o === m || o.at < from || (o.at === from && o.in) || o.at > e || (o.at === e && !o.in) || e >= o.last)
+        continue;
+      if (leaves(o, e) > comes) return true;
+    }
+    return false;
   }
   /** The train the other way it has to let out of the single track ahead of call `i`. */
   function faced(m: Mover, i: number, t: number): { m: Mover; t: number } | null {

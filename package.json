@@ -19,6 +19,7 @@
     "boards": "node pipeline/src/boards.ts",
     "scene": "node pipeline/src/scene.ts",
     "ran": "node --env-file-if-exists=.env pipeline/src/fetch-ran.ts",
+    "learn": "node pipeline/src/learn.ts",
     "fares": "node pipeline/src/build-fares.ts",
     "duties": "node pipeline/src/duty-trains.ts",
     "platform-use": "node pipeline/src/platform-use.ts",

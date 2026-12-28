@@ -1,7 +1,7 @@
 // The record of past days bought from TDX: read into the short form the page takes, and never at the expense of the live data. No point is spent here.
 import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
-import { affordable, covered, price } from '../../pipeline/src/fetch-ran.ts';
+import { affordable, covered, newest, price } from '../../pipeline/src/fetch-ran.ts';
 import { readDelays, toRan } from '../../pipeline/src/ran.ts';
 import { HISTORY, HUB } from '../../shared/config.ts';
 import { Log, type Ran } from '../../shared/ran.ts';
@@ -32,6 +32,9 @@ const HEAD = 'TrainNo,StationID,StationName_Zh_tw,StationName_En,DelayTime,SrcUp
 {
   // points: nothing early in the month or when the live data have used their share; never more than its part of the month
   assert.equal(affordable(8, 0, 0, '2026-12-01'), 0);
+  // the day before is not there yet in the small hours
+  assert.equal(newest(Date.parse('2026-12-28T04:20:00+08:00')), 2);
+  assert.equal(newest(Date.parse('2026-12-28T13:10:00+08:00')), 1);
   assert.ok(affordable(8, 0.06, 0.4, '2026-12-27') >= HISTORY.together);
   assert.equal(affordable(8, HUB.points * 0.9, 0, '2026-12-27'), 0);
   assert.equal(affordable(1, 0, 0, '2026-12-27'), 0, 'one day waits for others');

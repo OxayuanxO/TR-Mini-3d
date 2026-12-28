@@ -209,7 +209,7 @@ export function waitsOf(app: Seen, run: Run, d: Doing): Wait[] {
           comes <= d.now ? '，它正停在這一站' : `${meet ? '交會' : ''}，預計 ${hms(comes)} ${verb}${was}`,
         );
       return say(
-        `接著${place}${meet ? '等 ' : '待避 '}`,
+        `接著${'guess' in e ? '可能' : ''}${place}${meet ? '等 ' : '待避 '}`,
         `${meet ? '交會' : ''}，約停 ${Math.max(1, Math.round(e.secs / 60))} 分${was}`,
       );
     });
